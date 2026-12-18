@@ -267,18 +267,21 @@ pub fn view(s: &App, p: &Pal) -> El {
     // selection changes (`navigation/mod.rs`), while reusing the static action buttons across
     // session switches when `home_active` and `auto_active` stay unchanged.
     let auto_active = *s.route == Route::Automations && !s.settings_open();
+    let board_active = *s.route == Route::Board && !s.settings_open();
     let home_active = s.home_shown();
     let actions_ver = (
         (p.theme, p.generation, p.dark, p.forced, p.readable, opencode_ui::readability::stamp()),
         opencode_i18n::locale().id(),
         home_active,
         auto_active,
+        board_active,
     );
     let actions = rune::memo("nav-sessions-actions", actions_ver, || {
         let new_btn = action_btn(p, "nav-new", &ic::EDIT, t!("command.session.new"), false);
         let home = action_btn(p, "nav-home", &crate::view::sidebar::pinned_area::SESSIONS_STACK, t!("home.title"), home_active);
         let search = action_btn(p, "nav-search", &ic::MAGNIFYING_GLASS, t!("command.session.search"), false);
         let automations = action_btn(p, "nav-automations", &crate::automations::CLOCK, t!("automations.title"), auto_active);
+        let board = action_btn(p, "nav-board", &crate::board::BOARD, t!("board.title"), board_active);
         col()
             .w_full()
             .gap(3.0)
@@ -288,6 +291,7 @@ pub fn view(s: &App, p: &Pal) -> El {
             }))
             .child(search.on_press(App::open_session_search))
             .child(automations.on_press(|s: &mut App, tx: &mut Tx| crate::automations::toggle(s, tx)))
+            .child(board.on_press(|s: &mut App, tx: &mut Tx| crate::board::toggle(s, tx)))
     });
 
     let shelf_idx = settings.running_tray().then_some(list_view.shelf_idx).flatten();

@@ -933,11 +933,9 @@
   "board.attachment.uploading": "Uploading…",
   "board.settings.title": "Board",
   "board.settings.description": "Models the board's agents use, and Jev's autopilot for approvals.",
-  "board.settings.models": "Models",
-  "board.settings.stageModel": "Stages model",
-  "board.settings.stageModelHint": "Plan, implement, review and QA run with this model, unless the task picks its own.",
+  "board.settings.models": "Models by stage",
   "board.settings.describeModel": "Functional description model",
-  "board.settings.describeModelHint": "Writes the functional description from the task's notes. Empty uses the stages model.",
+  "board.settings.describeModelHint": "Writes the functional description from the task's notes. Empty uses the plan's model.",
   "board.settings.autopilot": "Autopilot (Jev)",
   "board.settings.jevKey": "Jev key",
   "board.settings.jevKeyHint": "Jev decides approvals only when it is confident; anything else waits for you. The key is tested before it is saved.",
@@ -973,5 +971,11 @@
   "board.editor.uploading": "Uploading {{count}}…",
   "board.editor.nothing": "Nothing to preview yet.",
   "board.editor.hint": "Markdown. Paste an image or drop files here to attach them.",
-  "board.editor.pastedName": "image"
+  "board.editor.pastedName": "image",
+  "board.model.previous": "Same as previous stage",
+  "board.model.plan": "Same as plan",
+  "board.settings.planHint": "Reads the task and the repository and writes the plan. Empty uses the server's default.",
+  "board.settings.implementHint": "Writes the code the plan describes. Empty keeps the plan's model.",
+  "board.settings.reviewHint": "Reviews the change and fixes what it finds. Empty keeps the previous stage's model.",
+  "board.settings.qaHint": "Checks the acceptance criteria and reports blockers. Empty keeps the previous stage's model."
 }

@@ -4,7 +4,7 @@
 use opencode_feature_settings::{list, section, setting, switch};
 use opencode_i18n::t;
 use opencode_kit::client::model_json;
-use opencode_kit::model::{BoardAutonomy, BoardSettings, ModelRef};
+use opencode_kit::model::{BoardAutonomy, BoardSettings, ModelRef, TASK_STAGES, TaskStage};
 use opencode_ui::focus::FocusExt as _;
 use opencode_ui::palette::{Pal, kit};
 use opencode_ui::popup::{self, Item, Menu, MenuButton as _, PopupHost as _};
@@ -33,8 +33,17 @@ fn save(s: &mut App, changes: Value, tx: &mut Tx) {
     source::save_settings(s, changes, tx);
 }
 
-fn model_change(key: &'static str) -> impl Fn(&mut App, Option<ModelRef>, &mut Tx) + Clone + 'static {
-    move |s, model, tx| save(s, json!({ key: model.as_ref().map(model_json).unwrap_or(Value::Null) }), tx)
+fn model_change(key: String) -> impl Fn(&mut App, Option<ModelRef>, &mut Tx) + Clone + 'static {
+    move |s, model, tx| save(s, json!({ key.as_str(): model.as_ref().map(model_json).unwrap_or(Value::Null) }), tx)
+}
+
+fn stage_hint(stage: TaskStage) -> &'static str {
+    match stage {
+        TaskStage::Plan => t!("board.settings.planHint"),
+        TaskStage::Implement => t!("board.settings.implementHint"),
+        TaskStage::Review => t!("board.settings.reviewHint"),
+        TaskStage::Qa => t!("board.settings.qaHint"),
+    }
 }
 
 /// Title, description, body and no header actions, as a plugin page gives them.
@@ -51,27 +60,26 @@ pub fn page(s: &App, p: &Pal) -> (String, String, El, Option<El>) {
 }
 
 fn models(s: &App, p: &Pal, value: &BoardSettings) -> El {
-    let stages = super::models::picker(s, p, "board-settings-model", value.model.as_ref(), t!("board.model.server"), model_change("model"));
+    let mut rows: Vec<El> = TASK_STAGES
+        .iter()
+        .enumerate()
+        .map(|(i, stage)| {
+            let none = if i == 0 { t!("board.model.server") } else { t!("board.model.previous") };
+            let key = format!("board-settings-{}-model", stage.key());
+            let picker = super::models::picker(s, p, &key, value.stage_models[i].as_ref(), none, model_change(format!("{}Model", stage.key())));
+            setting(p, &key, super::card::stage_label(*stage), stage_hint(*stage), picker)
+        })
+        .collect();
     let describe = super::models::picker(
         s,
         p,
         "board-settings-describe-model",
         value.describe_model.as_ref(),
-        t!("board.settings.stageModel"),
-        model_change("describeModel"),
+        t!("board.model.plan"),
+        model_change("describeModel".to_owned()),
     );
-    section(
-        p,
-        t!("board.settings.models"),
-        list(
-            p,
-            "board-settings-models",
-            vec![
-                setting(p, "board-settings-model", t!("board.settings.stageModel"), t!("board.settings.stageModelHint"), stages),
-                setting(p, "board-settings-describe-model", t!("board.settings.describeModel"), t!("board.settings.describeModelHint"), describe),
-            ],
-        ),
-    )
+    rows.push(setting(p, "board-settings-describe-model", t!("board.settings.describeModel"), t!("board.settings.describeModelHint"), describe));
+    section(p, t!("board.settings.models"), list(p, "board-settings-models", rows))
 }
 
 fn autopilot(s: &App, p: &Pal, value: &BoardSettings) -> El {

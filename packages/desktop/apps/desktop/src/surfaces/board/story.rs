@@ -138,7 +138,7 @@ pub(in crate::surfaces) fn setup_settings(s: &mut App) {
     setup_default(s);
     let st = s.kernel.slots.get_mut(&BOARD_STATE);
     st.settings.value = Some(opencode_kit::model::BoardSettings {
-        model: None,
+        stage_models: [None, None, None, None],
         describe_model: None,
         autonomy: opencode_kit::model::BoardAutonomy::Balanced,
         auto_approve_plan: true,

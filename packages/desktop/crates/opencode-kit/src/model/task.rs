@@ -303,7 +303,9 @@ impl BoardAutonomy {
 /// The board's settings (`Task.Settings`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct BoardSettings {
-    pub model: Option<ModelRef>,
+    /// Each stage's model, in `TASK_STAGES` order; `None` keeps the previous stage's (the plan's
+    /// `None` is the server's default).
+    pub stage_models: [Option<ModelRef>; 4],
     pub describe_model: Option<ModelRef>,
     pub autonomy: BoardAutonomy,
     pub auto_approve_plan: bool,
@@ -318,7 +320,7 @@ pub fn parse_board_settings(v: &Value) -> BoardSettings {
     let model = |key: &str| v.get(key).filter(|m| m.is_object()).map(ModelRef::parse).filter(|m| !m.is_empty());
     let flag = |key: &str| v.get(key).and_then(Value::as_bool).unwrap_or(false);
     BoardSettings {
-        model: model("model"),
+        stage_models: TASK_STAGES.map(|stage| model(&format!("{}Model", stage.key()))),
         describe_model: model("describeModel"),
         autonomy: BoardAutonomy::parse(v.get("autonomy").and_then(Value::as_str).unwrap_or_default()),
         auto_approve_plan: flag("autoApprovePlan"),
