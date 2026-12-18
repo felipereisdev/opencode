@@ -11,6 +11,7 @@ mod detail;
 pub mod editor;
 mod modal;
 mod models;
+mod plan;
 pub mod settings;
 pub mod source;
 #[cfg(all(not(target_arch = "wasm32"), feature = "stories"))]
@@ -109,12 +110,13 @@ pub struct PendingFile {
 pub enum Tab {
     #[default]
     Description,
+    Plan,
     Comments,
     Attachments,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 3] = [Tab::Description, Tab::Comments, Tab::Attachments];
+    pub const ALL: [Tab; 4] = [Tab::Description, Tab::Plan, Tab::Comments, Tab::Attachments];
 }
 
 /// The open task page: which task, and its comments and attachments as last fetched.

@@ -123,6 +123,7 @@ apps/desktop/src/surfaces/board/editor.rs | Pointer | 2 | fork convention: the M
 apps/desktop/src/surfaces/board/modal.rs | Pointer+NotAllowed | 1 | fork convention: Create task, not-allowed without a title
 apps/desktop/src/surfaces/board/modal.rs | Pointer | 3 | fork convention: the project menu, the describe checkbox and Cancel
 apps/desktop/src/surfaces/board/models.rs | Pointer | 1 | fork convention: the model and effort menu button
+apps/desktop/src/surfaces/board/plan.rs | Pointer | 1 | fork convention: open a subtask's implementation or review session
 apps/desktop/src/surfaces/board/settings.rs | NotAllowed+Pointer | 1 | fork convention: Remove key, not-allowed while saving
 apps/desktop/src/surfaces/board/settings.rs | Pointer+NotAllowed | 1 | fork convention: Save key, not-allowed without a key or while saving
 apps/desktop/src/surfaces/board/settings.rs | Pointer | 3 | fork convention: the autopilot switches and the autonomy menu

@@ -1,7 +1,10 @@
 //! Board scenes: one task in every state, so the columns and the stage trail can be checked
 //! with `--scene board --snap`.
 
-use opencode_kit::model::{TaskAttachment, TaskAuthor, TaskComment, TaskInfo, TaskStage, TaskStageState as S, TaskStatus};
+use opencode_kit::model::{
+    SubtaskState, TaskAttachment, TaskAuthor, TaskComment, TaskInfo, TaskMode, TaskSizing, TaskStage, TaskStageState as S, TaskStatus,
+    TaskSubtask,
+};
 use opencode_kit::servers::ServerKey;
 
 use crate::{App, Route};
@@ -29,6 +32,9 @@ fn task(id: &str, title: &str, project: (&str, &str), status: TaskStatus, stage:
         error: (status == TaskStatus::Failed).then(|| "The review stage failed: tests still fail in checkout.test.ts".to_owned()),
         model: None,
         describe: None,
+        sizing: None,
+        plan: None,
+        subtasks: Vec::new(),
         comments: 0,
         attachments: 0,
         updated: 0,
@@ -53,11 +59,33 @@ pub(in crate::surfaces) fn setup_default(s: &mut App) {
         task("tsk_g", "Show branch name in the session header", pick(0), T::AwaitingPublish, None, [S::Succeeded; 4]),
         task("tsk_h", "Remove the legacy onboarding flow", pick(1), T::Done, None, [S::Succeeded; 4]),
     ];
+    let mut tasks = tasks;
+    if let Some(task) = tasks.iter_mut().find(|t| t.id == "tsk_e") {
+        task.sizing = Some(TaskSizing { mode: TaskMode::Split, by_jev: true, detail: Some("split 84%".to_owned()) });
+        task.subtasks = vec![
+            subtask("S1", "Store icons in the app cache", SubtaskState::Succeeded, Some("3f9c2a1"), 1),
+            subtask("S2", "Load cached icons before the network", SubtaskState::Reviewing, None, 1),
+            subtask("S3", "Evict icons of removed projects", SubtaskState::Pending, None, 0),
+        ];
+    }
     let server: ServerKey = crate::servers::runtime::active(s).clone();
     let st = s.kernel.slots.get_mut(&BOARD_STATE);
     st.tasks = tasks;
     st.fetch = Fetch::Loaded { server };
     st.next_poll.set(f64::MAX);
+}
+
+fn subtask(id: &str, title: &str, state: SubtaskState, commit: Option<&str>, rounds: u64) -> TaskSubtask {
+    let started = state != SubtaskState::Pending;
+    TaskSubtask {
+        id: id.to_owned(),
+        title: title.to_owned(),
+        state,
+        session_id: started.then(|| format!("ses_{id}")),
+        review_session_id: (rounds > 0).then(|| format!("ses_{id}_review")),
+        rounds,
+        commit: commit.map(str::to_owned),
+    }
 }
 
 fn comment(id: &str, author: TaskAuthor, body: &str, ago_ms: i64, now: i64) -> TaskComment {
@@ -98,6 +126,26 @@ fn setup_detail(s: &mut App, tab: super::Tab) {
 
 pub(in crate::surfaces) fn setup_detail_description(s: &mut App) {
     setup_detail(s, super::Tab::Description);
+}
+
+/// The Plan tab of the failed task, split by Jev, with a subtask its review rejected three times.
+pub(in crate::surfaces) fn setup_detail_plan(s: &mut App) {
+    setup_detail(s, super::Tab::Plan);
+    let st = s.kernel.slots.get_mut(&BOARD_STATE);
+    if let Some(task) = st.tasks.iter_mut().find(|t| t.id == "tsk_f") {
+        task.error = Some("The review rejected S2 3 times: a 429 is not retried".to_owned());
+        task.stage = Some(TaskStage::Implement);
+        task.stages = [S::Succeeded, S::Failed, S::Pending, S::Pending];
+        task.sizing = Some(TaskSizing { mode: TaskMode::Split, by_jev: true, detail: Some("split 78%".to_owned()) });
+        task.subtasks = vec![
+            subtask("S1", "Record webhook delivery attempts", SubtaskState::Succeeded, Some("a41be07"), 1),
+            subtask("S2", "Retry failed deliveries with backoff", SubtaskState::Failed, None, 3),
+            subtask("S3", "Show the attempts in the dashboard", SubtaskState::Pending, None, 0),
+        ];
+        task.plan = Some(
+            "## Summary\n\nRecord every delivery attempt, retry failures with exponential backoff in the existing queue, and show the attempts in the dashboard.\n\n## Decisions\n\n- **Queue or worker:** the existing `deliveries` queue, which already persists jobs.\n\n## S1 · Record webhook delivery attempts\n\n**Goal:** a `webhook_attempts` row per attempt.\n\n## S2 · Retry failed deliveries with backoff\n\n**Goal:** retry a `5xx` or `429` 5 times, waiting 1, 2, 4, 8 and 16 minutes.\n\n## S3 · Show the attempts in the dashboard\n\n**Goal:** the delivery page lists the attempts.".to_owned(),
+        );
+    }
 }
 
 pub(in crate::surfaces) fn setup_detail_comments(s: &mut App) {

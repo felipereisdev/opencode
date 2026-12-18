@@ -114,6 +114,12 @@ pub struct TaskInfo {
     pub model: Option<ModelRef>,
     /// An agent writing the functional description, or why it could not.
     pub describe: Option<TaskDescribe>,
+    /// Whether the task runs directly or split into subtasks, and who chose; `None` until it is planned.
+    pub sizing: Option<TaskSizing>,
+    /// The plan as the planning agent wrote it (Markdown).
+    pub plan: Option<String>,
+    /// The plan's subtasks, in order; empty unless the task is split.
+    pub subtasks: Vec<TaskSubtask>,
     pub comments: u64,
     pub attachments: u64,
     pub updated: i64,
@@ -125,11 +131,93 @@ pub enum TaskDescribe {
     Failed(String),
 }
 
+/// How a task runs: in its one Session with one commit, or as subtasks committed one by one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TaskMode {
+    Direct,
+    Split,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TaskSizing {
+    pub mode: TaskMode,
+    /// Jev chose; otherwise the planning agent did.
+    pub by_jev: bool,
+    /// Jev's score, such as "split 82%".
+    pub detail: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SubtaskState {
+    #[default]
+    Pending,
+    Implementing,
+    Reviewing,
+    Succeeded,
+    Failed,
+}
+
+impl SubtaskState {
+    fn parse(s: &str) -> Self {
+        match s {
+            "implementing" => Self::Implementing,
+            "reviewing" => Self::Reviewing,
+            "succeeded" => Self::Succeeded,
+            "failed" => Self::Failed,
+            _ => Self::Pending,
+        }
+    }
+}
+
+/// One part of a split task (`S1`, `S2`, ...), implemented and reviewed in Sessions of its own.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TaskSubtask {
+    pub id: String,
+    pub title: String,
+    pub state: SubtaskState,
+    pub session_id: Option<String>,
+    pub review_session_id: Option<String>,
+    /// Review rounds run so far.
+    pub rounds: u64,
+    pub commit: Option<String>,
+}
+
 impl TaskInfo {
     /// Stages that succeeded, for the trail's "n/4" count.
     pub fn done_stages(&self) -> usize {
         self.stages.iter().filter(|s| **s == TaskStageState::Succeeded).count()
     }
+
+    /// The subtask being worked on, or the one that failed, with its 1-based position.
+    pub fn current_subtask(&self) -> Option<(usize, &TaskSubtask)> {
+        self.subtasks
+            .iter()
+            .enumerate()
+            .find(|(_, s)| matches!(s.state, SubtaskState::Implementing | SubtaskState::Reviewing | SubtaskState::Failed))
+            .or_else(|| self.subtasks.iter().enumerate().find(|(_, s)| s.state == SubtaskState::Pending))
+            .map(|(i, s)| (i + 1, s))
+    }
+}
+
+fn parse_sizing(v: &Value) -> Option<TaskSizing> {
+    let mode = match v.get("mode").and_then(Value::as_str)? {
+        "split" => TaskMode::Split,
+        "direct" => TaskMode::Direct,
+        _ => return None,
+    };
+    Some(TaskSizing { mode, by_jev: v.get("by").and_then(Value::as_str) == Some("jev"), detail: string(v, "detail") })
+}
+
+fn parse_subtask(v: &Value) -> Option<TaskSubtask> {
+    Some(TaskSubtask {
+        id: string(v, "id")?,
+        title: string(v, "title").unwrap_or_default(),
+        state: v.get("state").and_then(Value::as_str).map(SubtaskState::parse).unwrap_or_default(),
+        session_id: string(v, "sessionID"),
+        review_session_id: string(v, "reviewSessionID"),
+        rounds: v.get("rounds").and_then(Value::as_u64).unwrap_or(0),
+        commit: string(v, "commit"),
+    })
 }
 
 fn string(v: &Value, key: &str) -> Option<String> {
@@ -171,6 +259,9 @@ pub fn parse_task(v: &Value) -> Option<TaskInfo> {
             Some("failed") => Some(TaskDescribe::Failed(string(d, "error").unwrap_or_default())),
             _ => None,
         }),
+        sizing: v.get("sizing").and_then(parse_sizing),
+        plan: string(v, "plan").filter(|p| !p.trim().is_empty()),
+        subtasks: v.get("subtasks").and_then(Value::as_array).map(|list| list.iter().filter_map(parse_subtask).collect()).unwrap_or_default(),
         comments: v.get("comments").and_then(Value::as_u64).unwrap_or(0),
         attachments: v.get("attachments").and_then(Value::as_u64).unwrap_or(0),
         updated: v.get("time").and_then(|t| t.get("updated")).and_then(Value::as_i64).unwrap_or(0),

@@ -41,6 +41,7 @@ pub fn page(s: &App, p: &Pal, width: f32) -> El {
     let inner = (width - 48.0).max(320.0);
     let content = match detail.tab {
         Tab::Description => description(s, p, task, detail, busy, inner),
+        Tab::Plan => super::plan::view(s, p, task, inner),
         Tab::Comments => comments(s, p, detail, inner),
         Tab::Attachments => attachments(p, detail),
     };
@@ -149,12 +150,13 @@ fn summary(s: &App, p: &Pal, task: &TaskInfo, detail: &Detail) -> El {
     meta = meta.child(spacer()).child(model);
     let labels = [
         t!("board.tab.description").to_owned(),
+        t!("board.tab.plan").to_owned(),
         format!("{} {}", t!("board.tab.comments"), task.comments),
         format!("{} {}", t!("board.tab.attachments"), task.attachments),
     ];
     let label_refs: Vec<&str> = labels.iter().map(String::as_str).collect();
     let current = Tab::ALL.iter().position(|tab| *tab == detail.tab);
-    let tabs = ["description", "comments", "attachments"]
+    let tabs = ["description", "plan", "comments", "attachments"]
         .iter()
         .enumerate()
         .fold(SegmentedControl::new(&label_refs, current), |control, (i, key)| control.segment_key(i, format!("board-tab-{key}")))

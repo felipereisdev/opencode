@@ -67,6 +67,7 @@ mod board_scenes {
         ("board-new-preview", story::setup_new_preview),
         ("board-detail-edit", story::setup_detail_edit),
         ("board-detail", story::setup_detail_description),
+        ("board-detail-plan", story::setup_detail_plan),
         ("board-detail-comments", story::setup_detail_comments),
         ("board-detail-attachments", story::setup_detail_attachments),
         ("board-settings", story::setup_settings),

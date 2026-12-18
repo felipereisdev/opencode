@@ -37,8 +37,8 @@ pub mod turn;
 pub use assistant::{Assistant, AssistantCold};
 pub use attachment::{Attachment, base64_decode, has_user_files, media_hash, parse_attachment, prompt_extras_generation, retain_user_files_grace_detached, set_user_files, user_file_mentions, user_files, user_files_bytes};
 pub use task::{
-    BoardAutonomy, BoardSettings, TASK_STAGES, TaskAttachment, TaskAuthor, TaskComment, TaskDescribe, TaskInfo, TaskStage,
-    TaskStageState, TaskStatus, parse_board_settings, parse_task, parse_task_attachments, parse_task_comments, parse_tasks,
+    BoardAutonomy, BoardSettings, SubtaskState, TASK_STAGES, TaskAttachment, TaskAuthor, TaskComment, TaskDescribe, TaskInfo,
+    TaskMode, TaskSizing, TaskStage, TaskStageState, TaskStatus, TaskSubtask, parse_board_settings, parse_task, parse_task_attachments, parse_task_comments, parse_tasks,
 };
 pub use automation::{AutomationAction, AutomationExpiry, AutomationInfo, AutomationOutcome, AutomationStatus, AutomationTarget, AutomationTime, AutomationTrigger, AutomationUpdate, parse_automation, parse_automations};
 pub use background_result::{BackgroundResult, BackgroundResultKind, parse_background_result};

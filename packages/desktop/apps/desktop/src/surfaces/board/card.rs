@@ -3,7 +3,7 @@
 
 use opencode_i18n::t;
 use opencode_kit::client::TaskAction;
-use opencode_kit::model::{TASK_STAGES, TaskDescribe, TaskInfo, TaskStage, TaskStageState, TaskStatus};
+use opencode_kit::model::{SubtaskState, TASK_STAGES, TaskDescribe, TaskInfo, TaskStage, TaskStageState, TaskStatus};
 use opencode_ui::palette::{Pal, kit};
 use opencode_ui::widgets::button;
 use rune::{Color, Cursor, El, TextStyle, Tx, col, el, icon, row, spacer, text};
@@ -58,6 +58,14 @@ fn bar_ink(p: &Pal, state: TaskStageState, waiting: bool) -> Color {
 pub(super) fn trail(p: &Pal, task: &TaskInfo) -> El {
     let waiting = task.status.awaits_approval();
     let label = match (task.status, task.stage) {
+        // A split task names the subtask it is on, and whether that subtask is in review.
+        (TaskStatus::Running | TaskStatus::Failed, Some(TaskStage::Implement)) if !task.subtasks.is_empty() => match task.current_subtask() {
+            Some((n, sub)) => {
+                let stage = if sub.state == SubtaskState::Reviewing { TaskStage::Review } else { TaskStage::Implement };
+                format!("{} {n}/{} · {}", stage_label(stage), task.subtasks.len(), status_label(task.status))
+            }
+            None => [stage_label(TaskStage::Implement), " · ", status_label(task.status)].concat(),
+        },
         (TaskStatus::Running | TaskStatus::Failed, Some(stage)) => {
             [stage_label(stage), " · ", status_label(task.status)].concat()
         }
