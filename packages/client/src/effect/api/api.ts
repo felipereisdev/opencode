@@ -2699,6 +2699,7 @@ export type ExperimentalTaskCreateInput = {
   readonly title: string
   readonly description?: string | undefined
   readonly model?: Model.Ref | undefined
+  readonly describe?: boolean | undefined
 }
 export type ExperimentalTaskCreateOutput = Task.Info
 export type ExperimentalTaskCreateOperation<E = never> = (
@@ -2722,6 +2723,7 @@ export type ExperimentalTaskUpdateInput = {
   readonly title?: string | undefined
   readonly description?: string | undefined
   readonly position?: number | undefined
+  readonly model?: Model.Ref | null | undefined
 }
 export type ExperimentalTaskUpdateOutput = Task.Info
 export type ExperimentalTaskUpdateOperation<E = never> = (
@@ -2751,6 +2753,81 @@ export type ExperimentalTaskDeleteOutput = void
 export type ExperimentalTaskDeleteOperation<E = never> = (
   input: ExperimentalTaskDeleteInput,
 ) => Effect.Effect<ExperimentalTaskDeleteOutput, E>
+
+export type ExperimentalTaskDescribeInput = { readonly taskID: Task.ID }
+export type ExperimentalTaskDescribeOutput = Task.Info
+export type ExperimentalTaskDescribeOperation<E = never> = (
+  input: ExperimentalTaskDescribeInput,
+) => Effect.Effect<ExperimentalTaskDescribeOutput, E>
+
+export type ExperimentalTaskCommentListInput = { readonly taskID: Task.ID }
+export type ExperimentalTaskCommentListOutput = ReadonlyArray<Task.Comment>
+export type ExperimentalTaskCommentListOperation<E = never> = (
+  input: ExperimentalTaskCommentListInput,
+) => Effect.Effect<ExperimentalTaskCommentListOutput, E>
+
+export type ExperimentalTaskCommentCreateInput = { readonly taskID: Task.ID; readonly body: string }
+export type ExperimentalTaskCommentCreateOutput = Task.Comment
+export type ExperimentalTaskCommentCreateOperation<E = never> = (
+  input: ExperimentalTaskCommentCreateInput,
+) => Effect.Effect<ExperimentalTaskCommentCreateOutput, E>
+
+export type ExperimentalTaskCommentUpdateInput = {
+  readonly taskID: Task.ID
+  readonly commentID: Task.CommentID
+  readonly body: string
+}
+export type ExperimentalTaskCommentUpdateOutput = Task.Comment
+export type ExperimentalTaskCommentUpdateOperation<E = never> = (
+  input: ExperimentalTaskCommentUpdateInput,
+) => Effect.Effect<ExperimentalTaskCommentUpdateOutput, E>
+
+export type ExperimentalTaskCommentDeleteInput = { readonly taskID: Task.ID; readonly commentID: Task.CommentID }
+export type ExperimentalTaskCommentDeleteOutput = void
+export type ExperimentalTaskCommentDeleteOperation<E = never> = (
+  input: ExperimentalTaskCommentDeleteInput,
+) => Effect.Effect<ExperimentalTaskCommentDeleteOutput, E>
+
+export type ExperimentalTaskAttachmentListInput = { readonly taskID: Task.ID }
+export type ExperimentalTaskAttachmentListOutput = ReadonlyArray<Task.Attachment>
+export type ExperimentalTaskAttachmentListOperation<E = never> = (
+  input: ExperimentalTaskAttachmentListInput,
+) => Effect.Effect<ExperimentalTaskAttachmentListOutput, E>
+
+export type ExperimentalTaskAttachmentCreateInput = {
+  readonly taskID: Task.ID
+  readonly blobID: BlobStore.ID
+  readonly name?: string | undefined
+}
+export type ExperimentalTaskAttachmentCreateOutput = Task.Attachment
+export type ExperimentalTaskAttachmentCreateOperation<E = never> = (
+  input: ExperimentalTaskAttachmentCreateInput,
+) => Effect.Effect<ExperimentalTaskAttachmentCreateOutput, E>
+
+export type ExperimentalTaskAttachmentDeleteInput = {
+  readonly taskID: Task.ID
+  readonly attachmentID: Task.AttachmentID
+}
+export type ExperimentalTaskAttachmentDeleteOutput = void
+export type ExperimentalTaskAttachmentDeleteOperation<E = never> = (
+  input: ExperimentalTaskAttachmentDeleteInput,
+) => Effect.Effect<ExperimentalTaskAttachmentDeleteOutput, E>
+
+export type ExperimentalTaskSettingsGetOutput = Task.Settings
+export type ExperimentalTaskSettingsGetOperation<E = never> = () => Effect.Effect<ExperimentalTaskSettingsGetOutput, E>
+
+export type ExperimentalTaskSettingsUpdateInput = {
+  readonly model?: Model.Ref | null | undefined
+  readonly describeModel?: Model.Ref | null | undefined
+  readonly autonomy?: Task.Autonomy | undefined
+  readonly autoApprovePlan?: boolean | undefined
+  readonly autoPublish?: boolean | undefined
+  readonly jevKey?: string | null | undefined
+}
+export type ExperimentalTaskSettingsUpdateOutput = Task.Settings
+export type ExperimentalTaskSettingsUpdateOperation<E = never> = (
+  input?: ExperimentalTaskSettingsUpdateInput,
+) => Effect.Effect<ExperimentalTaskSettingsUpdateOutput, E>
 
 export type ExperimentalArtifactsProvidersInput = {
   readonly location?: { readonly directory?: string | undefined } | undefined
@@ -3128,6 +3205,22 @@ export interface ExperimentalApi<E = never> {
     readonly approve: ExperimentalTaskApproveOperation<E>
     readonly stop: ExperimentalTaskStopOperation<E>
     readonly delete: ExperimentalTaskDeleteOperation<E>
+    readonly describe: ExperimentalTaskDescribeOperation<E>
+    readonly comment: {
+      readonly list: ExperimentalTaskCommentListOperation<E>
+      readonly create: ExperimentalTaskCommentCreateOperation<E>
+      readonly update: ExperimentalTaskCommentUpdateOperation<E>
+      readonly delete: ExperimentalTaskCommentDeleteOperation<E>
+    }
+    readonly attachment: {
+      readonly list: ExperimentalTaskAttachmentListOperation<E>
+      readonly create: ExperimentalTaskAttachmentCreateOperation<E>
+      readonly delete: ExperimentalTaskAttachmentDeleteOperation<E>
+    }
+    readonly settings: {
+      readonly get: ExperimentalTaskSettingsGetOperation<E>
+      readonly update: ExperimentalTaskSettingsUpdateOperation<E>
+    }
   }
   readonly artifacts: {
     readonly providers: ExperimentalArtifactsProvidersOperation<E>

@@ -15233,6 +15233,702 @@
         "summary": "Stop task"
       }
     },
+    "/api/experimental/task/{taskID}/describe": {
+      "post": {
+        "tags": ["experimental"],
+        "operationId": "experimental.task.describe",
+        "parameters": [
+          {
+            "name": "taskID",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/Task.ID"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Task.Info"
+                    }
+                  },
+                  "required": ["data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "TaskNotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskNotFoundErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Have an agent read the repository and rewrite the task's description as a functional description, in the background. The board settings choose its model. Experimental: may change without compatibility guarantees.",
+        "summary": "Describe task"
+      }
+    },
+    "/api/experimental/task/{taskID}/comment": {
+      "get": {
+        "tags": ["experimental"],
+        "operationId": "experimental.task.comment.list",
+        "parameters": [
+          {
+            "name": "taskID",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/Task.ID"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Task.Comment"
+                      }
+                    }
+                  },
+                  "required": ["data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "TaskNotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskNotFoundErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "List a task's comments, oldest first. Experimental: may change without compatibility guarantees.",
+        "summary": "List comments"
+      },
+      "post": {
+        "tags": ["experimental"],
+        "operationId": "experimental.task.comment.create",
+        "parameters": [
+          {
+            "name": "taskID",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/Task.ID"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Task.Comment"
+                    }
+                  },
+                  "required": ["data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "TaskNotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskNotFoundErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Add a Markdown comment to a task. Experimental: may change without compatibility guarantees.",
+        "summary": "Add comment",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Task.CommentPayload"
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
+    "/api/experimental/task/{taskID}/comment/{commentID}": {
+      "patch": {
+        "tags": ["experimental"],
+        "operationId": "experimental.task.comment.update",
+        "parameters": [
+          {
+            "name": "taskID",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/Task.ID"
+            },
+            "required": true
+          },
+          {
+            "name": "commentID",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/Task.CommentID"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Task.Comment"
+                    }
+                  },
+                  "required": ["data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "TaskNotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskNotFoundErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Change a comment's text. Experimental: may change without compatibility guarantees.",
+        "summary": "Edit comment",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Task.CommentPayload"
+              }
+            }
+          },
+          "required": true
+        }
+      },
+      "delete": {
+        "tags": ["experimental"],
+        "operationId": "experimental.task.comment.delete",
+        "parameters": [
+          {
+            "name": "taskID",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/Task.ID"
+            },
+            "required": true
+          },
+          {
+            "name": "commentID",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/Task.CommentID"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "204": {
+            "description": "<No Content>"
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "TaskNotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskNotFoundErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Delete a comment. Experimental: may change without compatibility guarantees.",
+        "summary": "Delete comment"
+      }
+    },
+    "/api/experimental/task/{taskID}/attachment": {
+      "get": {
+        "tags": ["experimental"],
+        "operationId": "experimental.task.attachment.list",
+        "parameters": [
+          {
+            "name": "taskID",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/Task.ID"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Task.Attachment"
+                      }
+                    }
+                  },
+                  "required": ["data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "TaskNotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskNotFoundErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "List a task's attachments, oldest first. Experimental: may change without compatibility guarantees.",
+        "summary": "List attachments"
+      },
+      "post": {
+        "tags": ["experimental"],
+        "operationId": "experimental.task.attachment.create",
+        "parameters": [
+          {
+            "name": "taskID",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/Task.ID"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Task.Attachment"
+                    }
+                  },
+                  "required": ["data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "TaskNotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskNotFoundErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Attach a blob uploaded to /api/experimental/blob. Its bytes are served by the blob's content endpoint. Experimental: may change without compatibility guarantees.",
+        "summary": "Attach file",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Task.AttachmentPayload"
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
+    "/api/experimental/task/{taskID}/attachment/{attachmentID}": {
+      "delete": {
+        "tags": ["experimental"],
+        "operationId": "experimental.task.attachment.delete",
+        "parameters": [
+          {
+            "name": "taskID",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/Task.ID"
+            },
+            "required": true
+          },
+          {
+            "name": "attachmentID",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/Task.AttachmentID"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "204": {
+            "description": "<No Content>"
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "TaskNotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskNotFoundErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Remove an attachment and release its blob. Experimental: may change without compatibility guarantees.",
+        "summary": "Remove attachment"
+      }
+    },
+    "/api/experimental/board/settings": {
+      "get": {
+        "tags": ["experimental"],
+        "operationId": "experimental.task.settings.get",
+        "parameters": [],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Task.Settings"
+                    }
+                  },
+                  "required": ["data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "TaskNotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskNotFoundErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Read the board's models and Jev autopilot settings. Experimental: may change without compatibility guarantees.",
+        "summary": "Board settings"
+      },
+      "patch": {
+        "tags": ["experimental"],
+        "operationId": "experimental.task.settings.update",
+        "parameters": [],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Task.Settings"
+                    }
+                  },
+                  "required": ["data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "TaskNotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskNotFoundErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Change the board's models and Jev autopilot. A new Jev key is tested before it is saved and is never returned. Experimental: may change without compatibility guarantees.",
+        "summary": "Update board settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Task.SettingsPayload"
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
     "/api/experimental/artifacts/providers": {
       "get": {
         "tags": ["experimental"],
@@ -21453,6 +22149,11 @@
         "type": "string",
         "pattern": "^blob_[0-9a-f]{12}[0-9A-Za-z]{14}$",
         "description": "A stored blob, such as a generated video or an uploaded image"
+      },
+      "Blob.ID_1": {
+        "type": "string",
+        "pattern": "^blob_[0-9a-f]{12}[0-9A-Za-z]{14}$",
+        "description": "A blob uploaded to /api/experimental/blob."
       },
       "Blob.Image": {
         "type": "object",
@@ -32693,6 +33394,121 @@
       "Space.Value": {
         "type": "string"
       },
+      "Task.Attachment": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Task.AttachmentID"
+          },
+          "taskID": {
+            "$ref": "#/components/schemas/Task.ID"
+          },
+          "blobID": {
+            "$ref": "#/components/schemas/Blob.ID"
+          },
+          "name": {
+            "type": "string"
+          },
+          "mime": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "author": {
+            "$ref": "#/components/schemas/Task.Author"
+          },
+          "time": {
+            "type": "object",
+            "properties": {
+              "created": {
+                "type": "number"
+              }
+            },
+            "required": ["created"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["id", "taskID", "blobID", "name", "mime", "size", "author", "time"],
+        "additionalProperties": false
+      },
+      "Task.AttachmentID": {
+        "type": "string",
+        "pattern": "^tat_"
+      },
+      "Task.AttachmentPayload": {
+        "type": "object",
+        "properties": {
+          "blobID": {
+            "$ref": "#/components/schemas/Blob.ID_1"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": ["blobID"],
+        "additionalProperties": false
+      },
+      "Task.Author": {
+        "type": "string",
+        "enum": ["user", "agent", "jev"]
+      },
+      "Task.Autonomy": {
+        "type": "string",
+        "enum": ["off", "cautious", "balanced", "high"]
+      },
+      "Task.Comment": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Task.CommentID"
+          },
+          "taskID": {
+            "$ref": "#/components/schemas/Task.ID"
+          },
+          "author": {
+            "$ref": "#/components/schemas/Task.Author"
+          },
+          "sessionID": {
+            "$ref": "#/components/schemas/Session.ID"
+          },
+          "body": {
+            "type": "string"
+          },
+          "time": {
+            "type": "object",
+            "properties": {
+              "created": {
+                "type": "number"
+              },
+              "updated": {
+                "type": "number"
+              }
+            },
+            "required": ["created", "updated"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["id", "taskID", "author", "body", "time"],
+        "additionalProperties": false
+      },
+      "Task.CommentID": {
+        "type": "string",
+        "pattern": "^tcm_"
+      },
+      "Task.CommentPayload": {
+        "type": "object",
+        "properties": {
+          "body": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": ["body"],
+        "additionalProperties": false
+      },
       "Task.CreatePayload": {
         "type": "object",
         "properties": {
@@ -32710,9 +33526,26 @@
           },
           "model": {
             "$ref": "#/components/schemas/Model.Ref"
+          },
+          "describe": {
+            "type": "boolean"
           }
         },
         "required": ["directory", "title"],
+        "additionalProperties": false
+      },
+      "Task.Describe": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": ["running", "failed"]
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": ["state"],
         "additionalProperties": false
       },
       "Task.ID": {
@@ -32772,6 +33605,19 @@
           "error": {
             "type": "string"
           },
+          "describe": {
+            "$ref": "#/components/schemas/Task.Describe"
+          },
+          "comments": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "attachments": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
           "time": {
             "type": "object",
             "properties": {
@@ -32786,7 +33632,18 @@
             "additionalProperties": false
           }
         },
-        "required": ["id", "projectID", "directory", "title", "status", "stages", "position", "time"],
+        "required": [
+          "id",
+          "projectID",
+          "directory",
+          "title",
+          "status",
+          "stages",
+          "position",
+          "comments",
+          "attachments",
+          "time"
+        ],
         "additionalProperties": false
       },
       "Task.PullRequest": {
@@ -32802,6 +33659,76 @@
           }
         },
         "required": ["url"],
+        "additionalProperties": false
+      },
+      "Task.Settings": {
+        "type": "object",
+        "properties": {
+          "model": {
+            "$ref": "#/components/schemas/Model.Ref"
+          },
+          "describeModel": {
+            "$ref": "#/components/schemas/Model.Ref"
+          },
+          "autonomy": {
+            "$ref": "#/components/schemas/Task.Autonomy"
+          },
+          "autoApprovePlan": {
+            "type": "boolean"
+          },
+          "autoPublish": {
+            "type": "boolean"
+          },
+          "jevKey": {
+            "type": "boolean"
+          }
+        },
+        "required": ["autonomy", "autoApprovePlan", "autoPublish", "jevKey"],
+        "additionalProperties": false
+      },
+      "Task.SettingsPayload": {
+        "type": "object",
+        "properties": {
+          "model": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Model.Ref"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "describeModel": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Model.Ref"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "autonomy": {
+            "$ref": "#/components/schemas/Task.Autonomy"
+          },
+          "autoApprovePlan": {
+            "type": "boolean"
+          },
+          "autoPublish": {
+            "type": "boolean"
+          },
+          "jevKey": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
         "additionalProperties": false
       },
       "Task.Stage": {
@@ -32849,6 +33776,16 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991
+          },
+          "model": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Model.Ref"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false

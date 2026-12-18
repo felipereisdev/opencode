@@ -1,6 +1,7 @@
 export * as Task from "./task.js"
 
 import { Schema } from "effect"
+import { BlobStore } from "./blob-store.js"
 import { ascending } from "./identifier.js"
 import { Model } from "./model.js"
 import { ProjectID } from "./project-id.js"
@@ -58,6 +59,13 @@ export const PullRequest = Schema.Struct({
 }).annotate({ identifier: "Task.PullRequest" })
 export interface PullRequest extends Schema.Schema.Type<typeof PullRequest> {}
 
+/** The functional description being written by an agent, or why writing it failed. */
+export const Describe = Schema.Struct({
+  state: Schema.Literals(["running", "failed"]),
+  error: Schema.String.pipe(optional),
+}).annotate({ identifier: "Task.Describe" })
+export interface Describe extends Schema.Schema.Type<typeof Describe> {}
+
 export const Info = Schema.Struct({
   id: ID,
   projectID: ProjectID,
@@ -81,6 +89,9 @@ export const Info = Schema.Struct({
   base: Schema.String.pipe(optional),
   pullRequest: PullRequest.pipe(optional),
   error: Schema.String.pipe(optional),
+  describe: Describe.pipe(optional),
+  comments: NonNegativeInt,
+  attachments: NonNegativeInt,
   time: Schema.Struct({ created: DateTimeUtcFromMillis, updated: DateTimeUtcFromMillis }),
 }).annotate({ identifier: "Task.Info" })
 export interface Info extends Schema.Schema.Type<typeof Info> {}
@@ -92,6 +103,8 @@ export const CreateInput = Schema.Struct({
   title: Schema.String.check(Schema.isMinLength(1)),
   description: Schema.String.pipe(optional),
   model: Model.Ref.pipe(optional),
+  /** Have an agent write the functional description from the title and the notes in `description`. */
+  describe: Schema.Boolean.pipe(optional),
 }).annotate({ identifier: "Task.CreateInput" })
 export interface CreateInput extends Schema.Schema.Type<typeof CreateInput> {}
 
@@ -99,5 +112,99 @@ export const UpdateInput = Schema.Struct({
   title: Schema.String.check(Schema.isMinLength(1)).pipe(optional),
   description: Schema.String.pipe(optional),
   position: NonNegativeInt.pipe(optional),
+  /** The model for this task's stages; null goes back to the board's default. */
+  model: Schema.NullOr(Model.Ref).pipe(optional),
 }).annotate({ identifier: "Task.UpdateInput" })
 export interface UpdateInput extends Schema.Schema.Type<typeof UpdateInput> {}
+
+export const CommentID = Schema.String.check(Schema.isStartingWith("tcm_")).pipe(
+  Schema.brand("Task.CommentID"),
+  Schema.annotate({ identifier: "Task.CommentID" }),
+  statics((schema) => ({
+    create: () => schema.make("tcm_" + ascending()),
+  })),
+)
+export type CommentID = typeof CommentID.Type
+
+/** Who wrote a comment: the person, an agent from a Session, or Jev deciding an approval. */
+export const Author = Schema.Literals(["user", "agent", "jev"]).annotate({ identifier: "Task.Author" })
+export type Author = typeof Author.Type
+
+export const Comment = Schema.Struct({
+  id: CommentID,
+  taskID: ID,
+  author: Author,
+  sessionID: SessionID.pipe(optional),
+  /** Markdown. */
+  body: Schema.String,
+  time: Schema.Struct({ created: DateTimeUtcFromMillis, updated: DateTimeUtcFromMillis }),
+}).annotate({ identifier: "Task.Comment" })
+export interface Comment extends Schema.Schema.Type<typeof Comment> {}
+
+export const CommentInput = Schema.Struct({
+  body: Schema.String.check(Schema.isMinLength(1)),
+}).annotate({ identifier: "Task.CommentInput" })
+export interface CommentInput extends Schema.Schema.Type<typeof CommentInput> {}
+
+export const AttachmentID = Schema.String.check(Schema.isStartingWith("tat_")).pipe(
+  Schema.brand("Task.AttachmentID"),
+  Schema.annotate({ identifier: "Task.AttachmentID" }),
+  statics((schema) => ({
+    create: () => schema.make("tat_" + ascending()),
+  })),
+)
+export type AttachmentID = typeof AttachmentID.Type
+
+/** A file on the task, kept in the blob store; its bytes are at the blob's content endpoint. */
+export const Attachment = Schema.Struct({
+  id: AttachmentID,
+  taskID: ID,
+  blobID: BlobStore.ID,
+  name: Schema.String,
+  mime: Schema.String,
+  size: NonNegativeInt,
+  author: Author,
+  time: Schema.Struct({ created: DateTimeUtcFromMillis }),
+}).annotate({ identifier: "Task.Attachment" })
+export interface Attachment extends Schema.Schema.Type<typeof Attachment> {}
+
+export const AttachmentInput = Schema.Struct({
+  blobID: BlobStore.ID.annotate({ description: "A blob uploaded to /api/experimental/blob." }),
+  name: Schema.String.pipe(optional),
+}).annotate({ identifier: "Task.AttachmentInput" })
+export interface AttachmentInput extends Schema.Schema.Type<typeof AttachmentInput> {}
+
+/**
+ * How much Jev may approve on its own. Every level approves only when Jev is confident; anything else waits
+ * for the person. Approving the plan needs `cautious`, publishing needs `balanced`.
+ */
+export const Autonomy = Schema.Literals(["off", "cautious", "balanced", "high"]).annotate({
+  identifier: "Task.Autonomy",
+})
+export type Autonomy = typeof Autonomy.Type
+
+export const Settings = Schema.Struct({
+  /** The model the stages run with, unless the task names its own. Absent means the server's default. */
+  model: Model.Ref.pipe(optional),
+  /** The model that writes functional descriptions. Absent means the stages' model. */
+  describeModel: Model.Ref.pipe(optional),
+  autonomy: Autonomy,
+  /** Let Jev approve plans. */
+  autoApprovePlan: Schema.Boolean,
+  /** Let Jev approve publishing the pull request. */
+  autoPublish: Schema.Boolean,
+  /** Whether a Jev key is saved. The key itself is never returned. */
+  jevKey: Schema.Boolean,
+}).annotate({ identifier: "Task.Settings" })
+export interface Settings extends Schema.Schema.Type<typeof Settings> {}
+
+export const SettingsInput = Schema.Struct({
+  model: Schema.NullOr(Model.Ref).pipe(optional),
+  describeModel: Schema.NullOr(Model.Ref).pipe(optional),
+  autonomy: Autonomy.pipe(optional),
+  autoApprovePlan: Schema.Boolean.pipe(optional),
+  autoPublish: Schema.Boolean.pipe(optional),
+  /** A new Jev key, tested before it is saved; null removes the saved key. */
+  jevKey: Schema.NullOr(Schema.String).pipe(optional),
+}).annotate({ identifier: "Task.SettingsInput" })
+export interface SettingsInput extends Schema.Schema.Type<typeof SettingsInput> {}

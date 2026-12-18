@@ -12450,6 +12450,7 @@ pub struct ExperimentalTaskCreateInput {
     pub title: String,
     pub description: Option<String>,
     pub model: Option<ModelRef>,
+    pub describe: Option<bool>,
 }
 
 string_type!(TaskID, "`Task.ID`");
@@ -12503,6 +12504,20 @@ pub struct TaskPullRequest {
     pub number: Option<i64>,
 }
 
+literal_enum! {
+TaskDescribeState {
+    Running => "running",
+    Failed => "failed",
+}
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TaskDescribe {
+    pub state: TaskDescribeState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TaskInfo {
     pub id: TaskID,
@@ -12531,6 +12546,10 @@ pub struct TaskInfo {
     pub pull_request: Option<TaskPullRequest>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub describe: Option<TaskDescribe>,
+    pub comments: i64,
+    pub attachments: i64,
     pub time: BlobImageTime,
 }
 
@@ -12562,6 +12581,7 @@ pub struct ExperimentalTaskUpdateInput {
     pub title: Option<String>,
     pub description: Option<String>,
     pub position: Option<i64>,
+    pub model: Option<Option<ModelRef>>,
 }
 
 /// Output of `Client::experimental_task_update`.
@@ -12599,6 +12619,160 @@ pub type ExperimentalTaskStopOutput = TaskInfo;
 pub struct ExperimentalTaskDeleteInput {
     pub task_id: TaskID,
 }
+
+/// Input of `Client::experimental_task_describe`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalTaskDescribeInput {
+    pub task_id: TaskID,
+}
+
+/// Output of `Client::experimental_task_describe`.
+pub type ExperimentalTaskDescribeOutput = TaskInfo;
+
+/// Input of `Client::experimental_task_comment_list`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalTaskCommentListInput {
+    pub task_id: TaskID,
+}
+
+string_type!(TaskCommentID, "`Task.CommentID`");
+
+literal_enum! {
+/// `Task.Author`
+TaskAuthor {
+    User => "user",
+    Agent => "agent",
+    Jev => "jev",
+}
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TaskComment {
+    pub id: TaskCommentID,
+    #[serde(rename = "taskID")]
+    pub task_id: TaskID,
+    pub author: TaskAuthor,
+    #[serde(rename = "sessionID", default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<SessionID>,
+    pub body: String,
+    pub time: BlobImageTime,
+}
+
+/// Output of `Client::experimental_task_comment_list`.
+pub type ExperimentalTaskCommentListOutput = Vec<TaskComment>;
+
+/// Input of `Client::experimental_task_comment_create`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalTaskCommentCreateInput {
+    pub task_id: TaskID,
+    pub body: String,
+}
+
+/// Output of `Client::experimental_task_comment_create`.
+pub type ExperimentalTaskCommentCreateOutput = TaskComment;
+
+/// Input of `Client::experimental_task_comment_update`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalTaskCommentUpdateInput {
+    pub task_id: TaskID,
+    pub comment_id: TaskCommentID,
+    pub body: String,
+}
+
+/// Output of `Client::experimental_task_comment_update`.
+pub type ExperimentalTaskCommentUpdateOutput = TaskComment;
+
+/// Input of `Client::experimental_task_comment_delete`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalTaskCommentDeleteInput {
+    pub task_id: TaskID,
+    pub comment_id: TaskCommentID,
+}
+
+/// Input of `Client::experimental_task_attachment_list`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalTaskAttachmentListInput {
+    pub task_id: TaskID,
+}
+
+string_type!(TaskAttachmentID, "`Task.AttachmentID`");
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TaskAttachment {
+    pub id: TaskAttachmentID,
+    #[serde(rename = "taskID")]
+    pub task_id: TaskID,
+    #[serde(rename = "blobID")]
+    pub blob_id: BlobID,
+    pub name: String,
+    pub mime: String,
+    pub size: i64,
+    pub author: TaskAuthor,
+    pub time: SessionInboxUserTime,
+}
+
+/// Output of `Client::experimental_task_attachment_list`.
+pub type ExperimentalTaskAttachmentListOutput = Vec<TaskAttachment>;
+
+/// Input of `Client::experimental_task_attachment_create`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalTaskAttachmentCreateInput {
+    pub task_id: TaskID,
+    pub blob_id: BlobID,
+    pub name: Option<String>,
+}
+
+/// Output of `Client::experimental_task_attachment_create`.
+pub type ExperimentalTaskAttachmentCreateOutput = TaskAttachment;
+
+/// Input of `Client::experimental_task_attachment_delete`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalTaskAttachmentDeleteInput {
+    pub task_id: TaskID,
+    pub attachment_id: TaskAttachmentID,
+}
+
+literal_enum! {
+/// `Task.Autonomy`
+TaskAutonomy {
+    Off => "off",
+    Cautious => "cautious",
+    Balanced => "balanced",
+    High => "high",
+}
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TaskSettings {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<ModelRef>,
+    #[serde(rename = "describeModel", default, skip_serializing_if = "Option::is_none")]
+    pub describe_model: Option<ModelRef>,
+    pub autonomy: TaskAutonomy,
+    #[serde(rename = "autoApprovePlan")]
+    pub auto_approve_plan: bool,
+    #[serde(rename = "autoPublish")]
+    pub auto_publish: bool,
+    #[serde(rename = "jevKey")]
+    pub jev_key: bool,
+}
+
+/// Output of `Client::experimental_task_settings_get`.
+pub type ExperimentalTaskSettingsGetOutput = TaskSettings;
+
+/// Input of `Client::experimental_task_settings_update`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalTaskSettingsUpdateInput {
+    pub model: Option<Option<ModelRef>>,
+    pub describe_model: Option<Option<ModelRef>>,
+    pub autonomy: Option<TaskAutonomy>,
+    pub auto_approve_plan: Option<bool>,
+    pub auto_publish: Option<bool>,
+    pub jev_key: Option<Option<String>>,
+}
+
+/// Output of `Client::experimental_task_settings_update`.
+pub type ExperimentalTaskSettingsUpdateOutput = TaskSettings;
 
 /// Input of `Client::experimental_artifacts_providers`.
 #[derive(Debug, Clone, PartialEq, Default)]

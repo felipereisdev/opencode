@@ -1264,6 +1264,9 @@ declare module "opencode:plugin" {
   /** A stored blob, such as a generated video or an uploaded image */
   export type BlobID = string
 
+  /** A blob uploaded to /api/experimental/blob. */
+  export type BlobID1 = string
+
   export type BlobImage = {
     type: "image"
     id: BlobID
@@ -4446,6 +4449,44 @@ declare module "opencode:plugin" {
 
   export type SpaceValue = string
 
+  export type TaskAttachment = {
+    id: TaskAttachmentID
+    taskID: TaskID
+    blobID: BlobID
+    name: string
+    mime: string
+    size: number
+    author: TaskAuthor
+    time: {
+      created: number
+    }
+  }
+
+  export type TaskAttachmentID = string
+
+  export type TaskAuthor = "user" | "agent" | "jev"
+
+  export type TaskAutonomy = "off" | "cautious" | "balanced" | "high"
+
+  export type TaskComment = {
+    id: TaskCommentID
+    taskID: TaskID
+    author: TaskAuthor
+    sessionID?: SessionID
+    body: string
+    time: {
+      created: number
+      updated: number
+    }
+  }
+
+  export type TaskCommentID = string
+
+  export type TaskDescribe = {
+    state: "running" | "failed"
+    error?: string
+  }
+
   export type TaskID = string
 
   export type TaskInfo = {
@@ -4465,6 +4506,9 @@ declare module "opencode:plugin" {
     base?: string
     pullRequest?: TaskPullRequest
     error?: string
+    describe?: TaskDescribe
+    comments: number
+    attachments: number
     time: {
       created: number
       updated: number
@@ -4474,6 +4518,15 @@ declare module "opencode:plugin" {
   export type TaskPullRequest = {
     url: string
     number?: number
+  }
+
+  export type TaskSettings = {
+    model?: ModelRef
+    describeModel?: ModelRef
+    autonomy: TaskAutonomy
+    autoApprovePlan: boolean
+    autoPublish: boolean
+    jevKey: boolean
   }
 
   export type TaskStage = "plan" | "implement" | "review" | "qa"
@@ -5603,21 +5656,68 @@ declare module "opencode:plugin" {
         approve: (input: {
           taskID: string
         }) => Promise<TaskInfo>
+        attachment: {
+          create: (input: {
+            taskID: string
+            blobID: BlobID1
+            name?: string
+          }) => Promise<TaskAttachment>
+          delete: (input: {
+            taskID: string
+            attachmentID: string
+          }) => Promise<void>
+          list: (input: {
+            taskID: string
+          }) => Promise<TaskAttachment[]>
+        }
+        comment: {
+          create: (input: {
+            taskID: string
+            body: string
+          }) => Promise<TaskComment>
+          delete: (input: {
+            taskID: string
+            commentID: string
+          }) => Promise<void>
+          list: (input: {
+            taskID: string
+          }) => Promise<TaskComment[]>
+          update: (input: {
+            taskID: string
+            commentID: string
+            body: string
+          }) => Promise<TaskComment>
+        }
         create: (input: {
           directory: string
           title: string
           description?: string
           model?: ModelRef
+          describe?: boolean
         }) => Promise<TaskInfo>
         delete: (input: {
           taskID: string
         }) => Promise<void>
+        describe: (input: {
+          taskID: string
+        }) => Promise<TaskInfo>
         get: (input: {
           taskID: string
         }) => Promise<TaskInfo>
         list: (input?: {
           directory?: string
         }) => Promise<TaskInfo[]>
+        settings: {
+          get: (input?: {}) => Promise<TaskSettings>
+          update: (input?: {
+            model?: ModelRef | null
+            describeModel?: ModelRef | null
+            autonomy?: TaskAutonomy
+            autoApprovePlan?: boolean
+            autoPublish?: boolean
+            jevKey?: string | null
+          }) => Promise<TaskSettings>
+        }
         start: (input: {
           taskID: string
         }) => Promise<TaskInfo>
@@ -5629,6 +5729,7 @@ declare module "opencode:plugin" {
           title?: string
           description?: string
           position?: number
+          model?: ModelRef | null
         }) => Promise<TaskInfo>
       }
       usage: {

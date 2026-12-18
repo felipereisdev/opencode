@@ -140,6 +140,16 @@ export const PersistentPtyHandler = HttpApiBuilder.group(Api, "server.experiment
       .handle("task.approve", (ctx) => task.approve(ctx.params.taskID))
       .handle("task.stop", (ctx) => task.stop(ctx.params.taskID))
       .handle("task.delete", (ctx) => task.remove(ctx.params.taskID))
+      .handle("task.describe", (ctx) => task.describe(ctx.params.taskID))
+      .handle("task.comment.list", (ctx) => task.comments(ctx.params.taskID))
+      .handle("task.comment.create", (ctx) => task.comment(ctx.params.taskID, ctx.payload))
+      .handle("task.comment.update", (ctx) => task.editComment(ctx.params.taskID, ctx.params.commentID, ctx.payload))
+      .handle("task.comment.delete", (ctx) => task.removeComment(ctx.params.taskID, ctx.params.commentID))
+      .handle("task.attachment.list", (ctx) => task.attachments(ctx.params.taskID))
+      .handle("task.attachment.create", (ctx) => task.attach(ctx.params.taskID, ctx.payload))
+      .handle("task.attachment.delete", (ctx) => task.detach(ctx.params.taskID, ctx.params.attachmentID))
+      .handle("task.settings.get", () => task.settings())
+      .handle("task.settings.update", (ctx) => task.configure(ctx.payload))
       .handle(
         "persistentPty.read",
         Effect.fnUntraced(function* (ctx) {

@@ -308,6 +308,25 @@ import type {
   ExperimentalTaskStopOutput,
   ExperimentalTaskDeleteInput,
   ExperimentalTaskDeleteOutput,
+  ExperimentalTaskDescribeInput,
+  ExperimentalTaskDescribeOutput,
+  ExperimentalTaskCommentListInput,
+  ExperimentalTaskCommentListOutput,
+  ExperimentalTaskCommentCreateInput,
+  ExperimentalTaskCommentCreateOutput,
+  ExperimentalTaskCommentUpdateInput,
+  ExperimentalTaskCommentUpdateOutput,
+  ExperimentalTaskCommentDeleteInput,
+  ExperimentalTaskCommentDeleteOutput,
+  ExperimentalTaskAttachmentListInput,
+  ExperimentalTaskAttachmentListOutput,
+  ExperimentalTaskAttachmentCreateInput,
+  ExperimentalTaskAttachmentCreateOutput,
+  ExperimentalTaskAttachmentDeleteInput,
+  ExperimentalTaskAttachmentDeleteOutput,
+  ExperimentalTaskSettingsGetOutput,
+  ExperimentalTaskSettingsUpdateInput,
+  ExperimentalTaskSettingsUpdateOutput,
   ExperimentalArtifactsProvidersInput,
   ExperimentalArtifactsProvidersOutput,
   ExperimentalArtifactsListInput,
@@ -1983,6 +2002,7 @@ export function make(options: ClientOptions) {
                 title: input["title"],
                 description: input["description"],
                 model: input["model"],
+                describe: input["describe"],
               },
               successStatus: 200,
               declaredStatuses: [400, 401, 404],
@@ -2018,7 +2038,12 @@ export function make(options: ClientOptions) {
             {
               method: "PATCH",
               path: `/api/experimental/task/${encodeURIComponent(input.taskID)}`,
-              body: { title: input["title"], description: input["description"], position: input["position"] },
+              body: {
+                title: input["title"],
+                description: input["description"],
+                position: input["position"],
+                model: input["model"],
+              },
               successStatus: 200,
               declaredStatuses: [400, 401, 404],
               empty: false,
@@ -2069,6 +2094,133 @@ export function make(options: ClientOptions) {
             },
             requestOptions,
           ),
+        describe: (input: ExperimentalTaskDescribeInput, requestOptions?: RequestOptions) =>
+          request<{ readonly data: ExperimentalTaskDescribeOutput }>(
+            {
+              method: "POST",
+              path: `/api/experimental/task/${encodeURIComponent(input.taskID)}/describe`,
+              successStatus: 200,
+              declaredStatuses: [400, 401, 404],
+              empty: false,
+            },
+            requestOptions,
+          ).then((value) => value.data),
+        comment: {
+          list: (input: ExperimentalTaskCommentListInput, requestOptions?: RequestOptions) =>
+            request<{ readonly data: ExperimentalTaskCommentListOutput }>(
+              {
+                method: "GET",
+                path: `/api/experimental/task/${encodeURIComponent(input.taskID)}/comment`,
+                successStatus: 200,
+                declaredStatuses: [400, 401, 404],
+                empty: false,
+              },
+              requestOptions,
+            ).then((value) => value.data),
+          create: (input: ExperimentalTaskCommentCreateInput, requestOptions?: RequestOptions) =>
+            request<{ readonly data: ExperimentalTaskCommentCreateOutput }>(
+              {
+                method: "POST",
+                path: `/api/experimental/task/${encodeURIComponent(input.taskID)}/comment`,
+                body: { body: input["body"] },
+                successStatus: 200,
+                declaredStatuses: [400, 401, 404],
+                empty: false,
+              },
+              requestOptions,
+            ).then((value) => value.data),
+          update: (input: ExperimentalTaskCommentUpdateInput, requestOptions?: RequestOptions) =>
+            request<{ readonly data: ExperimentalTaskCommentUpdateOutput }>(
+              {
+                method: "PATCH",
+                path: `/api/experimental/task/${encodeURIComponent(input.taskID)}/comment/${encodeURIComponent(input.commentID)}`,
+                body: { body: input["body"] },
+                successStatus: 200,
+                declaredStatuses: [400, 401, 404],
+                empty: false,
+              },
+              requestOptions,
+            ).then((value) => value.data),
+          delete: (input: ExperimentalTaskCommentDeleteInput, requestOptions?: RequestOptions) =>
+            request<ExperimentalTaskCommentDeleteOutput>(
+              {
+                method: "DELETE",
+                path: `/api/experimental/task/${encodeURIComponent(input.taskID)}/comment/${encodeURIComponent(input.commentID)}`,
+                successStatus: 204,
+                declaredStatuses: [400, 401, 404],
+                empty: true,
+              },
+              requestOptions,
+            ),
+        },
+        attachment: {
+          list: (input: ExperimentalTaskAttachmentListInput, requestOptions?: RequestOptions) =>
+            request<{ readonly data: ExperimentalTaskAttachmentListOutput }>(
+              {
+                method: "GET",
+                path: `/api/experimental/task/${encodeURIComponent(input.taskID)}/attachment`,
+                successStatus: 200,
+                declaredStatuses: [400, 401, 404],
+                empty: false,
+              },
+              requestOptions,
+            ).then((value) => value.data),
+          create: (input: ExperimentalTaskAttachmentCreateInput, requestOptions?: RequestOptions) =>
+            request<{ readonly data: ExperimentalTaskAttachmentCreateOutput }>(
+              {
+                method: "POST",
+                path: `/api/experimental/task/${encodeURIComponent(input.taskID)}/attachment`,
+                body: { blobID: input["blobID"], name: input["name"] },
+                successStatus: 200,
+                declaredStatuses: [400, 401, 404],
+                empty: false,
+              },
+              requestOptions,
+            ).then((value) => value.data),
+          delete: (input: ExperimentalTaskAttachmentDeleteInput, requestOptions?: RequestOptions) =>
+            request<ExperimentalTaskAttachmentDeleteOutput>(
+              {
+                method: "DELETE",
+                path: `/api/experimental/task/${encodeURIComponent(input.taskID)}/attachment/${encodeURIComponent(input.attachmentID)}`,
+                successStatus: 204,
+                declaredStatuses: [400, 401, 404],
+                empty: true,
+              },
+              requestOptions,
+            ),
+        },
+        settings: {
+          get: (requestOptions?: RequestOptions) =>
+            request<{ readonly data: ExperimentalTaskSettingsGetOutput }>(
+              {
+                method: "GET",
+                path: `/api/experimental/board/settings`,
+                successStatus: 200,
+                declaredStatuses: [400, 401, 404],
+                empty: false,
+              },
+              requestOptions,
+            ).then((value) => value.data),
+          update: (input?: ExperimentalTaskSettingsUpdateInput, requestOptions?: RequestOptions) =>
+            request<{ readonly data: ExperimentalTaskSettingsUpdateOutput }>(
+              {
+                method: "PATCH",
+                path: `/api/experimental/board/settings`,
+                body: {
+                  model: input?.["model"],
+                  describeModel: input?.["describeModel"],
+                  autonomy: input?.["autonomy"],
+                  autoApprovePlan: input?.["autoApprovePlan"],
+                  autoPublish: input?.["autoPublish"],
+                  jevKey: input?.["jevKey"],
+                },
+                successStatus: 200,
+                declaredStatuses: [400, 401, 404],
+                empty: false,
+              },
+              requestOptions,
+            ).then((value) => value.data),
+        },
       },
       artifacts: {
         providers: (input?: ExperimentalArtifactsProvidersInput, requestOptions?: RequestOptions) =>

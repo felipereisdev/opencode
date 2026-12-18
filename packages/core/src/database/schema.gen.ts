@@ -419,6 +419,32 @@ const schema: Omit<DatabaseMigration.Imperative, "id"> = {
         );
       `)
       yield* tx.run(`
+        CREATE TABLE \`task_attachment\` (
+          \`id\` text PRIMARY KEY,
+          \`task_id\` text NOT NULL,
+          \`blob_id\` text NOT NULL,
+          \`name\` text NOT NULL,
+          \`mime\` text NOT NULL,
+          \`size\` integer NOT NULL,
+          \`author\` text NOT NULL,
+          \`time_created\` integer NOT NULL,
+          \`time_updated\` integer NOT NULL,
+          CONSTRAINT \`fk_task_attachment_task_id_task_id_fk\` FOREIGN KEY (\`task_id\`) REFERENCES \`task\`(\`id\`) ON DELETE CASCADE
+        );
+      `)
+      yield* tx.run(`
+        CREATE TABLE \`task_comment\` (
+          \`id\` text PRIMARY KEY,
+          \`task_id\` text NOT NULL,
+          \`author\` text NOT NULL,
+          \`session_id\` text,
+          \`body\` text NOT NULL,
+          \`time_created\` integer NOT NULL,
+          \`time_updated\` integer NOT NULL,
+          CONSTRAINT \`fk_task_comment_task_id_task_id_fk\` FOREIGN KEY (\`task_id\`) REFERENCES \`task\`(\`id\`) ON DELETE CASCADE
+        );
+      `)
+      yield* tx.run(`
         CREATE TABLE \`task\` (
           \`id\` text PRIMARY KEY,
           \`project_id\` text NOT NULL,
@@ -436,6 +462,7 @@ const schema: Omit<DatabaseMigration.Imperative, "id"> = {
           \`base\` text,
           \`pull_request\` text,
           \`error\` text,
+          \`describe\` text,
           \`time_created\` integer NOT NULL,
           \`time_updated\` integer NOT NULL
         );
@@ -525,6 +552,8 @@ const schema: Omit<DatabaseMigration.Imperative, "id"> = {
       yield* tx.run(
         `CREATE INDEX \`space_tombstone_idx\` ON \`space\` (\`space\`,\`revision\`,\`value\`) WHERE "space"."value" is null;`,
       )
+      yield* tx.run(`CREATE INDEX \`task_attachment_task_idx\` ON \`task_attachment\` (\`task_id\`);`)
+      yield* tx.run(`CREATE INDEX \`task_comment_task_idx\` ON \`task_comment\` (\`task_id\`);`)
       yield* tx.run(`CREATE INDEX \`task_project_idx\` ON \`task\` (\`project_id\`);`)
       yield* tx.run(`CREATE INDEX \`task_status_idx\` ON \`task\` (\`status\`);`)
     })

@@ -1,6 +1,13 @@
 import { Task } from "@opencode/core/task"
 import { InvalidRequestError, TaskNotFoundError } from "@opencode/protocol/errors"
-import type { CreatePayload, ListQuery, UpdatePayload } from "@opencode/protocol/groups/task"
+import type {
+  AttachmentPayload,
+  CommentPayload,
+  CreatePayload,
+  ListQuery,
+  SettingsPayload,
+  UpdatePayload,
+} from "@opencode/protocol/groups/task"
 import { Effect } from "effect"
 import { HttpApiSchema } from "effect/http-api"
 
@@ -44,6 +51,46 @@ export const makeTask = Effect.gen(function* () {
         mapErrors,
       ),
     remove: (id: Task.ID) => tasks.remove(id).pipe(Effect.as(HttpApiSchema.NoContent.make()), mapErrors),
+    describe: (id: Task.ID) =>
+      tasks.describe(id).pipe(
+        Effect.map((data) => ({ data })),
+        mapErrors,
+      ),
+    comments: (id: Task.ID) =>
+      tasks.comments(id).pipe(
+        Effect.map((data) => ({ data })),
+        mapErrors,
+      ),
+    comment: (id: Task.ID, payload: CommentPayload) =>
+      tasks.comment(id, payload).pipe(
+        Effect.map((data) => ({ data })),
+        mapErrors,
+      ),
+    editComment: (id: Task.ID, commentID: Task.CommentID, payload: CommentPayload) =>
+      tasks.editComment(id, commentID, payload).pipe(
+        Effect.map((data) => ({ data })),
+        mapErrors,
+      ),
+    removeComment: (id: Task.ID, commentID: Task.CommentID) =>
+      tasks.removeComment(id, commentID).pipe(Effect.as(HttpApiSchema.NoContent.make()), mapErrors),
+    attachments: (id: Task.ID) =>
+      tasks.attachments(id).pipe(
+        Effect.map((data) => ({ data })),
+        mapErrors,
+      ),
+    attach: (id: Task.ID, payload: AttachmentPayload) =>
+      tasks.attach(id, payload).pipe(
+        Effect.map((data) => ({ data })),
+        mapErrors,
+      ),
+    detach: (id: Task.ID, attachmentID: Task.AttachmentID) =>
+      tasks.detach(id, attachmentID).pipe(Effect.as(HttpApiSchema.NoContent.make()), mapErrors),
+    settings: () => tasks.settings.pipe(Effect.map((data) => ({ data }))),
+    configure: (payload: SettingsPayload) =>
+      tasks.configure(payload).pipe(
+        Effect.map((data) => ({ data })),
+        mapErrors,
+      ),
   }
 })
 

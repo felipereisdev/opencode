@@ -203,6 +203,22 @@ impl Client {
     endpoint!(" `POST /api/experimental/task/:taskID/approve` (`task.approve`)", experimental_task_approve, experimental_task_approve_call, data, ExperimentalTaskApproveOutput, input: ExperimentalTaskApproveInput);
     endpoint!(" `POST /api/experimental/task/:taskID/stop` (`task.stop`)", experimental_task_stop, experimental_task_stop_call, data, ExperimentalTaskStopOutput, input: ExperimentalTaskStopInput);
     endpoint!(" `DELETE /api/experimental/task/:taskID` (`task.delete`)", experimental_task_delete, experimental_task_delete_call, empty, (), input: ExperimentalTaskDeleteInput);
+    endpoint!(" `POST /api/experimental/task/:taskID/describe` (`task.describe`)", experimental_task_describe, experimental_task_describe_call, data, ExperimentalTaskDescribeOutput, input: ExperimentalTaskDescribeInput);
+    endpoint!(" `GET /api/experimental/task/:taskID/comment` (`task.comment.list`)", experimental_task_comment_list, experimental_task_comment_list_call, data, ExperimentalTaskCommentListOutput, input: ExperimentalTaskCommentListInput);
+    endpoint!(" `POST /api/experimental/task/:taskID/comment` (`task.comment.create`)", experimental_task_comment_create, experimental_task_comment_create_call, data, ExperimentalTaskCommentCreateOutput, input: ExperimentalTaskCommentCreateInput);
+    endpoint!(" `PATCH /api/experimental/task/:taskID/comment/:commentID` (`task.comment.update`)", experimental_task_comment_update, experimental_task_comment_update_call, data, ExperimentalTaskCommentUpdateOutput, input: ExperimentalTaskCommentUpdateInput);
+    endpoint!(" `DELETE /api/experimental/task/:taskID/comment/:commentID` (`task.comment.delete`)", experimental_task_comment_delete, experimental_task_comment_delete_call, empty, (), input: ExperimentalTaskCommentDeleteInput);
+    endpoint!(" `GET /api/experimental/task/:taskID/attachment` (`task.attachment.list`)", experimental_task_attachment_list, experimental_task_attachment_list_call, data, ExperimentalTaskAttachmentListOutput, input: ExperimentalTaskAttachmentListInput);
+    endpoint!(" `POST /api/experimental/task/:taskID/attachment` (`task.attachment.create`)", experimental_task_attachment_create, experimental_task_attachment_create_call, data, ExperimentalTaskAttachmentCreateOutput, input: ExperimentalTaskAttachmentCreateInput);
+    endpoint!(" `DELETE /api/experimental/task/:taskID/attachment/:attachmentID` (`task.attachment.delete`)", experimental_task_attachment_delete, experimental_task_attachment_delete_call, empty, (), input: ExperimentalTaskAttachmentDeleteInput);
+    endpoint!(
+        " `GET /api/experimental/board/settings` (`task.settings.get`)",
+        experimental_task_settings_get,
+        experimental_task_settings_get_call,
+        data,
+        ExperimentalTaskSettingsGetOutput
+    );
+    endpoint!(" `PATCH /api/experimental/board/settings` (`task.settings.update`)", experimental_task_settings_update, experimental_task_settings_update_call, data, ExperimentalTaskSettingsUpdateOutput, input: ExperimentalTaskSettingsUpdateInput);
     endpoint!(" `GET /api/experimental/artifacts/providers` (`artifacts.providers`)", experimental_artifacts_providers, experimental_artifacts_providers_call, json, ExperimentalArtifactsProvidersOutput, input: ExperimentalArtifactsProvidersInput);
     endpoint!(" `GET /api/experimental/artifacts` (`artifacts.list`)", experimental_artifacts_list, experimental_artifacts_list_call, json, ExperimentalArtifactsListOutput, input: ExperimentalArtifactsListInput);
     endpoint!(" `POST /api/experimental/artifacts` (`artifacts.create`)", experimental_artifacts_create, experimental_artifacts_create_call, json, ExperimentalArtifactsCreateOutput, input: ExperimentalArtifactsCreateInput);

@@ -306,6 +306,25 @@ import type {
   ExperimentalTaskStopOutput,
   ExperimentalTaskDeleteInput,
   ExperimentalTaskDeleteOutput,
+  ExperimentalTaskDescribeInput,
+  ExperimentalTaskDescribeOutput,
+  ExperimentalTaskCommentListInput,
+  ExperimentalTaskCommentListOutput,
+  ExperimentalTaskCommentCreateInput,
+  ExperimentalTaskCommentCreateOutput,
+  ExperimentalTaskCommentUpdateInput,
+  ExperimentalTaskCommentUpdateOutput,
+  ExperimentalTaskCommentDeleteInput,
+  ExperimentalTaskCommentDeleteOutput,
+  ExperimentalTaskAttachmentListInput,
+  ExperimentalTaskAttachmentListOutput,
+  ExperimentalTaskAttachmentCreateInput,
+  ExperimentalTaskAttachmentCreateOutput,
+  ExperimentalTaskAttachmentDeleteInput,
+  ExperimentalTaskAttachmentDeleteOutput,
+  ExperimentalTaskSettingsGetOutput,
+  ExperimentalTaskSettingsUpdateInput,
+  ExperimentalTaskSettingsUpdateOutput,
   ExperimentalArtifactsProvidersInput,
   ExperimentalArtifactsProvidersOutput,
   ExperimentalArtifactsListInput,
@@ -1979,6 +1998,7 @@ const EndpointExperimentalTaskCreate =
           title: input["title"],
           description: input["description"],
           model: input["model"],
+          describe: input["describe"],
         },
       }).pipe(
         Effect.mapError(mapClientError),
@@ -2007,7 +2027,12 @@ const EndpointExperimentalTaskUpdate =
     preserveEffect<ExperimentalTaskUpdateOutput>()(
       raw["task.update"]({
         params: { taskID: input["taskID"] },
-        payload: { title: input["title"], description: input["description"], position: input["position"] },
+        payload: {
+          title: input["title"],
+          description: input["description"],
+          position: input["position"],
+          model: input["model"],
+        },
       }).pipe(
         Effect.mapError(mapClientError),
         Effect.map((value) => value.data),
@@ -2043,6 +2068,108 @@ const EndpointExperimentalTaskDelete =
   (raw: RawClient["server.experimental"]) => (input: ExperimentalTaskDeleteInput) =>
     preserveEffect<ExperimentalTaskDeleteOutput>()(
       raw["task.delete"]({ params: { taskID: input["taskID"] } }).pipe(Effect.mapError(mapClientError)),
+    )
+
+const EndpointExperimentalTaskDescribe =
+  (raw: RawClient["server.experimental"]) => (input: ExperimentalTaskDescribeInput) =>
+    preserveEffect<ExperimentalTaskDescribeOutput>()(
+      raw["task.describe"]({ params: { taskID: input["taskID"] } }).pipe(
+        Effect.mapError(mapClientError),
+        Effect.map((value) => value.data),
+      ),
+    )
+
+const EndpointExperimentalTaskCommentList =
+  (raw: RawClient["server.experimental"]) => (input: ExperimentalTaskCommentListInput) =>
+    preserveEffect<ExperimentalTaskCommentListOutput>()(
+      raw["task.comment.list"]({ params: { taskID: input["taskID"] } }).pipe(
+        Effect.mapError(mapClientError),
+        Effect.map((value) => value.data),
+      ),
+    )
+
+const EndpointExperimentalTaskCommentCreate =
+  (raw: RawClient["server.experimental"]) => (input: ExperimentalTaskCommentCreateInput) =>
+    preserveEffect<ExperimentalTaskCommentCreateOutput>()(
+      raw["task.comment.create"]({ params: { taskID: input["taskID"] }, payload: { body: input["body"] } }).pipe(
+        Effect.mapError(mapClientError),
+        Effect.map((value) => value.data),
+      ),
+    )
+
+const EndpointExperimentalTaskCommentUpdate =
+  (raw: RawClient["server.experimental"]) => (input: ExperimentalTaskCommentUpdateInput) =>
+    preserveEffect<ExperimentalTaskCommentUpdateOutput>()(
+      raw["task.comment.update"]({
+        params: { taskID: input["taskID"], commentID: input["commentID"] },
+        payload: { body: input["body"] },
+      }).pipe(
+        Effect.mapError(mapClientError),
+        Effect.map((value) => value.data),
+      ),
+    )
+
+const EndpointExperimentalTaskCommentDelete =
+  (raw: RawClient["server.experimental"]) => (input: ExperimentalTaskCommentDeleteInput) =>
+    preserveEffect<ExperimentalTaskCommentDeleteOutput>()(
+      raw["task.comment.delete"]({ params: { taskID: input["taskID"], commentID: input["commentID"] } }).pipe(
+        Effect.mapError(mapClientError),
+      ),
+    )
+
+const EndpointExperimentalTaskAttachmentList =
+  (raw: RawClient["server.experimental"]) => (input: ExperimentalTaskAttachmentListInput) =>
+    preserveEffect<ExperimentalTaskAttachmentListOutput>()(
+      raw["task.attachment.list"]({ params: { taskID: input["taskID"] } }).pipe(
+        Effect.mapError(mapClientError),
+        Effect.map((value) => value.data),
+      ),
+    )
+
+const EndpointExperimentalTaskAttachmentCreate =
+  (raw: RawClient["server.experimental"]) => (input: ExperimentalTaskAttachmentCreateInput) =>
+    preserveEffect<ExperimentalTaskAttachmentCreateOutput>()(
+      raw["task.attachment.create"]({
+        params: { taskID: input["taskID"] },
+        payload: { blobID: input["blobID"], name: input["name"] },
+      }).pipe(
+        Effect.mapError(mapClientError),
+        Effect.map((value) => value.data),
+      ),
+    )
+
+const EndpointExperimentalTaskAttachmentDelete =
+  (raw: RawClient["server.experimental"]) => (input: ExperimentalTaskAttachmentDeleteInput) =>
+    preserveEffect<ExperimentalTaskAttachmentDeleteOutput>()(
+      raw["task.attachment.delete"]({ params: { taskID: input["taskID"], attachmentID: input["attachmentID"] } }).pipe(
+        Effect.mapError(mapClientError),
+      ),
+    )
+
+const EndpointExperimentalTaskSettingsGet = (raw: RawClient["server.experimental"]) => () =>
+  preserveEffect<ExperimentalTaskSettingsGetOutput>()(
+    raw["task.settings.get"]({}).pipe(
+      Effect.mapError(mapClientError),
+      Effect.map((value) => value.data),
+    ),
+  )
+
+const EndpointExperimentalTaskSettingsUpdate =
+  (raw: RawClient["server.experimental"]) => (input?: ExperimentalTaskSettingsUpdateInput) =>
+    preserveEffect<ExperimentalTaskSettingsUpdateOutput>()(
+      raw["task.settings.update"]({
+        payload: {
+          model: input?.["model"],
+          describeModel: input?.["describeModel"],
+          autonomy: input?.["autonomy"],
+          autoApprovePlan: input?.["autoApprovePlan"],
+          autoPublish: input?.["autoPublish"],
+          jevKey: input?.["jevKey"],
+        },
+      }).pipe(
+        Effect.mapError(mapClientError),
+        Effect.map((value) => value.data),
+      ),
     )
 
 const EndpointExperimentalArtifactsProviders =
@@ -2379,6 +2506,19 @@ const adaptGroupExperimental = (raw: RawClient["server.experimental"]) => ({
     approve: EndpointExperimentalTaskApprove(raw),
     stop: EndpointExperimentalTaskStop(raw),
     delete: EndpointExperimentalTaskDelete(raw),
+    describe: EndpointExperimentalTaskDescribe(raw),
+    comment: {
+      list: EndpointExperimentalTaskCommentList(raw),
+      create: EndpointExperimentalTaskCommentCreate(raw),
+      update: EndpointExperimentalTaskCommentUpdate(raw),
+      delete: EndpointExperimentalTaskCommentDelete(raw),
+    },
+    attachment: {
+      list: EndpointExperimentalTaskAttachmentList(raw),
+      create: EndpointExperimentalTaskAttachmentCreate(raw),
+      delete: EndpointExperimentalTaskAttachmentDelete(raw),
+    },
+    settings: { get: EndpointExperimentalTaskSettingsGet(raw), update: EndpointExperimentalTaskSettingsUpdate(raw) },
   },
   artifacts: {
     providers: EndpointExperimentalArtifactsProviders(raw),

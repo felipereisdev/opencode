@@ -1,4 +1,5 @@
 import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core"
+import type { BlobStore } from "@opencode/schema/blob-store"
 import type { Model } from "@opencode/schema/model"
 import type { ProjectID } from "@opencode/schema/project-id"
 import type { Task } from "@opencode/schema/task"
@@ -25,7 +26,43 @@ export const TaskTable = sqliteTable(
     base: text(),
     pull_request: text({ mode: "json" }).$type<Task.PullRequest>(),
     error: text(),
+    describe: text({ mode: "json" }).$type<Task.Describe>(),
     ...Timestamps,
   },
   (table) => [index("task_project_idx").on(table.project_id), index("task_status_idx").on(table.status)],
+)
+
+export const TaskCommentTable = sqliteTable(
+  "task_comment",
+  {
+    id: text().$type<Task.CommentID>().primaryKey(),
+    task_id: text()
+      .$type<Task.ID>()
+      .notNull()
+      .references(() => TaskTable.id, { onDelete: "cascade" }),
+    author: text().$type<Task.Author>().notNull(),
+    session_id: text().$type<SessionSchema.ID>(),
+    body: text().notNull(),
+    ...Timestamps,
+  },
+  (table) => [index("task_comment_task_idx").on(table.task_id)],
+)
+
+/** The bytes live in the blob store; deleting an attachment releases its blob. */
+export const TaskAttachmentTable = sqliteTable(
+  "task_attachment",
+  {
+    id: text().$type<Task.AttachmentID>().primaryKey(),
+    task_id: text()
+      .$type<Task.ID>()
+      .notNull()
+      .references(() => TaskTable.id, { onDelete: "cascade" }),
+    blob_id: text().$type<BlobStore.ID>().notNull(),
+    name: text().notNull(),
+    mime: text().notNull(),
+    size: integer().notNull(),
+    author: text().$type<Task.Author>().notNull(),
+    ...Timestamps,
+  },
+  (table) => [index("task_attachment_task_idx").on(table.task_id)],
 )

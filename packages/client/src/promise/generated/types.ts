@@ -476,6 +476,16 @@ export type TaskStageState = "pending" | "running" | "succeeded" | "failed"
 
 export type TaskPullRequest = { url: string; number?: number }
 
+export type TaskDescribe = { state: "running" | "failed"; error?: string }
+
+export type TaskCommentID = string
+
+export type TaskAuthor = "user" | "agent" | "jev"
+
+export type TaskAttachmentID = string
+
+export type TaskAutonomy = "off" | "cautious" | "balanced" | "high"
+
 export type ArtifactCapability =
   | "static"
   | "spa"
@@ -1323,6 +1333,26 @@ export type AutomationTriggerEvery = { type: "every"; every: AutomationDuration;
 
 export type TaskStages = { plan: TaskStageState; implement: TaskStageState; review: TaskStageState; qa: TaskStageState }
 
+export type TaskComment = {
+  id: TaskCommentID
+  taskID: TaskID
+  author: TaskAuthor
+  sessionID?: SessionID
+  body: string
+  time: { created: number; updated: number }
+}
+
+export type TaskAttachment = {
+  id: TaskAttachmentID
+  taskID: TaskID
+  blobID: BlobID
+  name: string
+  mime: string
+  size: number
+  author: TaskAuthor
+  time: { created: number }
+}
+
 export type ArtifactProvider = {
   id: string
   name: string
@@ -1460,6 +1490,15 @@ export type SessionContextUsageWindow = {
   lastOutput: number
   lastReasoning: number
   model?: ModelRef
+}
+
+export type TaskSettings = {
+  model?: ModelRef
+  describeModel?: ModelRef
+  autonomy: TaskAutonomy
+  autoApprovePlan: boolean
+  autoPublish: boolean
+  jevKey: boolean
 }
 
 export type ProviderSettings = {
@@ -2842,6 +2881,9 @@ export type TaskInfo = {
   base?: string
   pullRequest?: TaskPullRequest
   error?: string
+  describe?: TaskDescribe
+  comments: number
+  attachments: number
   time: { created: number; updated: number }
 }
 
@@ -5631,6 +5673,7 @@ export type ExperimentalTaskCreateInput = {
   readonly title: string
   readonly description?: string | undefined
   readonly model?: { readonly id: string; readonly providerID: string; readonly variant?: string } | undefined
+  readonly describe?: boolean | undefined
 }
 
 export type ExperimentalTaskCreateOutput = { data: TaskInfo }["data"]
@@ -5648,6 +5691,7 @@ export type ExperimentalTaskUpdateInput = {
   readonly title?: string | undefined
   readonly description?: string | undefined
   readonly position?: number | undefined
+  readonly model?: { readonly id: string; readonly providerID: string; readonly variant?: string } | null | undefined
 }
 
 export type ExperimentalTaskUpdateOutput = { data: TaskInfo }["data"]
@@ -5667,6 +5711,62 @@ export type ExperimentalTaskStopOutput = { data: TaskInfo }["data"]
 export type ExperimentalTaskDeleteInput = { readonly taskID: string }
 
 export type ExperimentalTaskDeleteOutput = void
+
+export type ExperimentalTaskDescribeInput = { readonly taskID: string }
+
+export type ExperimentalTaskDescribeOutput = { data: TaskInfo }["data"]
+
+export type ExperimentalTaskCommentListInput = { readonly taskID: string }
+
+export type ExperimentalTaskCommentListOutput = { data: Array<TaskComment> }["data"]
+
+export type ExperimentalTaskCommentCreateInput = { readonly taskID: string; readonly body: string }
+
+export type ExperimentalTaskCommentCreateOutput = { data: TaskComment }["data"]
+
+export type ExperimentalTaskCommentUpdateInput = {
+  readonly taskID: string
+  readonly commentID: string
+  readonly body: string
+}
+
+export type ExperimentalTaskCommentUpdateOutput = { data: TaskComment }["data"]
+
+export type ExperimentalTaskCommentDeleteInput = { readonly taskID: string; readonly commentID: string }
+
+export type ExperimentalTaskCommentDeleteOutput = void
+
+export type ExperimentalTaskAttachmentListInput = { readonly taskID: string }
+
+export type ExperimentalTaskAttachmentListOutput = { data: Array<TaskAttachment> }["data"]
+
+export type ExperimentalTaskAttachmentCreateInput = {
+  readonly taskID: string
+  readonly blobID: string
+  readonly name?: string | undefined
+}
+
+export type ExperimentalTaskAttachmentCreateOutput = { data: TaskAttachment }["data"]
+
+export type ExperimentalTaskAttachmentDeleteInput = { readonly taskID: string; readonly attachmentID: string }
+
+export type ExperimentalTaskAttachmentDeleteOutput = void
+
+export type ExperimentalTaskSettingsGetOutput = { data: TaskSettings }["data"]
+
+export type ExperimentalTaskSettingsUpdateInput = {
+  readonly model?: { readonly id: string; readonly providerID: string; readonly variant?: string } | null | undefined
+  readonly describeModel?:
+    | { readonly id: string; readonly providerID: string; readonly variant?: string }
+    | null
+    | undefined
+  readonly autonomy?: ("off" | "cautious" | "balanced" | "high") | undefined
+  readonly autoApprovePlan?: boolean | undefined
+  readonly autoPublish?: boolean | undefined
+  readonly jevKey?: string | null | undefined
+}
+
+export type ExperimentalTaskSettingsUpdateOutput = { data: TaskSettings }["data"]
 
 export type ExperimentalArtifactsProvidersInput = {
   readonly location?: { readonly directory?: string | undefined } | undefined

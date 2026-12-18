@@ -1904,6 +1904,9 @@ pub fn experimental_task_create(input: &ExperimentalTaskCreateInput) -> Call<Exp
     if let Some(value) = &input.model {
         call.field("model", value);
     }
+    if let Some(value) = &input.describe {
+        call.field("describe", value);
+    }
     call
 }
 
@@ -1937,6 +1940,9 @@ pub fn experimental_task_update(input: &ExperimentalTaskUpdateInput) -> Call<Exp
     if let Some(value) = &input.position {
         call.field("position", value);
     }
+    if let Some(value) = &input.model {
+        call.field("model", value);
+    }
     call
 }
 
@@ -1965,6 +1971,120 @@ pub fn experimental_task_stop(input: &ExperimentalTaskStopInput) -> Call<Experim
 pub fn experimental_task_delete(input: &ExperimentalTaskDeleteInput) -> Call<()> {
     let mut call = Call::new("DELETE", String::new(), Reply::Empty, 204, &[400, 401, 404]);
     call.path = format!("/api/experimental/task/{}", call.param(&input.task_id));
+    call
+}
+
+/// `POST /api/experimental/task/:taskID/describe` (`task.describe`)
+pub fn experimental_task_describe(input: &ExperimentalTaskDescribeInput) -> Call<ExperimentalTaskDescribeOutput> {
+    let mut call = Call::new("POST", String::new(), Reply::Data, 200, &[400, 401, 404]);
+    call.path = format!("/api/experimental/task/{}/describe", call.param(&input.task_id));
+    call
+}
+
+/// `GET /api/experimental/task/:taskID/comment` (`task.comment.list`)
+pub fn experimental_task_comment_list(
+    input: &ExperimentalTaskCommentListInput,
+) -> Call<ExperimentalTaskCommentListOutput> {
+    let mut call = Call::new("GET", String::new(), Reply::Data, 200, &[400, 401, 404]);
+    call.path = format!("/api/experimental/task/{}/comment", call.param(&input.task_id));
+    call
+}
+
+/// `POST /api/experimental/task/:taskID/comment` (`task.comment.create`)
+pub fn experimental_task_comment_create(
+    input: &ExperimentalTaskCommentCreateInput,
+) -> Call<ExperimentalTaskCommentCreateOutput> {
+    let mut call = Call::new("POST", String::new(), Reply::Data, 200, &[400, 401, 404]);
+    call.path = format!("/api/experimental/task/{}/comment", call.param(&input.task_id));
+    call.object();
+    call.field("body", &input.body);
+    call
+}
+
+/// `PATCH /api/experimental/task/:taskID/comment/:commentID` (`task.comment.update`)
+pub fn experimental_task_comment_update(
+    input: &ExperimentalTaskCommentUpdateInput,
+) -> Call<ExperimentalTaskCommentUpdateOutput> {
+    let mut call = Call::new("PATCH", String::new(), Reply::Data, 200, &[400, 401, 404]);
+    call.path =
+        format!("/api/experimental/task/{}/comment/{}", call.param(&input.task_id), call.param(&input.comment_id));
+    call.object();
+    call.field("body", &input.body);
+    call
+}
+
+/// `DELETE /api/experimental/task/:taskID/comment/:commentID` (`task.comment.delete`)
+pub fn experimental_task_comment_delete(input: &ExperimentalTaskCommentDeleteInput) -> Call<()> {
+    let mut call = Call::new("DELETE", String::new(), Reply::Empty, 204, &[400, 401, 404]);
+    call.path =
+        format!("/api/experimental/task/{}/comment/{}", call.param(&input.task_id), call.param(&input.comment_id));
+    call
+}
+
+/// `GET /api/experimental/task/:taskID/attachment` (`task.attachment.list`)
+pub fn experimental_task_attachment_list(
+    input: &ExperimentalTaskAttachmentListInput,
+) -> Call<ExperimentalTaskAttachmentListOutput> {
+    let mut call = Call::new("GET", String::new(), Reply::Data, 200, &[400, 401, 404]);
+    call.path = format!("/api/experimental/task/{}/attachment", call.param(&input.task_id));
+    call
+}
+
+/// `POST /api/experimental/task/:taskID/attachment` (`task.attachment.create`)
+pub fn experimental_task_attachment_create(
+    input: &ExperimentalTaskAttachmentCreateInput,
+) -> Call<ExperimentalTaskAttachmentCreateOutput> {
+    let mut call = Call::new("POST", String::new(), Reply::Data, 200, &[400, 401, 404]);
+    call.path = format!("/api/experimental/task/{}/attachment", call.param(&input.task_id));
+    call.object();
+    call.field("blobID", &input.blob_id);
+    if let Some(value) = &input.name {
+        call.field("name", value);
+    }
+    call
+}
+
+/// `DELETE /api/experimental/task/:taskID/attachment/:attachmentID` (`task.attachment.delete`)
+pub fn experimental_task_attachment_delete(input: &ExperimentalTaskAttachmentDeleteInput) -> Call<()> {
+    let mut call = Call::new("DELETE", String::new(), Reply::Empty, 204, &[400, 401, 404]);
+    call.path = format!(
+        "/api/experimental/task/{}/attachment/{}",
+        call.param(&input.task_id),
+        call.param(&input.attachment_id)
+    );
+    call
+}
+
+/// `GET /api/experimental/board/settings` (`task.settings.get`)
+pub fn experimental_task_settings_get() -> Call<ExperimentalTaskSettingsGetOutput> {
+    Call::new("GET", "/api/experimental/board/settings".to_owned(), Reply::Data, 200, &[400, 401, 404])
+}
+
+/// `PATCH /api/experimental/board/settings` (`task.settings.update`)
+pub fn experimental_task_settings_update(
+    input: &ExperimentalTaskSettingsUpdateInput,
+) -> Call<ExperimentalTaskSettingsUpdateOutput> {
+    let mut call =
+        Call::new("PATCH", "/api/experimental/board/settings".to_owned(), Reply::Data, 200, &[400, 401, 404]);
+    call.object();
+    if let Some(value) = &input.model {
+        call.field("model", value);
+    }
+    if let Some(value) = &input.describe_model {
+        call.field("describeModel", value);
+    }
+    if let Some(value) = &input.autonomy {
+        call.field("autonomy", value);
+    }
+    if let Some(value) = &input.auto_approve_plan {
+        call.field("autoApprovePlan", value);
+    }
+    if let Some(value) = &input.auto_publish {
+        call.field("autoPublish", value);
+    }
+    if let Some(value) = &input.jev_key {
+        call.field("jevKey", value);
+    }
     call
 }
 
@@ -3644,6 +3764,7 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
                 title: field(input, "title")?,
                 description: field(input, "description")?,
                 model: field(input, "model")?,
+                describe: field(input, "describe")?,
             })
             .cast())
         })()),
@@ -3659,6 +3780,7 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
                 title: field(input, "title")?,
                 description: field(input, "description")?,
                 position: field(input, "position")?,
+                model: field(input, "model")?,
             })
             .cast())
         })()),
@@ -3676,6 +3798,68 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
         }
         "experimental.task.delete" => Some((|| {
             Ok(experimental_task_delete(&ExperimentalTaskDeleteInput { task_id: field(input, "taskID")? }).cast())
+        })()),
+        "experimental.task.describe" => Some((|| {
+            Ok(experimental_task_describe(&ExperimentalTaskDescribeInput { task_id: field(input, "taskID")? }).cast())
+        })()),
+        "experimental.task.comment.list" => Some((|| {
+            Ok(experimental_task_comment_list(&ExperimentalTaskCommentListInput { task_id: field(input, "taskID")? })
+                .cast())
+        })()),
+        "experimental.task.comment.create" => Some((|| {
+            Ok(experimental_task_comment_create(&ExperimentalTaskCommentCreateInput {
+                task_id: field(input, "taskID")?,
+                body: field(input, "body")?,
+            })
+            .cast())
+        })()),
+        "experimental.task.comment.update" => Some((|| {
+            Ok(experimental_task_comment_update(&ExperimentalTaskCommentUpdateInput {
+                task_id: field(input, "taskID")?,
+                comment_id: field(input, "commentID")?,
+                body: field(input, "body")?,
+            })
+            .cast())
+        })()),
+        "experimental.task.comment.delete" => Some((|| {
+            Ok(experimental_task_comment_delete(&ExperimentalTaskCommentDeleteInput {
+                task_id: field(input, "taskID")?,
+                comment_id: field(input, "commentID")?,
+            })
+            .cast())
+        })()),
+        "experimental.task.attachment.list" => Some((|| {
+            Ok(experimental_task_attachment_list(&ExperimentalTaskAttachmentListInput {
+                task_id: field(input, "taskID")?,
+            })
+            .cast())
+        })()),
+        "experimental.task.attachment.create" => Some((|| {
+            Ok(experimental_task_attachment_create(&ExperimentalTaskAttachmentCreateInput {
+                task_id: field(input, "taskID")?,
+                blob_id: field(input, "blobID")?,
+                name: field(input, "name")?,
+            })
+            .cast())
+        })()),
+        "experimental.task.attachment.delete" => Some((|| {
+            Ok(experimental_task_attachment_delete(&ExperimentalTaskAttachmentDeleteInput {
+                task_id: field(input, "taskID")?,
+                attachment_id: field(input, "attachmentID")?,
+            })
+            .cast())
+        })()),
+        "experimental.task.settings.get" => Some((|| Ok(experimental_task_settings_get().cast()))()),
+        "experimental.task.settings.update" => Some((|| {
+            Ok(experimental_task_settings_update(&ExperimentalTaskSettingsUpdateInput {
+                model: field(input, "model")?,
+                describe_model: field(input, "describeModel")?,
+                autonomy: field(input, "autonomy")?,
+                auto_approve_plan: field(input, "autoApprovePlan")?,
+                auto_publish: field(input, "autoPublish")?,
+                jev_key: field(input, "jevKey")?,
+            })
+            .cast())
         })()),
         "experimental.artifacts.providers" => Some((|| {
             Ok(experimental_artifacts_providers(&ExperimentalArtifactsProvidersInput {

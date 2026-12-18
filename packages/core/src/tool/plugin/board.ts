@@ -1,0 +1,322 @@
+export * as BoardTools from "./board.js"
+
+import path from "path"
+import { ToolFailure } from "@opencode/ai/effect"
+import type { Context } from "@opencode/plugin/effect/plugin"
+import { optional } from "@opencode/schema/schema"
+import { FSUtil } from "@opencode/util/fs-util"
+import { Effect, Schema, Stream } from "effect"
+import { BlobStore } from "../../blob-store.js"
+import { Environment } from "../../environment/index.js"
+import { Session } from "../../session.js"
+import type { SessionSchema } from "../../session/schema.js"
+import { Task } from "../../task.js"
+
+const TaskRef = Schema.Struct({
+  id: Task.ID.pipe(optional).annotate({
+    description: "Task id from board.task_list. Omit it inside a board task's own Session to mean that task.",
+  }),
+})
+
+const TaskView = Schema.Struct({
+  id: Task.ID,
+  title: Schema.String,
+  description: Schema.String.pipe(optional),
+  status: Task.Status,
+  stage: Task.Stage.pipe(optional),
+  branch: Schema.String.pipe(optional),
+  pullRequest: Schema.String.pipe(optional),
+  error: Schema.String.pipe(optional),
+  comments: Schema.Number,
+  attachments: Schema.Number,
+})
+
+const view = (task: Task.Info): typeof TaskView.Type => ({
+  id: task.id,
+  title: task.title,
+  description: task.description,
+  status: task.status,
+  stage: task.stage,
+  branch: task.branch,
+  pullRequest: task.pullRequest?.url,
+  error: task.error,
+  comments: task.comments,
+  attachments: task.attachments,
+})
+
+const line = (task: Task.Info) =>
+  `${task.id} [${task.status}${task.stage ? `/${task.stage}` : ""}] ${task.title}` +
+  (task.comments || task.attachments ? ` (${task.comments} comments, ${task.attachments} attachments)` : "")
+
+const failure = (error: { readonly message: string }) => new ToolFailure({ message: error.message, error })
+
+export const Plugin = {
+  id: "opencode.tool.board",
+  effect: Effect.fn("BoardTools.Plugin")(function* (ctx: Context) {
+    const environment = yield* Environment.Service
+    // Tasks belong to the server's projects, not to a confined workspace environment.
+    if (environment.id !== Environment.localID) return
+    const tasks = yield* Task.Service
+    const sessions = yield* Session.Service
+    const blobs = yield* BlobStore.Service
+    const fs = yield* FSUtil.Service
+
+    const caller = (sessionID: SessionSchema.ID) => sessions.get(sessionID)
+
+    /** The task named, or the task whose Session (or a subagent of it) is calling. */
+    const target = (id: Task.ID | undefined, sessionID: SessionSchema.ID) =>
+      Effect.gen(function* () {
+        if (id) return yield* tasks.get(id)
+        const session = yield* caller(sessionID)
+        const own = session.metadata?.task
+        if (typeof own !== "string" || !own.startsWith("tsk_"))
+          return yield* new Task.InvalidError({ reason: "Name the task: this Session does not belong to a board task" })
+        return yield* tasks.get(Task.ID.make(own))
+      })
+
+    const by = (sessionID: SessionSchema.ID): Task.By => ({ author: "agent", sessionID })
+
+    /** A path from the agent, inside the calling Session's directory. */
+    const inside = (file: string, sessionID: SessionSchema.ID) =>
+      Effect.gen(function* () {
+        const root = (yield* caller(sessionID)).location.directory
+        const full = path.resolve(root, file)
+        const relative = path.relative(root, full)
+        if (relative.startsWith("..") || path.isAbsolute(relative))
+          return yield* new Task.InvalidError({ reason: `${file} is outside the Session's directory ${root}` })
+        return full
+      })
+
+    yield* ctx.tool
+      .transform((editor) => {
+        editor.namespace({
+          name: "board",
+          description:
+            "The task board: tasks that each run plan, implement, review and QA in their own worktree and end in a pull request. Use these to list, create, edit and delete tasks, and to read and write their comments and attachments.",
+        })
+        const options = { namespace: "board", codemode: true } as const
+
+        editor.add({
+          name: "task_list",
+          description: "List the board's tasks in this project, by position.",
+          input: Schema.Struct({}),
+          output: Schema.Struct({ tasks: Schema.Array(TaskView) }),
+          options: { ...options, codemode: { idempotent: true } },
+          execute: (_, context) =>
+            Effect.gen(function* () {
+              const session = yield* caller(context.sessionID)
+              const list = yield* tasks.list({ directory: session.location.directory })
+              return {
+                output: { tasks: list.map(view) },
+                content: list.length ? list.map(line).join("\n") : "No tasks.",
+              }
+            }).pipe(Effect.mapError(failure)),
+        })
+        editor.add({
+          name: "task_get",
+          description: "Read a task with its description, comments and attachment list.",
+          input: TaskRef,
+          output: Schema.Struct({
+            task: TaskView,
+            comments: Schema.Array(Task.Comment),
+            attachments: Schema.Array(Task.Attachment),
+          }),
+          options: { ...options, codemode: { idempotent: true } },
+          execute: (input, context) =>
+            Effect.gen(function* () {
+              const task = yield* target(input.id, context.sessionID)
+              const comments = yield* tasks.comments(task.id)
+              const attachments = yield* tasks.attachments(task.id)
+              return {
+                output: { task: view(task), comments, attachments },
+                content: [
+                  line(task),
+                  task.description ?? "(no description)",
+                  ...comments.map((comment) => `[${comment.id}] (${comment.author}) ${comment.body}`),
+                  ...attachments.map((file) => `[${file.id}] ${file.name} (${file.mime}, ${file.size} bytes)`),
+                ].join("\n\n"),
+              }
+            }).pipe(Effect.mapError(failure)),
+        })
+        editor.add({
+          name: "task_create",
+          description:
+            "Create a task on the board, in this project. It starts in To do; set `start` to queue it right away, or `describe` to have an agent write its functional description first.",
+          input: Schema.Struct({
+            title: Schema.String.check(Schema.isMinLength(1)),
+            description: Schema.String.pipe(optional).annotate({ description: "Markdown." }),
+            describe: Schema.Boolean.pipe(optional),
+            start: Schema.Boolean.pipe(optional),
+          }),
+          output: TaskView,
+          options,
+          execute: (input, context) =>
+            Effect.gen(function* () {
+              const session = yield* caller(context.sessionID)
+              let task = yield* tasks.create({
+                directory: session.location.directory,
+                title: input.title,
+                description: input.description,
+                describe: input.describe,
+              })
+              if (input.start && !input.describe) task = yield* tasks.start(task.id)
+              return { output: view(task), content: `Created ${line(task)}` }
+            }).pipe(Effect.mapError(failure)),
+        })
+        editor.add({
+          name: "task_update",
+          description: "Change a task's title or Markdown description; omitted fields stay unchanged.",
+          input: Schema.Struct({
+            ...TaskRef.fields,
+            title: Schema.String.check(Schema.isMinLength(1)).pipe(optional),
+            description: Schema.String.pipe(optional),
+          }),
+          output: TaskView,
+          options,
+          execute: ({ id, ...changes }, context) =>
+            Effect.gen(function* () {
+              const task = yield* target(id, context.sessionID)
+              const next = yield* tasks.update(task.id, changes)
+              return { output: view(next), content: `Updated ${line(next)}` }
+            }).pipe(Effect.mapError(failure)),
+        })
+        editor.add({
+          name: "task_start",
+          description: "Queue a task in To do, or retry a failed one from the stage that failed.",
+          input: Schema.Struct({ id: Task.ID }),
+          output: TaskView,
+          options,
+          execute: (input) =>
+            tasks.start(input.id).pipe(
+              Effect.map((task) => ({ output: view(task), content: `Started ${line(task)}` })),
+              Effect.mapError(failure),
+            ),
+        })
+        editor.add({
+          name: "task_delete",
+          description: "Delete a task that is not running, with its comments and attachments. Its worktree stays.",
+          input: Schema.Struct({ id: Task.ID }),
+          output: Schema.Struct({ id: Task.ID, deleted: Schema.Boolean }),
+          options,
+          execute: (input) =>
+            tasks
+              .remove(input.id)
+              .pipe(
+                Effect.as({ output: { id: input.id, deleted: true }, content: `Deleted task ${input.id}.` }),
+                Effect.mapError(failure),
+              ),
+        })
+        editor.add({
+          name: "comment_add",
+          description: "Add a Markdown comment to a task, signed as an agent.",
+          input: Schema.Struct({ ...TaskRef.fields, body: Schema.String.check(Schema.isMinLength(1)) }),
+          output: Task.Comment,
+          options,
+          execute: (input, context) =>
+            Effect.gen(function* () {
+              const task = yield* target(input.id, context.sessionID)
+              const comment = yield* tasks.comment(task.id, { body: input.body }, by(context.sessionID))
+              return { output: comment, content: `Commented on ${task.id} (${comment.id}).` }
+            }).pipe(Effect.mapError(failure)),
+        })
+        editor.add({
+          name: "comment_update",
+          description: "Change a comment's text.",
+          input: Schema.Struct({
+            id: Task.ID,
+            commentID: Task.CommentID,
+            body: Schema.String.check(Schema.isMinLength(1)),
+          }),
+          output: Task.Comment,
+          options,
+          execute: (input) =>
+            tasks.editComment(input.id, input.commentID, { body: input.body }).pipe(
+              Effect.map((comment) => ({ output: comment, content: `Updated comment ${comment.id}.` })),
+              Effect.mapError(failure),
+            ),
+        })
+        editor.add({
+          name: "comment_delete",
+          description: "Delete a comment from a task.",
+          input: Schema.Struct({ id: Task.ID, commentID: Task.CommentID }),
+          output: Schema.Struct({ commentID: Task.CommentID, deleted: Schema.Boolean }),
+          options,
+          execute: (input) =>
+            tasks.removeComment(input.id, input.commentID).pipe(
+              Effect.as({
+                output: { commentID: input.commentID, deleted: true },
+                content: `Deleted comment ${input.commentID}.`,
+              }),
+              Effect.mapError(failure),
+            ),
+        })
+        editor.add({
+          name: "attachment_add",
+          description:
+            "Attach a file from this Session's directory to a task, such as a screenshot, a log or a report. The path is relative to the Session's directory.",
+          input: Schema.Struct({
+            ...TaskRef.fields,
+            path: Schema.String.check(Schema.isMinLength(1)),
+            name: Schema.String.pipe(optional),
+          }),
+          output: Task.Attachment,
+          options,
+          execute: (input, context) =>
+            Effect.gen(function* () {
+              const task = yield* target(input.id, context.sessionID)
+              const file = yield* inside(input.path, context.sessionID)
+              if (!(yield* fs.isFile(file)))
+                return yield* new Task.InvalidError({ reason: `Not a file: ${input.path}` })
+              const name = input.name ?? path.basename(file)
+              const blob = yield* blobs
+                .write(fs.stream(file), { sessionID: context.sessionID, name, mime: FSUtil.mimeType(file) })
+                .pipe(
+                  Effect.mapError(
+                    (error) => new Task.InvalidError({ reason: `Could not store ${input.path}: ${error.message}` }),
+                  ),
+                )
+              const attachment = yield* tasks.attach(task.id, { blobID: blob.id, name }, by(context.sessionID))
+              return { output: attachment, content: `Attached ${attachment.name} to ${task.id} (${attachment.id}).` }
+            }).pipe(Effect.mapError(failure)),
+        })
+        editor.add({
+          name: "attachment_save",
+          description:
+            "Save a task's attachment as a file in this Session's directory, to read or use it. The path is relative to the Session's directory.",
+          input: Schema.Struct({
+            ...TaskRef.fields,
+            attachmentID: Task.AttachmentID,
+            path: Schema.String.check(Schema.isMinLength(1)),
+          }),
+          output: Schema.Struct({ path: Schema.String }),
+          options,
+          execute: (input, context) =>
+            Effect.gen(function* () {
+              const task = yield* target(input.id, context.sessionID)
+              const found = (yield* tasks.attachments(task.id)).find((file) => file.id === input.attachmentID)
+              if (!found) return yield* new Task.NotFoundError({ taskID: task.id })
+              const file = yield* inside(input.path, context.sessionID)
+              const bytes = yield* blobs.content(found.blobID).pipe(Effect.flatMap(Stream.mkUint8Array))
+              yield* fs.writeWithDirs(file, bytes)
+              return { output: { path: file }, content: `Saved ${found.name} to ${file}.` }
+            }).pipe(Effect.mapError(failure)),
+        })
+        editor.add({
+          name: "attachment_remove",
+          description: "Remove an attachment from a task.",
+          input: Schema.Struct({ id: Task.ID, attachmentID: Task.AttachmentID }),
+          output: Schema.Struct({ attachmentID: Task.AttachmentID, removed: Schema.Boolean }),
+          options,
+          execute: (input) =>
+            tasks.detach(input.id, input.attachmentID).pipe(
+              Effect.as({
+                output: { attachmentID: input.attachmentID, removed: true },
+                content: `Removed attachment ${input.attachmentID}.`,
+              }),
+              Effect.mapError(failure),
+            ),
+        })
+      })
+      .pipe(Effect.orDie)
+  }),
+}
