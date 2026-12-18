@@ -195,6 +195,14 @@ impl Client {
     endpoint!(" `POST /api/experimental/automation/:automationID/resume` (`automation.resume`)", experimental_automation_resume, experimental_automation_resume_call, data, ExperimentalAutomationResumeOutput, input: ExperimentalAutomationResumeInput);
     endpoint!(" `POST /api/experimental/automation/:automationID/run` (`automation.run`)", experimental_automation_run, experimental_automation_run_call, data, ExperimentalAutomationRunOutput, input: ExperimentalAutomationRunInput);
     endpoint!(" `DELETE /api/experimental/automation/:automationID` (`automation.delete`)", experimental_automation_delete, experimental_automation_delete_call, empty, (), input: ExperimentalAutomationDeleteInput);
+    endpoint!(" `POST /api/experimental/task` (`task.create`)", experimental_task_create, experimental_task_create_call, data, ExperimentalTaskCreateOutput, input: ExperimentalTaskCreateInput);
+    endpoint!(" `GET /api/experimental/task` (`task.list`)", experimental_task_list, experimental_task_list_call, data, ExperimentalTaskListOutput, input: ExperimentalTaskListInput);
+    endpoint!(" `GET /api/experimental/task/:taskID` (`task.get`)", experimental_task_get, experimental_task_get_call, data, ExperimentalTaskGetOutput, input: ExperimentalTaskGetInput);
+    endpoint!(" `PATCH /api/experimental/task/:taskID` (`task.update`)", experimental_task_update, experimental_task_update_call, data, ExperimentalTaskUpdateOutput, input: ExperimentalTaskUpdateInput);
+    endpoint!(" `POST /api/experimental/task/:taskID/start` (`task.start`)", experimental_task_start, experimental_task_start_call, data, ExperimentalTaskStartOutput, input: ExperimentalTaskStartInput);
+    endpoint!(" `POST /api/experimental/task/:taskID/approve` (`task.approve`)", experimental_task_approve, experimental_task_approve_call, data, ExperimentalTaskApproveOutput, input: ExperimentalTaskApproveInput);
+    endpoint!(" `POST /api/experimental/task/:taskID/stop` (`task.stop`)", experimental_task_stop, experimental_task_stop_call, data, ExperimentalTaskStopOutput, input: ExperimentalTaskStopInput);
+    endpoint!(" `DELETE /api/experimental/task/:taskID` (`task.delete`)", experimental_task_delete, experimental_task_delete_call, empty, (), input: ExperimentalTaskDeleteInput);
     endpoint!(" `GET /api/experimental/artifacts/providers` (`artifacts.providers`)", experimental_artifacts_providers, experimental_artifacts_providers_call, json, ExperimentalArtifactsProvidersOutput, input: ExperimentalArtifactsProvidersInput);
     endpoint!(" `GET /api/experimental/artifacts` (`artifacts.list`)", experimental_artifacts_list, experimental_artifacts_list_call, json, ExperimentalArtifactsListOutput, input: ExperimentalArtifactsListInput);
     endpoint!(" `POST /api/experimental/artifacts` (`artifacts.create`)", experimental_artifacts_create, experimental_artifacts_create_call, json, ExperimentalArtifactsCreateOutput, input: ExperimentalArtifactsCreateInput);

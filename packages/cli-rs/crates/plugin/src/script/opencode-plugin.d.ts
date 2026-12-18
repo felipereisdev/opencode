@@ -4446,6 +4446,49 @@ declare module "opencode:plugin" {
 
   export type SpaceValue = string
 
+  export type TaskID = string
+
+  export type TaskInfo = {
+    id: TaskID
+    projectID: ProjectID
+    directory: string
+    title: string
+    description?: string
+    model?: ModelRef
+    status: TaskStatus
+    stage?: TaskStage
+    stages: TaskStages
+    position: number
+    sessionID?: SessionID
+    worktree?: string
+    branch?: string
+    base?: string
+    pullRequest?: TaskPullRequest
+    error?: string
+    time: {
+      created: number
+      updated: number
+    }
+  }
+
+  export type TaskPullRequest = {
+    url: string
+    number?: number
+  }
+
+  export type TaskStage = "plan" | "implement" | "review" | "qa"
+
+  export type TaskStageState = "pending" | "running" | "succeeded" | "failed"
+
+  export type TaskStages = {
+    plan: TaskStageState
+    implement: TaskStageState
+    review: TaskStageState
+    qa: TaskStageState
+  }
+
+  export type TaskStatus = "todo" | "queued" | "running" | "awaiting_plan" | "awaiting_publish" | "publishing" | "done" | "failed"
+
   export type TokenUsageInfo = {
     input: number
     output: number
@@ -5555,6 +5598,38 @@ declare module "opencode:plugin" {
             cursor: SpaceCursor
           }>
         }>
+      }
+      task: {
+        approve: (input: {
+          taskID: string
+        }) => Promise<TaskInfo>
+        create: (input: {
+          directory: string
+          title: string
+          description?: string
+          model?: ModelRef
+        }) => Promise<TaskInfo>
+        delete: (input: {
+          taskID: string
+        }) => Promise<void>
+        get: (input: {
+          taskID: string
+        }) => Promise<TaskInfo>
+        list: (input?: {
+          directory?: string
+        }) => Promise<TaskInfo[]>
+        start: (input: {
+          taskID: string
+        }) => Promise<TaskInfo>
+        stop: (input: {
+          taskID: string
+        }) => Promise<TaskInfo>
+        update: (input: {
+          taskID: string
+          title?: string
+          description?: string
+          position?: number
+        }) => Promise<TaskInfo>
       }
       usage: {
         limits: (input?: {

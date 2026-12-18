@@ -290,6 +290,22 @@ import type {
   ExperimentalAutomationRunOutput,
   ExperimentalAutomationDeleteInput,
   ExperimentalAutomationDeleteOutput,
+  ExperimentalTaskCreateInput,
+  ExperimentalTaskCreateOutput,
+  ExperimentalTaskListInput,
+  ExperimentalTaskListOutput,
+  ExperimentalTaskGetInput,
+  ExperimentalTaskGetOutput,
+  ExperimentalTaskUpdateInput,
+  ExperimentalTaskUpdateOutput,
+  ExperimentalTaskStartInput,
+  ExperimentalTaskStartOutput,
+  ExperimentalTaskApproveInput,
+  ExperimentalTaskApproveOutput,
+  ExperimentalTaskStopInput,
+  ExperimentalTaskStopOutput,
+  ExperimentalTaskDeleteInput,
+  ExperimentalTaskDeleteOutput,
   ExperimentalArtifactsProvidersInput,
   ExperimentalArtifactsProvidersOutput,
   ExperimentalArtifactsListInput,
@@ -1954,6 +1970,81 @@ const EndpointExperimentalAutomationDelete =
       ),
     )
 
+const EndpointExperimentalTaskCreate =
+  (raw: RawClient["server.experimental"]) => (input: ExperimentalTaskCreateInput) =>
+    preserveEffect<ExperimentalTaskCreateOutput>()(
+      raw["task.create"]({
+        payload: {
+          directory: input["directory"],
+          title: input["title"],
+          description: input["description"],
+          model: input["model"],
+        },
+      }).pipe(
+        Effect.mapError(mapClientError),
+        Effect.map((value) => value.data),
+      ),
+    )
+
+const EndpointExperimentalTaskList = (raw: RawClient["server.experimental"]) => (input?: ExperimentalTaskListInput) =>
+  preserveEffect<ExperimentalTaskListOutput>()(
+    raw["task.list"]({ query: { directory: input?.["directory"] } }).pipe(
+      Effect.mapError(mapClientError),
+      Effect.map((value) => value.data),
+    ),
+  )
+
+const EndpointExperimentalTaskGet = (raw: RawClient["server.experimental"]) => (input: ExperimentalTaskGetInput) =>
+  preserveEffect<ExperimentalTaskGetOutput>()(
+    raw["task.get"]({ params: { taskID: input["taskID"] } }).pipe(
+      Effect.mapError(mapClientError),
+      Effect.map((value) => value.data),
+    ),
+  )
+
+const EndpointExperimentalTaskUpdate =
+  (raw: RawClient["server.experimental"]) => (input: ExperimentalTaskUpdateInput) =>
+    preserveEffect<ExperimentalTaskUpdateOutput>()(
+      raw["task.update"]({
+        params: { taskID: input["taskID"] },
+        payload: { title: input["title"], description: input["description"], position: input["position"] },
+      }).pipe(
+        Effect.mapError(mapClientError),
+        Effect.map((value) => value.data),
+      ),
+    )
+
+const EndpointExperimentalTaskStart = (raw: RawClient["server.experimental"]) => (input: ExperimentalTaskStartInput) =>
+  preserveEffect<ExperimentalTaskStartOutput>()(
+    raw["task.start"]({ params: { taskID: input["taskID"] } }).pipe(
+      Effect.mapError(mapClientError),
+      Effect.map((value) => value.data),
+    ),
+  )
+
+const EndpointExperimentalTaskApprove =
+  (raw: RawClient["server.experimental"]) => (input: ExperimentalTaskApproveInput) =>
+    preserveEffect<ExperimentalTaskApproveOutput>()(
+      raw["task.approve"]({ params: { taskID: input["taskID"] } }).pipe(
+        Effect.mapError(mapClientError),
+        Effect.map((value) => value.data),
+      ),
+    )
+
+const EndpointExperimentalTaskStop = (raw: RawClient["server.experimental"]) => (input: ExperimentalTaskStopInput) =>
+  preserveEffect<ExperimentalTaskStopOutput>()(
+    raw["task.stop"]({ params: { taskID: input["taskID"] } }).pipe(
+      Effect.mapError(mapClientError),
+      Effect.map((value) => value.data),
+    ),
+  )
+
+const EndpointExperimentalTaskDelete =
+  (raw: RawClient["server.experimental"]) => (input: ExperimentalTaskDeleteInput) =>
+    preserveEffect<ExperimentalTaskDeleteOutput>()(
+      raw["task.delete"]({ params: { taskID: input["taskID"] } }).pipe(Effect.mapError(mapClientError)),
+    )
+
 const EndpointExperimentalArtifactsProviders =
   (raw: RawClient["server.experimental"]) => (input?: ExperimentalArtifactsProvidersInput) =>
     preserveEffect<ExperimentalArtifactsProvidersOutput>()(
@@ -2278,6 +2369,16 @@ const adaptGroupExperimental = (raw: RawClient["server.experimental"]) => ({
     resume: EndpointExperimentalAutomationResume(raw),
     run: EndpointExperimentalAutomationRun(raw),
     delete: EndpointExperimentalAutomationDelete(raw),
+  },
+  task: {
+    create: EndpointExperimentalTaskCreate(raw),
+    list: EndpointExperimentalTaskList(raw),
+    get: EndpointExperimentalTaskGet(raw),
+    update: EndpointExperimentalTaskUpdate(raw),
+    start: EndpointExperimentalTaskStart(raw),
+    approve: EndpointExperimentalTaskApprove(raw),
+    stop: EndpointExperimentalTaskStop(raw),
+    delete: EndpointExperimentalTaskDelete(raw),
   },
   artifacts: {
     providers: EndpointExperimentalArtifactsProviders(raw),

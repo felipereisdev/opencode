@@ -30,6 +30,7 @@ import { makeArtifact } from "./artifact"
 import { makeBlob } from "./blob"
 import { makeBrowserTunnel } from "./experimental/browser-tunnel"
 import { makeAutomation } from "./automation"
+import { makeTask } from "./task"
 import { makeEnvSecret } from "./env-secret"
 import { makeJob } from "./job"
 import { makeScratch } from "./location"
@@ -70,6 +71,7 @@ export const PersistentPtyHandler = HttpApiBuilder.group(Api, "server.experiment
     const mediaGet = yield* makeMediaGet
     const blob = yield* makeBlob
     const automation = yield* makeAutomation
+    const task = yield* makeTask
     const machine = yield* makeMachine
     const machineLink = yield* makeMachineLink
     const browserTunnel = yield* makeBrowserTunnel
@@ -130,6 +132,14 @@ export const PersistentPtyHandler = HttpApiBuilder.group(Api, "server.experiment
       .handle("automation.resume", (ctx) => automation.resume(ctx.params.automationID))
       .handle("automation.run", (ctx) => automation.run(ctx.params.automationID))
       .handle("automation.delete", (ctx) => automation.remove(ctx.params.automationID))
+      .handle("task.create", (ctx) => task.create(ctx.payload))
+      .handle("task.list", (ctx) => task.list(ctx.query))
+      .handle("task.get", (ctx) => task.get(ctx.params.taskID))
+      .handle("task.update", (ctx) => task.update(ctx.params.taskID, ctx.payload))
+      .handle("task.start", (ctx) => task.start(ctx.params.taskID))
+      .handle("task.approve", (ctx) => task.approve(ctx.params.taskID))
+      .handle("task.stop", (ctx) => task.stop(ctx.params.taskID))
+      .handle("task.delete", (ctx) => task.remove(ctx.params.taskID))
       .handle(
         "persistentPty.read",
         Effect.fnUntraced(function* (ctx) {

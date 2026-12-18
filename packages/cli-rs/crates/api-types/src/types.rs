@@ -12443,6 +12443,163 @@ pub struct ExperimentalAutomationDeleteInput {
     pub automation_id: AutomationID,
 }
 
+/// Input of `Client::experimental_task_create`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalTaskCreateInput {
+    pub directory: String,
+    pub title: String,
+    pub description: Option<String>,
+    pub model: Option<ModelRef>,
+}
+
+string_type!(TaskID, "`Task.ID`");
+
+literal_enum! {
+/// `Task.Status`
+TaskStatus {
+    Todo => "todo",
+    Queued => "queued",
+    Running => "running",
+    AwaitingPlan => "awaiting_plan",
+    AwaitingPublish => "awaiting_publish",
+    Publishing => "publishing",
+    Done => "done",
+    Failed => "failed",
+}
+}
+
+literal_enum! {
+/// `Task.Stage`
+TaskStage {
+    Plan => "plan",
+    Implement => "implement",
+    Review => "review",
+    Qa => "qa",
+}
+}
+
+literal_enum! {
+/// `Task.StageState`
+TaskStageState {
+    Pending => "pending",
+    Running => "running",
+    Succeeded => "succeeded",
+    Failed => "failed",
+}
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TaskStages {
+    pub plan: TaskStageState,
+    pub implement: TaskStageState,
+    pub review: TaskStageState,
+    pub qa: TaskStageState,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct TaskPullRequest {
+    pub url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub number: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TaskInfo {
+    pub id: TaskID,
+    #[serde(rename = "projectID")]
+    pub project_id: ProjectID,
+    pub directory: String,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<ModelRef>,
+    pub status: TaskStatus,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stage: Option<TaskStage>,
+    pub stages: TaskStages,
+    pub position: i64,
+    #[serde(rename = "sessionID", default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<SessionID>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<String>,
+    #[serde(rename = "pullRequest", default, skip_serializing_if = "Option::is_none")]
+    pub pull_request: Option<TaskPullRequest>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    pub time: BlobImageTime,
+}
+
+/// Output of `Client::experimental_task_create`.
+pub type ExperimentalTaskCreateOutput = TaskInfo;
+
+/// Input of `Client::experimental_task_list`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalTaskListInput {
+    pub directory: Option<String>,
+}
+
+/// Output of `Client::experimental_task_list`.
+pub type ExperimentalTaskListOutput = Vec<TaskInfo>;
+
+/// Input of `Client::experimental_task_get`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalTaskGetInput {
+    pub task_id: TaskID,
+}
+
+/// Output of `Client::experimental_task_get`.
+pub type ExperimentalTaskGetOutput = TaskInfo;
+
+/// Input of `Client::experimental_task_update`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalTaskUpdateInput {
+    pub task_id: TaskID,
+    pub title: Option<String>,
+    pub description: Option<String>,
+    pub position: Option<i64>,
+}
+
+/// Output of `Client::experimental_task_update`.
+pub type ExperimentalTaskUpdateOutput = TaskInfo;
+
+/// Input of `Client::experimental_task_start`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalTaskStartInput {
+    pub task_id: TaskID,
+}
+
+/// Output of `Client::experimental_task_start`.
+pub type ExperimentalTaskStartOutput = TaskInfo;
+
+/// Input of `Client::experimental_task_approve`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalTaskApproveInput {
+    pub task_id: TaskID,
+}
+
+/// Output of `Client::experimental_task_approve`.
+pub type ExperimentalTaskApproveOutput = TaskInfo;
+
+/// Input of `Client::experimental_task_stop`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalTaskStopInput {
+    pub task_id: TaskID,
+}
+
+/// Output of `Client::experimental_task_stop`.
+pub type ExperimentalTaskStopOutput = TaskInfo;
+
+/// Input of `Client::experimental_task_delete`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalTaskDeleteInput {
+    pub task_id: TaskID,
+}
+
 /// Input of `Client::experimental_artifacts_providers`.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ExperimentalArtifactsProvidersInput {
@@ -15709,6 +15866,19 @@ pub struct AutomationNotFoundError {
 
 impl crate::TaggedError for AutomationNotFoundError {
     const TAG: &'static str = "AutomationNotFoundError";
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct TaskNotFoundError {
+    #[serde(rename = "_tag")]
+    pub tag: String,
+    #[serde(rename = "taskID")]
+    pub task_id: String,
+    pub message: String,
+}
+
+impl crate::TaggedError for TaskNotFoundError {
+    const TAG: &'static str = "TaskNotFoundError";
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]

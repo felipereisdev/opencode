@@ -292,6 +292,22 @@ import type {
   ExperimentalAutomationRunOutput,
   ExperimentalAutomationDeleteInput,
   ExperimentalAutomationDeleteOutput,
+  ExperimentalTaskCreateInput,
+  ExperimentalTaskCreateOutput,
+  ExperimentalTaskListInput,
+  ExperimentalTaskListOutput,
+  ExperimentalTaskGetInput,
+  ExperimentalTaskGetOutput,
+  ExperimentalTaskUpdateInput,
+  ExperimentalTaskUpdateOutput,
+  ExperimentalTaskStartInput,
+  ExperimentalTaskStartOutput,
+  ExperimentalTaskApproveInput,
+  ExperimentalTaskApproveOutput,
+  ExperimentalTaskStopInput,
+  ExperimentalTaskStopOutput,
+  ExperimentalTaskDeleteInput,
+  ExperimentalTaskDeleteOutput,
   ExperimentalArtifactsProvidersInput,
   ExperimentalArtifactsProvidersOutput,
   ExperimentalArtifactsListInput,
@@ -1951,6 +1967,104 @@ export function make(options: ClientOptions) {
               path: `/api/experimental/automation/${encodeURIComponent(input.automationID)}`,
               successStatus: 204,
               declaredStatuses: [400, 401, 403, 404],
+              empty: true,
+            },
+            requestOptions,
+          ),
+      },
+      task: {
+        create: (input: ExperimentalTaskCreateInput, requestOptions?: RequestOptions) =>
+          request<{ readonly data: ExperimentalTaskCreateOutput }>(
+            {
+              method: "POST",
+              path: `/api/experimental/task`,
+              body: {
+                directory: input["directory"],
+                title: input["title"],
+                description: input["description"],
+                model: input["model"],
+              },
+              successStatus: 200,
+              declaredStatuses: [400, 401, 404],
+              empty: false,
+            },
+            requestOptions,
+          ).then((value) => value.data),
+        list: (input?: ExperimentalTaskListInput, requestOptions?: RequestOptions) =>
+          request<{ readonly data: ExperimentalTaskListOutput }>(
+            {
+              method: "GET",
+              path: `/api/experimental/task`,
+              query: { directory: input?.["directory"] },
+              successStatus: 200,
+              declaredStatuses: [400, 401, 404],
+              empty: false,
+            },
+            requestOptions,
+          ).then((value) => value.data),
+        get: (input: ExperimentalTaskGetInput, requestOptions?: RequestOptions) =>
+          request<{ readonly data: ExperimentalTaskGetOutput }>(
+            {
+              method: "GET",
+              path: `/api/experimental/task/${encodeURIComponent(input.taskID)}`,
+              successStatus: 200,
+              declaredStatuses: [400, 401, 404],
+              empty: false,
+            },
+            requestOptions,
+          ).then((value) => value.data),
+        update: (input: ExperimentalTaskUpdateInput, requestOptions?: RequestOptions) =>
+          request<{ readonly data: ExperimentalTaskUpdateOutput }>(
+            {
+              method: "PATCH",
+              path: `/api/experimental/task/${encodeURIComponent(input.taskID)}`,
+              body: { title: input["title"], description: input["description"], position: input["position"] },
+              successStatus: 200,
+              declaredStatuses: [400, 401, 404],
+              empty: false,
+            },
+            requestOptions,
+          ).then((value) => value.data),
+        start: (input: ExperimentalTaskStartInput, requestOptions?: RequestOptions) =>
+          request<{ readonly data: ExperimentalTaskStartOutput }>(
+            {
+              method: "POST",
+              path: `/api/experimental/task/${encodeURIComponent(input.taskID)}/start`,
+              successStatus: 200,
+              declaredStatuses: [400, 401, 404],
+              empty: false,
+            },
+            requestOptions,
+          ).then((value) => value.data),
+        approve: (input: ExperimentalTaskApproveInput, requestOptions?: RequestOptions) =>
+          request<{ readonly data: ExperimentalTaskApproveOutput }>(
+            {
+              method: "POST",
+              path: `/api/experimental/task/${encodeURIComponent(input.taskID)}/approve`,
+              successStatus: 200,
+              declaredStatuses: [400, 401, 404],
+              empty: false,
+            },
+            requestOptions,
+          ).then((value) => value.data),
+        stop: (input: ExperimentalTaskStopInput, requestOptions?: RequestOptions) =>
+          request<{ readonly data: ExperimentalTaskStopOutput }>(
+            {
+              method: "POST",
+              path: `/api/experimental/task/${encodeURIComponent(input.taskID)}/stop`,
+              successStatus: 200,
+              declaredStatuses: [400, 401, 404],
+              empty: false,
+            },
+            requestOptions,
+          ).then((value) => value.data),
+        delete: (input: ExperimentalTaskDeleteInput, requestOptions?: RequestOptions) =>
+          request<ExperimentalTaskDeleteOutput>(
+            {
+              method: "DELETE",
+              path: `/api/experimental/task/${encodeURIComponent(input.taskID)}`,
+              successStatus: 204,
+              declaredStatuses: [400, 401, 404],
               empty: true,
             },
             requestOptions,

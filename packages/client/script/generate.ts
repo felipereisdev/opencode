@@ -11,6 +11,7 @@ import {
 import { Agent } from "@opencode/schema/agent"
 import { Artifact } from "@opencode/schema/artifact"
 import { Automation } from "@opencode/schema/automation"
+import { Task } from "@opencode/schema/task"
 import { BlobStore } from "@opencode/schema/blob-store"
 import { Command } from "@opencode/schema/command"
 import { Config } from "@opencode/schema/config"
@@ -76,6 +77,7 @@ const effectTypeReferences = [
   ...namespaceTypes("Artifact", "@opencode/schema/artifact", Artifact),
   ...namespaceTypes("BlobStore", "@opencode/schema/blob-store", BlobStore),
   ...namespaceTypes("Automation", "@opencode/schema/automation", Automation),
+  ...namespaceTypes("Task", "@opencode/schema/task", Task),
   ...namespaceTypes("Command", "@opencode/schema/command", Command),
   ...namespaceTypes("Config", "@opencode/schema/config", Config),
   ...namespaceTypes("Credential", "@opencode/schema/credential", Credential),

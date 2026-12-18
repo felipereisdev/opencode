@@ -458,6 +458,24 @@ export type AutomationStatus = "active" | "paused" | "done"
 
 export type AutomationOutcome = "fired" | "late" | "skipped" | "disabled" | "failed" | "expired"
 
+export type TaskID = string
+
+export type TaskStatus =
+  | "todo"
+  | "queued"
+  | "running"
+  | "awaiting_plan"
+  | "awaiting_publish"
+  | "publishing"
+  | "done"
+  | "failed"
+
+export type TaskStage = "plan" | "implement" | "review" | "qa"
+
+export type TaskStageState = "pending" | "running" | "succeeded" | "failed"
+
+export type TaskPullRequest = { url: string; number?: number }
+
 export type ArtifactCapability =
   | "static"
   | "spa"
@@ -1302,6 +1320,8 @@ export type FormAnswer1 = { [x: string]: FormValue1 }
 export type SpaceEntry = { key: SpaceKey; value: SpaceValue }
 
 export type AutomationTriggerEvery = { type: "every"; every: AutomationDuration; tz?: string }
+
+export type TaskStages = { plan: TaskStageState; implement: TaskStageState; review: TaskStageState; qa: TaskStageState }
 
 export type ArtifactProvider = {
   id: string
@@ -2805,6 +2825,26 @@ export type AutomationTrigger =
   | AutomationTriggerCron
   | AutomationTriggerEvent
 
+export type TaskInfo = {
+  id: TaskID
+  projectID: ProjectID
+  directory: string
+  title: string
+  description?: string
+  model?: ModelRef
+  status: TaskStatus
+  stage?: TaskStage
+  stages: TaskStages
+  position: number
+  sessionID?: SessionID
+  worktree?: string
+  branch?: string
+  base?: string
+  pullRequest?: TaskPullRequest
+  error?: string
+  time: { created: number; updated: number }
+}
+
 export type ArtifactContent = {
   info: ArtifactInfo
   files: { [x: string]: string }
@@ -3984,6 +4024,14 @@ export type AutomationNotFoundError = {
 }
 export const isAutomationNotFoundError = (value: unknown): value is AutomationNotFoundError =>
   typeof value === "object" && value !== null && "_tag" in value && value["_tag"] === "AutomationNotFoundError"
+
+export type TaskNotFoundError = {
+  readonly _tag: "TaskNotFoundError"
+  readonly taskID: string
+  readonly message: string
+}
+export const isTaskNotFoundError = (value: unknown): value is TaskNotFoundError =>
+  typeof value === "object" && value !== null && "_tag" in value && value["_tag"] === "TaskNotFoundError"
 
 export type ArtifactNotFoundError = {
   readonly _tag: "ArtifactNotFoundError"
@@ -5577,6 +5625,48 @@ export type ExperimentalAutomationRunOutput = { data: AutomationInfo }["data"]
 export type ExperimentalAutomationDeleteInput = { readonly automationID: string }
 
 export type ExperimentalAutomationDeleteOutput = void
+
+export type ExperimentalTaskCreateInput = {
+  readonly directory: string
+  readonly title: string
+  readonly description?: string | undefined
+  readonly model?: { readonly id: string; readonly providerID: string; readonly variant?: string } | undefined
+}
+
+export type ExperimentalTaskCreateOutput = { data: TaskInfo }["data"]
+
+export type ExperimentalTaskListInput = { readonly directory?: string | undefined }
+
+export type ExperimentalTaskListOutput = { data: Array<TaskInfo> }["data"]
+
+export type ExperimentalTaskGetInput = { readonly taskID: string }
+
+export type ExperimentalTaskGetOutput = { data: TaskInfo }["data"]
+
+export type ExperimentalTaskUpdateInput = {
+  readonly taskID: string
+  readonly title?: string | undefined
+  readonly description?: string | undefined
+  readonly position?: number | undefined
+}
+
+export type ExperimentalTaskUpdateOutput = { data: TaskInfo }["data"]
+
+export type ExperimentalTaskStartInput = { readonly taskID: string }
+
+export type ExperimentalTaskStartOutput = { data: TaskInfo }["data"]
+
+export type ExperimentalTaskApproveInput = { readonly taskID: string }
+
+export type ExperimentalTaskApproveOutput = { data: TaskInfo }["data"]
+
+export type ExperimentalTaskStopInput = { readonly taskID: string }
+
+export type ExperimentalTaskStopOutput = { data: TaskInfo }["data"]
+
+export type ExperimentalTaskDeleteInput = { readonly taskID: string }
+
+export type ExperimentalTaskDeleteOutput = void
 
 export type ExperimentalArtifactsProvidersInput = {
   readonly location?: { readonly directory?: string | undefined } | undefined

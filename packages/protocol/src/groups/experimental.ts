@@ -10,6 +10,7 @@ import { SpaceEndpoints } from "./space.js"
 import { MediaGetEndpoint } from "./media.js"
 import { PersistentPtyGroup } from "./persistent-pty.js"
 import { PushEndpoints } from "./push.js"
+import { TaskEndpoints } from "./task.js"
 
 /** `server.experimental`: routes under /api/experimental, without compatibility guarantees. */
 export const ExperimentalGroup = PersistentPtyGroup.add(
@@ -17,6 +18,7 @@ export const ExperimentalGroup = PersistentPtyGroup.add(
   ...BlobEndpoints,
   BrowserTunnelEndpoint,
   ...AutomationEndpoints,
+  ...TaskEndpoints,
   ...ArtifactEndpoints,
   ...EnvSecretEndpoints,
   ...JobEndpoints,

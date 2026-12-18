@@ -41,6 +41,7 @@ import type { OpenCodeEvent } from "@opencode/protocol/groups/event"
 import type { Pty } from "@opencode/schema/pty"
 import type { BlobStore } from "@opencode/schema/blob-store"
 import type { Automation } from "@opencode/schema/automation"
+import type { Task } from "@opencode/schema/task"
 import type { Artifact } from "@opencode/schema/artifact"
 import type { EnvSecret } from "@opencode/schema/env-secret"
 import type { Job } from "@opencode/schema/job"
@@ -2693,6 +2694,64 @@ export type ExperimentalAutomationDeleteOperation<E = never> = (
   input: ExperimentalAutomationDeleteInput,
 ) => Effect.Effect<ExperimentalAutomationDeleteOutput, E>
 
+export type ExperimentalTaskCreateInput = {
+  readonly directory: string
+  readonly title: string
+  readonly description?: string | undefined
+  readonly model?: Model.Ref | undefined
+}
+export type ExperimentalTaskCreateOutput = Task.Info
+export type ExperimentalTaskCreateOperation<E = never> = (
+  input: ExperimentalTaskCreateInput,
+) => Effect.Effect<ExperimentalTaskCreateOutput, E>
+
+export type ExperimentalTaskListInput = { readonly directory?: string | undefined }
+export type ExperimentalTaskListOutput = ReadonlyArray<Task.Info>
+export type ExperimentalTaskListOperation<E = never> = (
+  input?: ExperimentalTaskListInput,
+) => Effect.Effect<ExperimentalTaskListOutput, E>
+
+export type ExperimentalTaskGetInput = { readonly taskID: Task.ID }
+export type ExperimentalTaskGetOutput = Task.Info
+export type ExperimentalTaskGetOperation<E = never> = (
+  input: ExperimentalTaskGetInput,
+) => Effect.Effect<ExperimentalTaskGetOutput, E>
+
+export type ExperimentalTaskUpdateInput = {
+  readonly taskID: Task.ID
+  readonly title?: string | undefined
+  readonly description?: string | undefined
+  readonly position?: number | undefined
+}
+export type ExperimentalTaskUpdateOutput = Task.Info
+export type ExperimentalTaskUpdateOperation<E = never> = (
+  input: ExperimentalTaskUpdateInput,
+) => Effect.Effect<ExperimentalTaskUpdateOutput, E>
+
+export type ExperimentalTaskStartInput = { readonly taskID: Task.ID }
+export type ExperimentalTaskStartOutput = Task.Info
+export type ExperimentalTaskStartOperation<E = never> = (
+  input: ExperimentalTaskStartInput,
+) => Effect.Effect<ExperimentalTaskStartOutput, E>
+
+export type ExperimentalTaskApproveInput = { readonly taskID: Task.ID }
+export type ExperimentalTaskApproveOutput = Task.Info
+export type ExperimentalTaskApproveOperation<E = never> = (
+  input: ExperimentalTaskApproveInput,
+) => Effect.Effect<ExperimentalTaskApproveOutput, E>
+
+export type ExperimentalTaskStopInput = { readonly taskID: Task.ID }
+export type ExperimentalTaskStopOutput = Task.Info
+export type ExperimentalTaskStopOperation<E = never> = (
+  input: ExperimentalTaskStopInput,
+) => Effect.Effect<ExperimentalTaskStopOutput, E>
+
+export type ExperimentalTaskDeleteInput = { readonly taskID: Task.ID }
+export type ExperimentalTaskDeleteOutput = void
+export type ExperimentalTaskDeleteOperation<E = never> = (
+  input: ExperimentalTaskDeleteInput,
+) => Effect.Effect<ExperimentalTaskDeleteOutput, E>
+
 export type ExperimentalArtifactsProvidersInput = {
   readonly location?: { readonly directory?: string | undefined } | undefined
 }
@@ -3059,6 +3118,16 @@ export interface ExperimentalApi<E = never> {
     readonly resume: ExperimentalAutomationResumeOperation<E>
     readonly run: ExperimentalAutomationRunOperation<E>
     readonly delete: ExperimentalAutomationDeleteOperation<E>
+  }
+  readonly task: {
+    readonly create: ExperimentalTaskCreateOperation<E>
+    readonly list: ExperimentalTaskListOperation<E>
+    readonly get: ExperimentalTaskGetOperation<E>
+    readonly update: ExperimentalTaskUpdateOperation<E>
+    readonly start: ExperimentalTaskStartOperation<E>
+    readonly approve: ExperimentalTaskApproveOperation<E>
+    readonly stop: ExperimentalTaskStopOperation<E>
+    readonly delete: ExperimentalTaskDeleteOperation<E>
   }
   readonly artifacts: {
     readonly providers: ExperimentalArtifactsProvidersOperation<E>

@@ -1892,6 +1892,82 @@ pub fn experimental_automation_delete(input: &ExperimentalAutomationDeleteInput)
     call
 }
 
+/// `POST /api/experimental/task` (`task.create`)
+pub fn experimental_task_create(input: &ExperimentalTaskCreateInput) -> Call<ExperimentalTaskCreateOutput> {
+    let mut call = Call::new("POST", "/api/experimental/task".to_owned(), Reply::Data, 200, &[400, 401, 404]);
+    call.object();
+    call.field("directory", &input.directory);
+    call.field("title", &input.title);
+    if let Some(value) = &input.description {
+        call.field("description", value);
+    }
+    if let Some(value) = &input.model {
+        call.field("model", value);
+    }
+    call
+}
+
+/// `GET /api/experimental/task` (`task.list`)
+pub fn experimental_task_list(input: &ExperimentalTaskListInput) -> Call<ExperimentalTaskListOutput> {
+    let mut call = Call::new("GET", "/api/experimental/task".to_owned(), Reply::Data, 200, &[400, 401, 404]);
+    if let Some(value) = &input.directory {
+        call.query("directory", value);
+    }
+    call
+}
+
+/// `GET /api/experimental/task/:taskID` (`task.get`)
+pub fn experimental_task_get(input: &ExperimentalTaskGetInput) -> Call<ExperimentalTaskGetOutput> {
+    let mut call = Call::new("GET", String::new(), Reply::Data, 200, &[400, 401, 404]);
+    call.path = format!("/api/experimental/task/{}", call.param(&input.task_id));
+    call
+}
+
+/// `PATCH /api/experimental/task/:taskID` (`task.update`)
+pub fn experimental_task_update(input: &ExperimentalTaskUpdateInput) -> Call<ExperimentalTaskUpdateOutput> {
+    let mut call = Call::new("PATCH", String::new(), Reply::Data, 200, &[400, 401, 404]);
+    call.path = format!("/api/experimental/task/{}", call.param(&input.task_id));
+    call.object();
+    if let Some(value) = &input.title {
+        call.field("title", value);
+    }
+    if let Some(value) = &input.description {
+        call.field("description", value);
+    }
+    if let Some(value) = &input.position {
+        call.field("position", value);
+    }
+    call
+}
+
+/// `POST /api/experimental/task/:taskID/start` (`task.start`)
+pub fn experimental_task_start(input: &ExperimentalTaskStartInput) -> Call<ExperimentalTaskStartOutput> {
+    let mut call = Call::new("POST", String::new(), Reply::Data, 200, &[400, 401, 404]);
+    call.path = format!("/api/experimental/task/{}/start", call.param(&input.task_id));
+    call
+}
+
+/// `POST /api/experimental/task/:taskID/approve` (`task.approve`)
+pub fn experimental_task_approve(input: &ExperimentalTaskApproveInput) -> Call<ExperimentalTaskApproveOutput> {
+    let mut call = Call::new("POST", String::new(), Reply::Data, 200, &[400, 401, 404]);
+    call.path = format!("/api/experimental/task/{}/approve", call.param(&input.task_id));
+    call
+}
+
+/// `POST /api/experimental/task/:taskID/stop` (`task.stop`)
+pub fn experimental_task_stop(input: &ExperimentalTaskStopInput) -> Call<ExperimentalTaskStopOutput> {
+    let mut call = Call::new("POST", String::new(), Reply::Data, 200, &[400, 401, 404]);
+    call.path = format!("/api/experimental/task/{}/stop", call.param(&input.task_id));
+    call
+}
+
+/// `DELETE /api/experimental/task/:taskID` (`task.delete`)
+pub fn experimental_task_delete(input: &ExperimentalTaskDeleteInput) -> Call<()> {
+    let mut call = Call::new("DELETE", String::new(), Reply::Empty, 204, &[400, 401, 404]);
+    call.path = format!("/api/experimental/task/{}", call.param(&input.task_id));
+    call
+}
+
 /// `GET /api/experimental/artifacts/providers` (`artifacts.providers`)
 pub fn experimental_artifacts_providers(
     input: &ExperimentalArtifactsProvidersInput,
@@ -3561,6 +3637,45 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
                 automation_id: field(input, "automationID")?,
             })
             .cast())
+        })()),
+        "experimental.task.create" => Some((|| {
+            Ok(experimental_task_create(&ExperimentalTaskCreateInput {
+                directory: field(input, "directory")?,
+                title: field(input, "title")?,
+                description: field(input, "description")?,
+                model: field(input, "model")?,
+            })
+            .cast())
+        })()),
+        "experimental.task.list" => Some((|| {
+            Ok(experimental_task_list(&ExperimentalTaskListInput { directory: field(input, "directory")? }).cast())
+        })()),
+        "experimental.task.get" => {
+            Some((|| Ok(experimental_task_get(&ExperimentalTaskGetInput { task_id: field(input, "taskID")? }).cast()))())
+        }
+        "experimental.task.update" => Some((|| {
+            Ok(experimental_task_update(&ExperimentalTaskUpdateInput {
+                task_id: field(input, "taskID")?,
+                title: field(input, "title")?,
+                description: field(input, "description")?,
+                position: field(input, "position")?,
+            })
+            .cast())
+        })()),
+        "experimental.task.start" => Some((|| {
+            Ok(experimental_task_start(&ExperimentalTaskStartInput { task_id: field(input, "taskID")? }).cast())
+        })()),
+        "experimental.task.approve" => Some((|| {
+            Ok(experimental_task_approve(&ExperimentalTaskApproveInput { task_id: field(input, "taskID")? }).cast())
+        })()),
+        "experimental.task.stop" => {
+            Some(
+                (|| Ok(experimental_task_stop(&ExperimentalTaskStopInput { task_id: field(input, "taskID")? }).cast()))(
+                ),
+            )
+        }
+        "experimental.task.delete" => Some((|| {
+            Ok(experimental_task_delete(&ExperimentalTaskDeleteInput { task_id: field(input, "taskID")? }).cast())
         })()),
         "experimental.artifacts.providers" => Some((|| {
             Ok(experimental_artifacts_providers(&ExperimentalArtifactsProvidersInput {
