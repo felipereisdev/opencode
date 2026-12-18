@@ -5,18 +5,17 @@ use opencode_kit::model::TaskInfo;
 use opencode_ui::palette::{Pal, kit};
 use opencode_ui::widgets::button;
 use rune::{Align, Cursor, El, TextStyle, Tx, col, el, icon, row, spacer, text};
-use rune_kit::{ButtonVariant, ControlSize, Loader, TextArea, TextInput};
+use rune_kit::{ButtonVariant, ControlSize, Loader};
 use rune_theme_opencode::icons as ic;
 
 use crate::App;
 
 use super::source::Fetch;
-use super::{BOARD_STATE, COLUMNS, Column, Form};
+use super::{BOARD_STATE, COLUMNS, Column};
 
 const TITLE: TextStyle = TextStyle::new(13.0, 530.0).lh(16.0).tracking(-0.04);
 const COUNT: TextStyle = TextStyle::new(13.0, 440.0).lh(16.0).tracking(-0.04).features("'tnum' 1");
 const COLUMN: TextStyle = TextStyle::new(12.0, 530.0).lh(16.0).tracking(-0.02);
-const LABEL: TextStyle = TextStyle::new(12.0, 500.0).lh(16.0);
 const EMPTY_TITLE: TextStyle = TextStyle::new(13.0, 530.0).lh(20.0).tracking(-0.04);
 const EMPTY_DESC: TextStyle = TextStyle::new(13.0, 440.0).lh(20.0).tracking(-0.04);
 
@@ -24,8 +23,11 @@ fn rule(p: &Pal) -> El {
     el().w_full().h(0.5).fill(p.border).a11y_hidden()
 }
 
-pub fn page(s: &App, p: &Pal, _panel_sz: [f32; 2]) -> El {
+pub fn page(s: &App, p: &Pal, panel_sz: [f32; 2]) -> El {
     let st = s.kernel.slots.get(&BOARD_STATE);
+    if st.detail.is_some() {
+        return super::detail::page(s, p, panel_sz[0]);
+    }
     let body = match &st.fetch {
         Fetch::Loaded { .. } | Fetch::Pending { .. } if !st.tasks.is_empty() => columns(s, p, &st.tasks, &st.busy),
         Fetch::Loaded { .. } => notice(s, p, Notice::Empty),
@@ -40,7 +42,6 @@ pub fn page(s: &App, p: &Pal, _panel_sz: [f32; 2]) -> El {
         .min_h(0.0)
         .child(header(s, p, st.tasks.len()))
         .child(rule(p))
-        .children(matches!(st.form, Form::Open { .. }).then(|| form(s, p)))
         .child(body)
 }
 
@@ -50,7 +51,7 @@ fn header(s: &App, p: &Pal, count: usize) -> El {
         .control_size(ControlSize::Small)
         .icon(&ic::PLUS)
         .disabled(!has_project)
-        .on_press(|s: &mut App, tx: &mut Tx| super::open_form(s, tx))
+        .on_press(|s: &mut App, tx: &mut Tx| super::open_new(s, tx))
         .build(&kit(p))
         .key("board-new")
         .help(if has_project { t!("board.new") } else { t!("board.noProject") })
@@ -70,79 +71,6 @@ fn header(s: &App, p: &Pal, count: usize) -> El {
         .children((count > 0).then(|| text(count.to_string()).font(COUNT).color(p.muted)))
         .child(spacer())
         .child(new)
-}
-
-fn form(s: &App, p: &Pal) -> El {
-    let k = &kit(p);
-    let st = s.kernel.slots.get(&BOARD_STATE);
-    let Form::Open { directory } = &st.form else { return el() };
-    let projects = s.projects.iter().map(|project| {
-        let selected = project.directory == *directory;
-        let dir = project.directory.clone();
-        button(project.name.as_str(), if selected { ButtonVariant::Neutral } else { ButtonVariant::GhostMuted })
-            .control_size(ControlSize::Small)
-            .on_press(move |s: &mut App, tx: &mut Tx| super::pick_project(s, dir.clone(), tx))
-            .build(k)
-            .key(format!("board-form-project-{}", project.id))
-            .help(project.directory.as_str())
-            .cursor(Cursor::Pointer)
-    });
-    let title = TextInput::new(&st.title)
-        .width(None)
-        .placeholder(t!("board.form.title"))
-        .label(t!("board.form.title"))
-        .selection_style(p.field_selection)
-        .on_edit(|s: &mut App| &mut s.kernel.slots.get_mut(&BOARD_STATE).title)
-        .on_submit(super::submit_form)
-        .build(k)
-        .key("board-form-title");
-    let description = TextArea::new(&st.description)
-        .width(None)
-        .auto_grow(3, 8)
-        .return_inserts_newline(true)
-        .placeholder(t!("board.form.description"))
-        .label(t!("board.form.description"))
-        .on_edit(|s: &mut App| &mut s.kernel.slots.get_mut(&BOARD_STATE).description)
-        .build(k)
-        .key("board-form-description");
-    let can_create = !st.title.text.trim().is_empty();
-    let create = button(t!("board.form.create"), ButtonVariant::Contrast)
-        .control_size(ControlSize::Small)
-        .disabled(!can_create)
-        .on_press(super::submit_form)
-        .build(k)
-        .key("board-form-create")
-        .cursor(if can_create { Cursor::Pointer } else { Cursor::NotAllowed });
-    let cancel = button(t!("board.form.cancel"), ButtonVariant::Ghost)
-        .control_size(ControlSize::Small)
-        .on_press(super::close_form)
-        .build(k)
-        .key("board-form-cancel")
-        .cursor(Cursor::Pointer);
-    col()
-        .key("board-form")
-        .w_full()
-        .child(
-            col()
-                .w_full()
-                .max_w(720.0)
-                .px(16.0)
-                .py(14.0)
-                .gap(10.0)
-                .child(
-                    row()
-                        .w_full()
-                        .gap(6.0)
-                        .center_y()
-                        .flex_wrap()
-                        .child(text(t!("board.form.project")).font(LABEL).color(p.muted).pr(4.0))
-                        .children(projects),
-                )
-                .child(title)
-                .child(description)
-                .child(row().w_full().gap(6.0).child(spacer()).child(cancel).child(create)),
-        )
-        .child(rule(p))
 }
 
 fn columns(s: &App, p: &Pal, tasks: &[TaskInfo], busy: &[String]) -> El {

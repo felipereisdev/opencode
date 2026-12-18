@@ -3,10 +3,10 @@
 
 use opencode_i18n::t;
 use opencode_kit::client::TaskAction;
-use opencode_kit::model::{TASK_STAGES, TaskInfo, TaskStage, TaskStageState, TaskStatus};
+use opencode_kit::model::{TASK_STAGES, TaskDescribe, TaskInfo, TaskStage, TaskStageState, TaskStatus};
 use opencode_ui::palette::{Pal, kit};
 use opencode_ui::widgets::button;
-use rune::{Color, Cursor, El, TextStyle, Tx, col, el, row, spacer, text};
+use rune::{Color, Cursor, El, TextStyle, Tx, col, el, icon, row, spacer, text};
 use rune_kit::{ButtonVariant, ControlSize, IconButton, IconButtonVariant};
 use rune_theme_opencode::icons as ic;
 
@@ -55,7 +55,7 @@ fn bar_ink(p: &Pal, state: TaskStageState, waiting: bool) -> Color {
 }
 
 /// The status trail: what the task is doing, how many stages are done, and one bar per stage.
-fn trail(p: &Pal, task: &TaskInfo) -> El {
+pub(super) fn trail(p: &Pal, task: &TaskInfo) -> El {
     let waiting = task.status.awaits_approval();
     let label = match (task.status, task.stage) {
         (TaskStatus::Running | TaskStatus::Failed, Some(stage)) => {
@@ -99,7 +99,7 @@ fn trail(p: &Pal, task: &TaskInfo) -> El {
 }
 
 /// The action the task waits for, if any.
-fn primary(task: &TaskInfo) -> Option<(&'static str, TaskAction, ButtonVariant)> {
+pub(super) fn primary(task: &TaskInfo) -> Option<(&'static str, TaskAction, ButtonVariant)> {
     Some(match task.status {
         TaskStatus::Todo => (t!("board.action.start"), TaskAction::Start, ButtonVariant::Neutral),
         TaskStatus::Failed => (t!("board.action.retry"), TaskAction::Start, ButtonVariant::Neutral),
@@ -129,6 +129,19 @@ pub fn view(p: &Pal, task: &TaskInfo, project: &str, busy: bool) -> El {
         );
     }
     actions = actions.child(spacer());
+    for (glyph, n, what) in [(&ic::COMMENT, task.comments, t!("board.tab.comments")), (&ic::FILE_DOCUMENT, task.attachments, t!("board.tab.attachments"))] {
+        if n > 0 {
+            actions = actions.child(
+                row()
+                    .gap(3.0)
+                    .center_y()
+                    .px(4.0)
+                    .label(format!("{n} {what}"))
+                    .child(icon(glyph, 12.0).color(p.icon_muted))
+                    .child(text(n.to_string()).font(COUNT).color(p.muted)),
+            );
+        }
+    }
     if let Some(url) = task.pull_request.clone() {
         actions = actions.child(
             IconButton::new(&ic::ARROW_UP_RIGHT)
@@ -175,6 +188,15 @@ pub fn view(p: &Pal, task: &TaskInfo, project: &str, busy: bool) -> El {
     if let Some(reference) = reference {
         lines = lines.child(text(reference).font(MONO).color(p.muted).w_full().truncate());
     }
+    if task.describe == Some(TaskDescribe::Running) {
+        lines = lines.child(
+            row()
+                .gap(6.0)
+                .center_y()
+                .child(icon(&ic::BRAIN, 12.0).color(p.accent))
+                .child(text(t!("board.detail.describing")).font(ERROR).color(p.muted).wrap().shrink().min_w(0.0)),
+        );
+    }
 
     let mut card = col()
         .key(format!("board-card-{id}"))
@@ -186,14 +208,13 @@ pub fn view(p: &Pal, task: &TaskInfo, project: &str, busy: bool) -> El {
         .border(0.5, p.border)
         .child(lines)
         .child(actions);
-    if let Some(session) = task.session_id.clone() {
-        card = card
-            .role("button")
-            .label(format!("{}, {}", task.title, t!("board.action.openSession")))
-            .focus_inset(p)
-            .hover(p.layer1)
-            .cursor(Cursor::Pointer)
-            .on_press(move |s: &mut App, tx: &mut Tx| super::open_session(s, &session, tx));
-    }
+    let target = task.id.clone();
+    card = card
+        .role("button")
+        .label(task.title.clone())
+        .focus_inset(p)
+        .hover(p.layer1)
+        .cursor(Cursor::Pointer)
+        .on_press(move |s: &mut App, tx: &mut Tx| super::open_task(s, &target, tx));
     card
 }

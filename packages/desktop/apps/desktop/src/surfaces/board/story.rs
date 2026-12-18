@@ -1,7 +1,7 @@
 //! Board scenes: one task in every state, so the columns and the stage trail can be checked
 //! with `--scene board --snap`.
 
-use opencode_kit::model::{TaskInfo, TaskStage, TaskStageState as S, TaskStatus};
+use opencode_kit::model::{TaskAttachment, TaskAuthor, TaskComment, TaskInfo, TaskStage, TaskStageState as S, TaskStatus};
 use opencode_kit::servers::ServerKey;
 
 use crate::{App, Route};
@@ -27,6 +27,10 @@ fn task(id: &str, title: &str, project: (&str, &str), status: TaskStatus, stage:
         pull_request: (status == TaskStatus::Done).then(|| "https://github.com/acme/lumen/pull/412".to_owned()),
         pull_number: (status == TaskStatus::Done).then_some(412),
         error: (status == TaskStatus::Failed).then(|| "The review stage failed: tests still fail in checkout.test.ts".to_owned()),
+        model: None,
+        describe: None,
+        comments: 0,
+        attachments: 0,
         updated: 0,
     }
 }
@@ -54,4 +58,75 @@ pub(in crate::surfaces) fn setup_default(s: &mut App) {
     st.tasks = tasks;
     st.fetch = Fetch::Loaded { server };
     st.next_poll.set(f64::MAX);
+}
+
+fn comment(id: &str, author: TaskAuthor, body: &str, ago_ms: i64, now: i64) -> TaskComment {
+    TaskComment { id: id.to_owned(), author, session_id: None, body: body.to_owned(), created: now - ago_ms }
+}
+
+/// The task page of the failed task, on each tab.
+fn setup_detail(s: &mut App, tab: super::Tab) {
+    setup_default(s);
+    let now = *s.now_ms;
+    let st = s.kernel.slots.get_mut(&BOARD_STATE);
+    if let Some(task) = st.tasks.iter_mut().find(|t| t.id == "tsk_f") {
+        task.comments = 3;
+        task.attachments = 2;
+        task.description = Some(
+            "## Goal\n\nRetry failed webhook deliveries with exponential backoff, so a receiver that is briefly down still gets every event.\n\n**Out of scope:** changing the payload format.\n\n## Expected behavior\n\n- Retry 5 times, waiting 1, 2, 4, 8 and 16 minutes.\n- Stop retrying on a `4xx` other than `429`.\n- Keep each attempt in `webhook_attempts` with its status.\n\n## Acceptance criteria\n\n- [ ] A `500` is retried until it succeeds or the attempts run out.\n- [ ] A `410` is not retried.\n- [ ] The dashboard shows the attempts.\n\n## Open decisions\n\n**Technical:** whether retries run in the existing queue or a new worker.\n\n**Product:** None."
+                .to_owned(),
+        );
+    }
+    st.detail = Some(super::Detail {
+        id: "tsk_f".to_owned(),
+        tab,
+        comments: vec![
+            comment("tcm_1", TaskAuthor::User, "Keep the attempts visible in the dashboard, support asked for it.", 7_200_000, now),
+            comment("tcm_2", TaskAuthor::Jev, "Jev left the plan to you: the plan needs a person's decision (ready 81%, needs a person 34%).", 3_600_000, now),
+            comment("tcm_3", TaskAuthor::Agent, "Review found that `deliver()` swallows timeouts; fixed in `webhooks/retry.ts`.", 600_000, now),
+        ],
+        attachments: vec![
+            TaskAttachment { id: "tat_1".into(), blob_id: "blob_1".into(), name: "receiver-logs.txt".into(), mime: "text/plain".into(), size: 18_432, author: TaskAuthor::User, created: now },
+            TaskAttachment { id: "tat_2".into(), blob_id: "blob_2".into(), name: "dashboard.png".into(), mime: "image/png".into(), size: 412_000, author: TaskAuthor::Agent, created: now },
+        ],
+        loaded: true,
+        editing: false,
+        uploading: 0,
+    });
+    st.next_detail.set(f64::MAX);
+}
+
+pub(in crate::surfaces) fn setup_detail_description(s: &mut App) {
+    setup_detail(s, super::Tab::Description);
+}
+
+pub(in crate::surfaces) fn setup_detail_comments(s: &mut App) {
+    setup_detail(s, super::Tab::Comments);
+}
+
+pub(in crate::surfaces) fn setup_detail_attachments(s: &mut App) {
+    setup_detail(s, super::Tab::Attachments);
+}
+
+pub(in crate::surfaces) fn setup_new(s: &mut App) {
+    setup_default(s);
+    let directory = s.projects.first().map(|p| p.directory.clone()).unwrap_or_default();
+    let st = s.kernel.slots.get_mut(&BOARD_STATE);
+    st.draft = Some(super::Draft { directory, describe: true, model: None });
+    st.title = rune::TextEdit::new("Retry webhook deliveries with backoff");
+    st.description = rune::TextEdit::new("Receivers that are down for a minute lose events. Retry with backoff and show the attempts in the dashboard.");
+}
+
+pub(in crate::surfaces) fn setup_settings(s: &mut App) {
+    setup_default(s);
+    let st = s.kernel.slots.get_mut(&BOARD_STATE);
+    st.settings.value = Some(opencode_kit::model::BoardSettings {
+        model: None,
+        describe_model: None,
+        autonomy: opencode_kit::model::BoardAutonomy::Balanced,
+        auto_approve_plan: true,
+        auto_publish: false,
+        jev_key: false,
+    });
+    s.open_settings_at(opencode_feature_settings::pages::Page::Plugin(super::source::SETTINGS_PAGE.to_owned()));
 }

@@ -3,7 +3,7 @@
 use serde_json::{Value, json};
 
 use super::{Server, encode_component};
-use crate::model::{self, TaskInfo};
+use crate::model::{self, BoardSettings, ModelRef, TaskAttachment, TaskComment, TaskInfo};
 use crate::wire_error::{WireError, WireKind};
 
 /// Outcome of listing tasks on a server that may not offer the board.
@@ -36,6 +36,19 @@ impl TaskAction {
     }
 }
 
+fn task_path(id: &str, rest: &str) -> String {
+    format!("/api/experimental/task/{}{rest}", encode_component(id))
+}
+
+/// `Model.Ref` as the server reads it; an empty variant means the model's default effort.
+pub fn model_json(m: &ModelRef) -> Value {
+    let mut v = json!({ "providerID": m.provider, "id": m.id });
+    if !m.variant.is_empty() {
+        v["variant"] = Value::from(m.variant.as_str());
+    }
+    v
+}
+
 impl Server {
     /// `GET /api/experimental/task` (`experimental.task.list`).
     pub async fn list_tasks(&self) -> Result<TaskEndpoint<Vec<TaskInfo>>, WireError> {
@@ -49,23 +62,105 @@ impl Server {
         }
     }
 
-    /// `POST /api/experimental/task` (`experimental.task.create`) in the project owning `directory`,
-    /// running every stage with `model` (`"providerID/modelID"`) when given.
+    /// `POST /api/experimental/task` (`experimental.task.create`) in the project owning `directory`.
+    /// `model` overrides the board's model for this task; `describe` has an agent write the
+    /// functional description from `description` as notes.
     pub async fn create_task(
         &self,
         directory: &str,
         title: &str,
         description: &str,
-        model: Option<(&str, &str)>,
+        model: Option<&ModelRef>,
+        describe: bool,
     ) -> Result<Option<TaskInfo>, WireError> {
-        let mut body = json!({ "directory": directory, "title": title });
+        let mut body = json!({ "directory": directory, "title": title, "describe": describe });
         if !description.trim().is_empty() {
             body["description"] = Value::from(description);
         }
-        if let Some((provider, id)) = model {
-            body["model"] = json!({ "providerID": provider, "id": id });
+        if let Some(m) = model {
+            body["model"] = model_json(m);
         }
         self.write("POST", "/api/experimental/task", Some(body)).await.map(|v| model::parse_task(&v))
+    }
+
+    /// `GET /api/experimental/task/:id`.
+    pub async fn task(&self, id: &str) -> Result<Option<TaskInfo>, WireError> {
+        self.get(&task_path(id, "")).await.map(|v| model::parse_task(&v))
+    }
+
+    /// `PATCH /api/experimental/task/:id`: a new title or description, and the task's model
+    /// (`Some(None)` goes back to the board's).
+    pub async fn update_task(
+        &self,
+        id: &str,
+        title: Option<&str>,
+        description: Option<&str>,
+        model: Option<Option<&ModelRef>>,
+    ) -> Result<Option<TaskInfo>, WireError> {
+        let mut body = json!({});
+        if let Some(title) = title {
+            body["title"] = Value::from(title);
+        }
+        if let Some(description) = description {
+            body["description"] = Value::from(description);
+        }
+        if let Some(model) = model {
+            body["model"] = model.map(model_json).unwrap_or(Value::Null);
+        }
+        self.write("PATCH", &task_path(id, ""), Some(body)).await.map(|v| model::parse_task(&v))
+    }
+
+    /// `POST /api/experimental/task/:id/describe`: an agent rewrites the description in the background.
+    pub async fn describe_task(&self, id: &str) -> Result<Option<TaskInfo>, WireError> {
+        self.write("POST", &task_path(id, "/describe"), None).await.map(|v| model::parse_task(&v))
+    }
+
+    pub async fn task_comments(&self, id: &str) -> Result<Vec<TaskComment>, WireError> {
+        self.get(&task_path(id, "/comment")).await.map(|v| model::parse_task_comments(&v))
+    }
+
+    pub async fn add_task_comment(&self, id: &str, body: &str) -> Result<(), WireError> {
+        self.write("POST", &task_path(id, "/comment"), Some(json!({ "body": body }))).await.map(|_| ())
+    }
+
+    pub async fn delete_task_comment(&self, id: &str, comment: &str) -> Result<(), WireError> {
+        let path = task_path(id, &format!("/comment/{}", encode_component(comment)));
+        self.write("DELETE", &path, None).await.map(|_| ())
+    }
+
+    pub async fn task_attachments(&self, id: &str) -> Result<Vec<TaskAttachment>, WireError> {
+        self.get(&task_path(id, "/attachment")).await.map(|v| model::parse_task_attachments(&v))
+    }
+
+    /// Uploads `bytes` as a blob (`POST /api/experimental/blob`) and attaches it to the task.
+    pub async fn attach_task_file(&self, id: &str, name: &str, mime: &str, bytes: Vec<u8>) -> Result<(), WireError> {
+        let path = format!("/api/experimental/blob?name={}", encode_component(name));
+        let blob = self.write_raw("POST", &path, Some(bytes), Some(std::time::Duration::from_secs(120))).await?;
+        let blob_id = blob["data"]["id"].as_str().unwrap_or_default().to_owned();
+        let body = json!({ "blobID": blob_id, "name": name, "mime": mime });
+        self.write("POST", &task_path(id, "/attachment"), Some(body)).await.map(|_| ())
+    }
+
+    pub async fn delete_task_attachment(&self, id: &str, attachment: &str) -> Result<(), WireError> {
+        let path = task_path(id, &format!("/attachment/{}", encode_component(attachment)));
+        self.write("DELETE", &path, None).await.map(|_| ())
+    }
+
+    /// An attachment's bytes (`GET /api/experimental/blob/:id/content`).
+    pub async fn blob_bytes(&self, blob: &str) -> Result<Vec<u8>, WireError> {
+        self.get_bytes(&format!("/api/experimental/blob/{}/content", encode_component(blob))).await
+    }
+
+    /// `GET /api/experimental/board/settings`.
+    pub async fn board_settings(&self) -> Result<BoardSettings, WireError> {
+        self.get("/api/experimental/board/settings").await.map(|v| model::parse_board_settings(&v))
+    }
+
+    /// `PATCH /api/experimental/board/settings` with the changed fields (`Task.SettingsInput`).
+    pub async fn update_board_settings(&self, changes: Value) -> Result<BoardSettings, WireError> {
+        self.write_within("PATCH", "/api/experimental/board/settings", Some(changes), std::time::Duration::from_secs(30))
+            .await
+            .map(|v| model::parse_board_settings(&v))
     }
 
     /// `POST /api/experimental/task/:id/{start,approve,stop}`.

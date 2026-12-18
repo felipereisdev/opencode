@@ -3,6 +3,8 @@
 
 use serde_json::{Map, Value};
 
+use super::ModelRef;
+
 /// The four stages a task runs through, in order; the board card draws one trail bar each.
 pub const TASK_STAGES: [TaskStage; 4] = [TaskStage::Plan, TaskStage::Implement, TaskStage::Review, TaskStage::Qa];
 
@@ -108,7 +110,19 @@ pub struct TaskInfo {
     pub pull_request: Option<String>,
     pub pull_number: Option<u64>,
     pub error: Option<String>,
+    /// The model this task's stages run with; `None` follows the board's settings.
+    pub model: Option<ModelRef>,
+    /// An agent writing the functional description, or why it could not.
+    pub describe: Option<TaskDescribe>,
+    pub comments: u64,
+    pub attachments: u64,
     pub updated: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TaskDescribe {
+    Running,
+    Failed(String),
 }
 
 impl TaskInfo {
@@ -151,6 +165,14 @@ pub fn parse_task(v: &Value) -> Option<TaskInfo> {
         pull_request: pr.and_then(|p| string(p, "url")),
         pull_number: pr.and_then(|p| p.get("number")).and_then(Value::as_u64),
         error: string(v, "error"),
+        model: v.get("model").filter(|m| m.is_object()).map(ModelRef::parse).filter(|m| !m.is_empty()),
+        describe: v.get("describe").and_then(|d| match d.get("state").and_then(Value::as_str) {
+            Some("running") => Some(TaskDescribe::Running),
+            Some("failed") => Some(TaskDescribe::Failed(string(d, "error").unwrap_or_default())),
+            _ => None,
+        }),
+        comments: v.get("comments").and_then(Value::as_u64).unwrap_or(0),
+        attachments: v.get("attachments").and_then(Value::as_u64).unwrap_or(0),
         updated: v.get("time").and_then(|t| t.get("updated")).and_then(Value::as_i64).unwrap_or(0),
     })
 }
@@ -159,4 +181,148 @@ pub fn parse_task(v: &Value) -> Option<TaskInfo> {
 pub fn parse_tasks(v: &Value) -> Vec<TaskInfo> {
     let items = v.get("data").and_then(Value::as_array).or_else(|| v.as_array());
     items.map(|arr| arr.iter().filter_map(parse_task).collect()).unwrap_or_default()
+}
+
+/// Who wrote a comment or added a file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TaskAuthor {
+    User,
+    Agent,
+    Jev,
+}
+
+impl TaskAuthor {
+    fn parse(s: &str) -> Self {
+        match s {
+            "agent" => Self::Agent,
+            "jev" => Self::Jev,
+            _ => Self::User,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct TaskComment {
+    pub id: String,
+    pub author: TaskAuthor,
+    pub session_id: Option<String>,
+    /// Markdown.
+    pub body: String,
+    pub created: i64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct TaskAttachment {
+    pub id: String,
+    pub blob_id: String,
+    pub name: String,
+    pub mime: String,
+    pub size: u64,
+    pub author: TaskAuthor,
+    pub created: i64,
+}
+
+fn items(v: &Value) -> &[Value] {
+    v.get("data").and_then(Value::as_array).or_else(|| v.as_array()).map(Vec::as_slice).unwrap_or_default()
+}
+
+fn created(v: &Value) -> i64 {
+    v.get("time").and_then(|t| t.get("created")).and_then(Value::as_i64).unwrap_or(0)
+}
+
+fn author(v: &Value) -> TaskAuthor {
+    TaskAuthor::parse(v.get("author").and_then(Value::as_str).unwrap_or_default())
+}
+
+/// Parses `{ data: Task.Comment[] }`.
+pub fn parse_task_comments(v: &Value) -> Vec<TaskComment> {
+    items(v)
+        .iter()
+        .filter_map(|c| {
+            Some(TaskComment {
+                id: string(c, "id")?,
+                author: author(c),
+                session_id: string(c, "sessionID"),
+                body: c.get("body").and_then(Value::as_str).unwrap_or_default().to_owned(),
+                created: created(c),
+            })
+        })
+        .collect()
+}
+
+/// Parses `{ data: Task.Attachment[] }`.
+pub fn parse_task_attachments(v: &Value) -> Vec<TaskAttachment> {
+    items(v)
+        .iter()
+        .filter_map(|a| {
+            Some(TaskAttachment {
+                id: string(a, "id")?,
+                blob_id: string(a, "blobID")?,
+                name: string(a, "name").unwrap_or_default(),
+                mime: string(a, "mime").unwrap_or_default(),
+                size: a.get("size").and_then(Value::as_u64).unwrap_or(0),
+                author: author(a),
+                created: created(a),
+            })
+        })
+        .collect()
+}
+
+/// How much Jev may approve on its own (`Task.Autonomy`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BoardAutonomy {
+    #[default]
+    Off,
+    Cautious,
+    Balanced,
+    High,
+}
+
+impl BoardAutonomy {
+    pub const ALL: [Self; 4] = [Self::Off, Self::Cautious, Self::Balanced, Self::High];
+
+    pub fn parse(s: &str) -> Self {
+        match s {
+            "cautious" => Self::Cautious,
+            "balanced" => Self::Balanced,
+            "high" => Self::High,
+            _ => Self::Off,
+        }
+    }
+
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Cautious => "cautious",
+            Self::Balanced => "balanced",
+            Self::High => "high",
+        }
+    }
+}
+
+/// The board's settings (`Task.Settings`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct BoardSettings {
+    pub model: Option<ModelRef>,
+    pub describe_model: Option<ModelRef>,
+    pub autonomy: BoardAutonomy,
+    pub auto_approve_plan: bool,
+    pub auto_publish: bool,
+    /// Whether a Jev key is saved; the key itself never comes back.
+    pub jev_key: bool,
+}
+
+/// Parses `{ data: Task.Settings }`.
+pub fn parse_board_settings(v: &Value) -> BoardSettings {
+    let v = v.get("data").filter(|d| d.is_object()).unwrap_or(v);
+    let model = |key: &str| v.get(key).filter(|m| m.is_object()).map(ModelRef::parse).filter(|m| !m.is_empty());
+    let flag = |key: &str| v.get(key).and_then(Value::as_bool).unwrap_or(false);
+    BoardSettings {
+        model: model("model"),
+        describe_model: model("describeModel"),
+        autonomy: BoardAutonomy::parse(v.get("autonomy").and_then(Value::as_str).unwrap_or_default()),
+        auto_approve_plan: flag("autoApprovePlan"),
+        auto_publish: flag("autoPublish"),
+        jev_key: flag("jevKey"),
+    }
 }

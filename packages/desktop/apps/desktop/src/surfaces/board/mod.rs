@@ -1,21 +1,28 @@
 //! Task board: the active server's tasks in four columns. Each task runs plan → implement →
 //! review → QA in one session on its own worktree branch, pausing for approval after the plan
-//! and before its pull request is published (the fork's `/api/experimental/task`).
+//! and before its pull request is published (the fork's `/api/experimental/task`). Opening a
+//! task shows its page: the Markdown description, comments and attachments. Settings › Board
+//! holds the models the board's agents use and Jev's autopilot.
 
 #![forbid(unsafe_code)]
 
 mod card;
+mod detail;
+mod modal;
+mod models;
+pub mod settings;
 pub mod source;
 #[cfg(all(not(target_arch = "wasm32"), feature = "stories"))]
 pub(super) mod story;
 pub mod view;
 
+use std::cell::Cell;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
-use opencode_kernel::{CommandEntry, Feature, KernelBuilder, Slot};
+use opencode_kernel::{CommandEntry, Feature, KernelBuilder, OverlayRegistration, Slot};
 use opencode_kit::client::TaskAction;
-use opencode_kit::model::{TaskInfo, TaskStage, TaskStageState, TaskStatus};
+use opencode_kit::model::{BoardSettings, ModelRef, TaskAttachment, TaskComment, TaskInfo, TaskStage, TaskStageState, TaskStatus};
 use rune::{Icon, TextEdit, Tx};
 
 use crate::{App, Route};
@@ -28,6 +35,8 @@ pub static BOARD: Icon = Icon {
     view: 16.0,
     body: r#"<rect x="1.5" y="2.5" width="3.5" height="11" rx="1" stroke="currentColor"/><rect x="6.25" y="2.5" width="3.5" height="7" rx="1" stroke="currentColor"/><rect x="11" y="2.5" width="3.5" height="9" rx="1" stroke="currentColor"/>"#,
 };
+
+pub const NEW_OVERLAY_ID: &str = "board.new";
 
 /// The board's columns, left to right.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -73,27 +82,70 @@ impl Column {
     }
 }
 
-/// The new-task form above the columns.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub enum Form {
+/// The new-task dialog's choices besides its text fields.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Draft {
+    /// The project the task will belong to.
+    pub directory: String,
+    /// Have an agent write the functional description from the notes.
+    pub describe: bool,
+    /// This task's model; `None` follows the board's settings.
+    pub model: Option<ModelRef>,
+}
+
+/// The open task page's tab.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Tab {
     #[default]
-    Closed,
-    /// Open on `directory`, the project the task will belong to.
-    Open { directory: String },
+    Description,
+    Comments,
+    Attachments,
+}
+
+impl Tab {
+    pub const ALL: [Tab; 3] = [Tab::Description, Tab::Comments, Tab::Attachments];
+}
+
+/// The open task page: which task, and its comments and attachments as last fetched.
+#[derive(Clone, Debug, Default)]
+pub struct Detail {
+    pub id: String,
+    pub tab: Tab,
+    pub comments: Vec<TaskComment>,
+    pub attachments: Vec<TaskAttachment>,
+    pub loaded: bool,
+    pub editing: bool,
+    pub uploading: usize,
+}
+
+/// Settings › Board as last read from the active server.
+#[derive(Default)]
+pub struct SettingsView {
+    pub value: Option<BoardSettings>,
+    pub loading: bool,
+    pub saving: bool,
+    pub key: TextEdit,
 }
 
 pub struct State {
     pub fetch: Fetch,
     pub tasks: Vec<TaskInfo>,
-    pub form: Form,
+    pub draft: Option<Draft>,
     pub title: TextEdit,
     pub description: TextEdit,
+    pub detail: Option<Detail>,
+    pub edit_title: TextEdit,
+    pub edit_body: TextEdit,
+    pub comment: TextEdit,
+    pub settings: SettingsView,
     /// Task ids with an action in flight, so their buttons wait instead of firing twice.
     pub busy: Vec<String>,
     pub results: Arc<Mutex<Vec<BgResult>>>,
     pub has_results: Arc<AtomicBool>,
     /// When the next list request may go out, in the tick clock's seconds.
-    pub next_poll: std::cell::Cell<f64>,
+    pub next_poll: Cell<f64>,
+    /// When the open task's comments and attachments are next fetched.
+    pub next_detail: Cell<f64>,
 }
 
 impl Default for State {
@@ -101,18 +153,32 @@ impl Default for State {
         Self {
             fetch: Fetch::Idle,
             tasks: Vec::new(),
-            form: Form::Closed,
+            draft: None,
             title: TextEdit::default(),
             description: TextEdit::default(),
+            detail: None,
+            edit_title: TextEdit::default(),
+            edit_body: TextEdit::default(),
+            comment: TextEdit::default(),
+            settings: SettingsView::default(),
             busy: Vec::new(),
             results: Arc::new(Mutex::new(Vec::new())),
             has_results: Arc::new(AtomicBool::new(false)),
-            next_poll: std::cell::Cell::new(0.0),
+            next_poll: Cell::new(0.0),
+            next_detail: Cell::new(0.0),
         }
     }
 }
 
 pub(crate) static BOARD_STATE: Slot<State> = Slot::new();
+
+fn state(s: &mut App) -> &mut State {
+    s.kernel.slots.get_mut(&BOARD_STATE)
+}
+
+fn open_id(s: &App) -> Option<String> {
+    s.kernel.slots.get(&BOARD_STATE).detail.as_ref().map(|d| d.id.clone())
+}
 
 /// Opens the board, or returns to the prior tab (or Home) when it is already open.
 pub fn toggle(s: &mut App, tx: &mut Tx) {
@@ -140,47 +206,180 @@ fn default_directory(s: &App) -> Option<String> {
     s.last_used_project().or_else(|| s.projects.first()).map(|p| p.directory.clone())
 }
 
-pub fn open_form(s: &mut App, tx: &mut Tx) {
+// New task ------------------------------------------------------------------------------------
+
+pub fn open_new(s: &mut App, tx: &mut Tx) {
     let Some(directory) = default_directory(s) else { return };
-    let st = s.kernel.slots.get_mut(&BOARD_STATE);
-    st.form = Form::Open { directory };
+    let st = state(s);
+    st.draft = Some(Draft { directory, describe: true, model: None });
     st.title = TextEdit::default();
     st.title.focused = true;
     st.description = TextEdit::default();
-    tx.focus("board-form-title", false);
+    tx.focus("board-new-title", false);
 }
 
-pub fn close_form(s: &mut App, tx: &mut Tx) {
-    s.kernel.slots.get_mut(&BOARD_STATE).form = Form::Closed;
+pub fn close_new(s: &mut App, tx: &mut Tx) {
+    state(s).draft = None;
+    opencode_kernel::AppOverlays::on_overlay_closed(s, NEW_OVERLAY_ID);
     tx.instant();
 }
 
 pub fn pick_project(s: &mut App, directory: String, tx: &mut Tx) {
-    let st = s.kernel.slots.get_mut(&BOARD_STATE);
-    if let Form::Open { directory: current } = &mut st.form {
-        *current = directory;
+    if let Some(draft) = &mut state(s).draft {
+        draft.directory = directory;
     }
     tx.instant();
 }
 
-pub fn submit_form(s: &mut App, tx: &mut Tx) {
+pub fn toggle_describe(s: &mut App, tx: &mut Tx) {
+    if let Some(draft) = &mut state(s).draft {
+        draft.describe = !draft.describe;
+    }
+    tx.instant();
+}
+
+pub fn set_draft_model(s: &mut App, model: Option<ModelRef>, tx: &mut Tx) {
+    if let Some(draft) = &mut state(s).draft {
+        draft.model = model;
+    }
+    tx.instant();
+}
+
+pub fn submit_new(s: &mut App, tx: &mut Tx) {
     let st = s.kernel.slots.get(&BOARD_STATE);
-    let Form::Open { directory } = &st.form else { return };
+    let Some(draft) = st.draft.clone() else { return };
     let title = st.title.text.trim().to_owned();
     if title.is_empty() {
         return;
     }
-    let (directory, description) = (directory.clone(), st.description.text.clone());
-    let model = s.composer_ext.pickers.fallback_model();
-    s.kernel.slots.get_mut(&BOARD_STATE).form = Form::Closed;
-    source::create(s, directory, title, description, model, tx);
+    let description = st.description.text.clone();
+    close_new(s, tx);
+    source::create(s, draft, title, description, tx);
 }
+
+// Task page -----------------------------------------------------------------------------------
+
+pub fn open_task(s: &mut App, id: &str, tx: &mut Tx) {
+    let st = state(s);
+    st.detail = Some(Detail { id: id.to_owned(), ..Detail::default() });
+    st.comment = TextEdit::default();
+    st.next_detail.set(0.0);
+    tx.instant();
+}
+
+pub fn close_task(s: &mut App, tx: &mut Tx) {
+    state(s).detail = None;
+    tx.instant();
+}
+
+pub fn set_tab(s: &mut App, tab: Tab, tx: &mut Tx) {
+    if let Some(detail) = &mut state(s).detail {
+        detail.tab = tab;
+    }
+    tx.instant();
+}
+
+/// The open task, from the board's list.
+pub fn open_info(s: &App) -> Option<&TaskInfo> {
+    let st = s.kernel.slots.get(&BOARD_STATE);
+    let id = &st.detail.as_ref()?.id;
+    st.tasks.iter().find(|t| &t.id == id)
+}
+
+pub fn start_edit(s: &mut App, tx: &mut Tx) {
+    let Some(task) = open_info(s).cloned() else { return };
+    let st = state(s);
+    st.edit_title = TextEdit::new(&task.title);
+    st.edit_body = TextEdit::new(task.description.as_deref().unwrap_or_default());
+    st.edit_body.focused = true;
+    if let Some(detail) = &mut st.detail {
+        detail.editing = true;
+        detail.tab = Tab::Description;
+    }
+    tx.focus("board-detail-body", false);
+}
+
+pub fn cancel_edit(s: &mut App, tx: &mut Tx) {
+    if let Some(detail) = &mut state(s).detail {
+        detail.editing = false;
+    }
+    tx.instant();
+}
+
+pub fn save_edit(s: &mut App, tx: &mut Tx) {
+    let Some(id) = open_id(s) else { return };
+    let st = s.kernel.slots.get(&BOARD_STATE);
+    let title = st.edit_title.text.trim().to_owned();
+    if title.is_empty() {
+        return;
+    }
+    let body = st.edit_body.text.clone();
+    cancel_edit(s, tx);
+    source::update(s, &id, Some(title), Some(body), None, tx);
+}
+
+pub fn set_task_model(s: &mut App, id: &str, model: Option<ModelRef>, tx: &mut Tx) {
+    source::update(s, id, None, None, Some(model), tx);
+}
+
+pub fn describe(s: &mut App, id: &str, tx: &mut Tx) {
+    source::describe(s, id, tx);
+}
+
+pub fn send_comment(s: &mut App, tx: &mut Tx) {
+    let Some(id) = open_id(s) else { return };
+    let body = s.kernel.slots.get(&BOARD_STATE).comment.text.trim().to_owned();
+    if body.is_empty() {
+        return;
+    }
+    state(s).comment = TextEdit::default();
+    source::comment(s, &id, body, tx);
+}
+
+pub fn delete_comment(s: &mut App, comment: &str, tx: &mut Tx) {
+    let Some(id) = open_id(s) else { return };
+    source::delete_comment(s, &id, comment, tx);
+}
+
+/// The system's file picker, then each chosen file uploaded and attached to the open task.
+pub fn add_attachments(s: &mut App, tx: &mut Tx) {
+    let Some(id) = open_id(s) else { return };
+    let options = rune::FileDialogOptions { title: opencode_i18n::t!("board.attachment.add").into(), ..Default::default() };
+    tx.open_files(options, move |s: &mut App, result, tx: &mut Tx| {
+        if let Ok(Some(paths)) = result {
+            for path in paths {
+                source::attach(s, &id, path, tx);
+            }
+        }
+    });
+}
+
+/// A Save dialog for the attachment, then its bytes written there and shown in the file manager.
+pub fn save_attachment(s: &mut App, blob: String, name: String, tx: &mut Tx) {
+    let _ = s;
+    let options = rune::FileDialogOptions { title: name.clone(), file_name: Some(name), ..Default::default() };
+    tx.save_file(options, move |s: &mut App, result, tx: &mut Tx| {
+        if let Ok(Some(path)) = result {
+            source::download(s, blob, path, tx);
+        }
+    });
+}
+
+pub fn delete_attachment(s: &mut App, attachment: &str, tx: &mut Tx) {
+    let Some(id) = open_id(s) else { return };
+    source::delete_attachment(s, &id, attachment, tx);
+}
+
+// Board actions -------------------------------------------------------------------------------
 
 pub fn act(s: &mut App, id: &str, action: TaskAction, tx: &mut Tx) {
     source::act(s, id, action, tx);
 }
 
 pub fn delete(s: &mut App, id: &str, tx: &mut Tx) {
+    if open_id(s).as_deref() == Some(id) {
+        close_task(s, tx);
+    }
     source::delete(s, id, tx);
 }
 
@@ -209,6 +408,16 @@ impl Feature<App> for BoardFeature {
                 toggle,
             )
             .section("view"),
+        );
+        builder.register_overlay(
+            OverlayRegistration::<App>::new(NEW_OVERLAY_ID)
+                .with_render(crate::overlays::layer::ACTION_DIALOG, |s, cx| {
+                    let p = &crate::palette::pal(s.dark(cx));
+                    modal::view(s, p, cx)
+                })
+                .with_dismiss(|s, tx| {
+                    close_new(s, tx);
+                }),
         );
         builder.schedule(crate::tick::stage::REACT_SHELL, "board.poll", source::poll);
     }

@@ -115,6 +115,14 @@ apps/desktop/src/surfaces/automations/parts.rs | selectable | 1 | Automations in
 # Fork: the board follows this fork's cursor convention (pointer on enabled buttons and clickable cards,
 # not-allowed on disabled ones) instead of Desktop's arrow-on-controls reset.
 apps/desktop/src/surfaces/board/card.rs | NotAllowed+Pointer | 1 | fork convention: a task's primary action, not-allowed while it is busy
-apps/desktop/src/surfaces/board/card.rs | Pointer | 3 | fork convention: open pull request, delete task, and the card that opens its session
-apps/desktop/src/surfaces/board/view.rs | Pointer+NotAllowed | 2 | fork convention: New task (not-allowed without a project) and Create task (not-allowed without a title)
-apps/desktop/src/surfaces/board/view.rs | Pointer | 2 | fork convention: the new-task form's project choices and Cancel
+apps/desktop/src/surfaces/board/card.rs | Pointer | 3 | fork convention: open pull request, delete task, and the card that opens the task page
+apps/desktop/src/surfaces/board/detail.rs | NotAllowed+Pointer | 2 | fork convention: the task's primary action and Edit, not-allowed while busy or describing
+apps/desktop/src/surfaces/board/detail.rs | Pointer+NotAllowed | 3 | fork convention: Save, Write description and Comment, not-allowed until they can run
+apps/desktop/src/surfaces/board/detail.rs | Pointer | 10 | fork convention: back, open session, open PR, delete, tabs, Cancel, add/save/remove attachment, delete comment
+apps/desktop/src/surfaces/board/modal.rs | Pointer+NotAllowed | 1 | fork convention: Create task, not-allowed without a title
+apps/desktop/src/surfaces/board/modal.rs | Pointer | 3 | fork convention: the project menu, the describe checkbox and Cancel
+apps/desktop/src/surfaces/board/models.rs | Pointer | 1 | fork convention: the model and effort menu button
+apps/desktop/src/surfaces/board/settings.rs | NotAllowed+Pointer | 1 | fork convention: Remove key, not-allowed while saving
+apps/desktop/src/surfaces/board/settings.rs | Pointer+NotAllowed | 1 | fork convention: Save key, not-allowed without a key or while saving
+apps/desktop/src/surfaces/board/settings.rs | Pointer | 3 | fork convention: the autopilot switches and the autonomy menu
+apps/desktop/src/surfaces/board/view.rs | Pointer+NotAllowed | 1 | fork convention: New task, not-allowed without a project

@@ -349,10 +349,20 @@ impl SettingsHost for App {
                 let in_server_group = !in_about_group && id == pairing;
                 PluginPageMeta { id, title, icon, in_about_group, in_server_group }
             })
+            .chain(std::iter::once(PluginPageMeta {
+                id: crate::board::source::SETTINGS_PAGE.to_owned(),
+                title: opencode_i18n::t!("board.settings.title").to_owned(),
+                icon: (&crate::board::BOARD).into(),
+                in_about_group: false,
+                in_server_group: true,
+            }))
             .collect()
     }
 
     fn plugin_page_view(&self, p: &Pal, id: &str) -> Option<(String, String, El, Option<El>)> {
+        if id == crate::board::source::SETTINGS_PAGE {
+            return Some(crate::board::settings::page(self, p));
+        }
         split::plugin_page_view(self, p, id)
     }
 

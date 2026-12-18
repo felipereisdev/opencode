@@ -63,5 +63,10 @@ mod board_scenes {
     ]);
     rune_register::register!(crate::scenes::SCENE_LIST: crate::scenes::Scene = [
         ("board", story::setup_default),
+        ("board-new", story::setup_new),
+        ("board-detail", story::setup_detail_description),
+        ("board-detail-comments", story::setup_detail_comments),
+        ("board-detail-attachments", story::setup_detail_attachments),
+        ("board-settings", story::setup_settings),
     ]);
 }

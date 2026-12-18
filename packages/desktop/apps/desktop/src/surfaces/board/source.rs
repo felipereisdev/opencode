@@ -1,21 +1,28 @@
 //! Board polling and task actions against the active server, off the UI thread.
 
-use std::sync::atomic::Ordering;
+use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
-use opencode_kit::client::{TaskAction, TaskEndpoint};
-use opencode_kit::model::{ModelRef, TaskInfo, TaskStatus};
+use opencode_feature_settings::SettingsHost as _;
+use opencode_kit::client::{Server, TaskAction, TaskEndpoint};
+use opencode_kit::model::{BoardSettings, ModelRef, TaskAttachment, TaskComment, TaskInfo, TaskStatus};
 use opencode_kit::servers::ServerKey;
 use opencode_kit::wire_error::WireError;
 use rune::Tx;
+use serde_json::Value;
 
 use crate::{App, Route};
 
-use super::BOARD_STATE;
+use super::{BOARD_STATE, Draft};
 
 /// Seconds between list requests while a task moves, and while every task waits.
 const BUSY_INTERVAL: f64 = 1.5;
 const IDLE_INTERVAL: f64 = 5.0;
+/// Seconds between refreshes of the open task's comments and attachments.
+const DETAIL_INTERVAL: f64 = 4.0;
+/// Settings › Board's page id, served through the settings plugin pages.
+pub const SETTINGS_PAGE: &str = "board";
 
 /// Where the active server's task list stands.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -41,10 +48,20 @@ impl Fetch {
     }
 }
 
+type Lists = (Vec<TaskComment>, Vec<TaskAttachment>);
+
 pub enum BgResult {
     List { server: ServerKey, res: Result<TaskEndpoint<Vec<TaskInfo>>, String> },
-    /// A create or action finished; `id` is the task it was for, if any.
+    /// A create, action or edit finished; `id` is the task it was for, if any.
     Done { id: Option<String>, res: Result<(), WireError> },
+    /// The open task's comments and attachments.
+    Detail { id: String, res: Result<Lists, WireError> },
+    /// Board settings, read or saved.
+    Settings { res: Result<BoardSettings, WireError> },
+    /// An attachment finished uploading.
+    Uploaded { res: Result<(), WireError> },
+    /// An attachment was saved to disk, at this path.
+    Saved { res: Result<PathBuf, String> },
 }
 
 fn spawn(s: &App, name: &str, run: opencode_kit::async_task::BoxFuture<'static, BgResult>) -> bool {
@@ -64,22 +81,40 @@ fn spawn(s: &App, name: &str, run: opencode_kit::async_task::BoxFuture<'static, 
     .is_ok()
 }
 
-fn moving(tasks: &[TaskInfo]) -> bool {
-    tasks.iter().any(|t| matches!(t.status, TaskStatus::Queued | TaskStatus::Running | TaskStatus::Publishing))
+fn server(s: &App) -> Option<Server> {
+    let active = crate::servers::runtime::active(s).clone();
+    crate::servers::runtime::live_server_for_key(s, &active)
 }
 
-/// Applies finished requests, then lists the active server's tasks when the board is open and due.
+fn moving(tasks: &[TaskInfo]) -> bool {
+    tasks.iter().any(|t| {
+        matches!(t.status, TaskStatus::Queued | TaskStatus::Running | TaskStatus::Publishing)
+            || matches!(t.describe, Some(opencode_kit::model::TaskDescribe::Running))
+    })
+}
+
+/// Whether Settings shows the Board page.
+pub fn settings_page_open(s: &App) -> bool {
+    s.settings_open()
+        && matches!(&s.settings_pages().page, opencode_feature_settings::pages::Page::Plugin(id) if id == SETTINGS_PAGE)
+}
+
+/// Applies finished requests, then refreshes what the open board, task page or settings page shows.
 pub fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
     let mut changed = false;
     if s.kernel.slots.untracked(&BOARD_STATE).has_results.swap(false, Ordering::AcqRel) {
         let drained = s.kernel.slots.untracked(&BOARD_STATE).results.lock().map(|mut q| std::mem::take(&mut *q));
         for msg in drained.unwrap_or_default() {
-            changed |= apply(s, msg);
+            changed |= apply(s, msg, tx);
         }
+    }
+    if settings_page_open(s) {
+        changed |= load_settings(s, tx);
     }
     if *s.route != Route::Board || s.settings_open() {
         return changed;
     }
+    changed |= poll_detail(s, now);
     let active = crate::servers::runtime::active(s).clone();
     let st = s.kernel.slots.untracked(&BOARD_STATE);
     let switched = st.fetch.server().is_some_and(|k| !crate::servers::runtime::same_peer_key(k, &active));
@@ -97,6 +132,7 @@ pub fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
         let st = s.kernel.slots.get_mut(&BOARD_STATE);
         if switched {
             st.tasks.clear();
+            st.detail = None;
         }
         st.fetch = Fetch::Pending { server: active };
         tx.instant();
@@ -105,7 +141,48 @@ pub fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
     changed
 }
 
-fn apply(s: &mut App, msg: BgResult) -> bool {
+/// Fetches the open task's comments and attachments when due.
+fn poll_detail(s: &mut App, now: f64) -> bool {
+    let st = s.kernel.slots.untracked(&BOARD_STATE);
+    let Some(id) = st.detail.as_ref().map(|d| d.id.clone()) else { return false };
+    if now < st.next_detail.get() {
+        return false;
+    }
+    st.next_detail.set(now + DETAIL_INTERVAL);
+    let Some(server) = server(s) else { return false };
+    spawn(s, "board-detail", Box::pin(async move {
+        let res = async {
+            let comments = server.task_comments(&id).await?;
+            let attachments = server.task_attachments(&id).await?;
+            Ok((comments, attachments))
+        }
+        .await;
+        BgResult::Detail { id, res }
+    }))
+}
+
+/// Reads the board settings once a visit, and the model catalog they pick from.
+fn load_settings(s: &mut App, tx: &mut Tx) -> bool {
+    let st = s.kernel.slots.untracked(&BOARD_STATE);
+    if st.settings.value.is_some() || st.settings.loading {
+        return false;
+    }
+    let Some(server) = server(s) else { return false };
+    if !spawn(s, "board-settings", Box::pin(async move { BgResult::Settings { res: server.board_settings().await } })) {
+        return false;
+    }
+    s.kernel.slots.get_mut(&BOARD_STATE).settings.loading = true;
+    s.sync_catalogs(None);
+    tx.instant();
+    true
+}
+
+/// Forgets the settings read, so the next visit to the page reads them again.
+pub fn forget_settings(s: &mut App) {
+    s.kernel.slots.get_mut(&BOARD_STATE).settings.value = None;
+}
+
+fn apply(s: &mut App, msg: BgResult, tx: &mut Tx) -> bool {
     match msg {
         BgResult::List { server, res } => {
             let active = crate::servers::runtime::active(s).clone();
@@ -132,8 +209,63 @@ fn apply(s: &mut App, msg: BgResult) -> bool {
                 st.busy.retain(|b| b != id);
             }
             st.next_poll.set(0.0);
+            st.next_detail.set(0.0);
             if let Err(wire) = res {
                 crate::status_toast::failed_wire(s, opencode_i18n::t!("board.action.failed"), &wire);
+            }
+            true
+        }
+        BgResult::Detail { id, res } => {
+            let st = s.kernel.slots.get_mut(&BOARD_STATE);
+            let Some(detail) = st.detail.as_mut().filter(|d| d.id == id) else { return false };
+            if let Ok((comments, attachments)) = res {
+                detail.comments = comments;
+                detail.attachments = attachments;
+            }
+            detail.loaded = true;
+            true
+        }
+        BgResult::Settings { res } => {
+            let st = s.kernel.slots.get_mut(&BOARD_STATE);
+            st.settings.loading = false;
+            st.settings.saving = false;
+            match res {
+                Ok(value) => {
+                    if value.jev_key {
+                        st.settings.key = rune::TextEdit::default();
+                    }
+                    st.settings.value = Some(value);
+                }
+                Err(wire) => {
+                    // Keeps the last value read, so a refused key leaves the page as it was.
+                    if st.settings.value.is_none() {
+                        st.settings.value = Some(BoardSettings::default());
+                    }
+                    crate::status_toast::failed_wire(s, opencode_i18n::t!("board.settings.failed"), &wire);
+                }
+            }
+            tx.instant();
+            true
+        }
+        BgResult::Uploaded { res } => {
+            let st = s.kernel.slots.get_mut(&BOARD_STATE);
+            if let Some(detail) = st.detail.as_mut() {
+                detail.uploading = detail.uploading.saturating_sub(1);
+            }
+            st.next_detail.set(0.0);
+            st.next_poll.set(0.0);
+            if let Err(wire) = res {
+                crate::status_toast::failed_wire(s, opencode_i18n::t!("board.action.failed"), &wire);
+            }
+            true
+        }
+        BgResult::Saved { res } => {
+            match res {
+                Ok(path) => crate::open_in::reveal_abs(s, path.to_string_lossy().into_owned()),
+                Err(message) => {
+                    let wire = WireError::new("WRITE", "attachment", opencode_kit::wire_error::WireKind::Shape(message));
+                    crate::status_toast::failed_wire(s, opencode_i18n::t!("board.action.failed"), &wire);
+                }
             }
             true
         }
@@ -143,11 +275,10 @@ fn apply(s: &mut App, msg: BgResult) -> bool {
 fn mutate(
     s: &mut App,
     id: Option<String>,
-    run: impl FnOnce(opencode_kit::client::Server) -> opencode_kit::async_task::BoxFuture<'static, Result<(), WireError>>,
+    run: impl FnOnce(Server) -> opencode_kit::async_task::BoxFuture<'static, Result<(), WireError>>,
     tx: &mut Tx,
 ) {
-    let active = crate::servers::runtime::active(s).clone();
-    let Some(server) = crate::servers::runtime::live_server_for_key(s, &active) else { return };
+    let Some(server) = server(s) else { return };
     let fut = run(server);
     let back = id.clone();
     if spawn(s, "board-action", Box::pin(async move { BgResult::Done { id: back, res: fut.await } }))
@@ -158,14 +289,16 @@ fn mutate(
     tx.instant();
 }
 
-pub fn create(s: &mut App, directory: String, title: String, description: String, model: Option<ModelRef>, tx: &mut Tx) {
+pub fn create(s: &mut App, draft: Draft, title: String, description: String, tx: &mut Tx) {
     mutate(
         s,
         None,
         move |server| {
             Box::pin(async move {
-                let model = model.as_ref().map(|m| (m.provider.as_str(), m.id.as_str()));
-                server.create_task(&directory, &title, &description, model).await.map(|_| ())
+                server
+                    .create_task(&draft.directory, &title, &description, draft.model.as_ref(), draft.describe)
+                    .await
+                    .map(|_| ())
             })
         },
         tx,
@@ -180,4 +313,103 @@ pub fn act(s: &mut App, id: &str, action: TaskAction, tx: &mut Tx) {
 pub fn delete(s: &mut App, id: &str, tx: &mut Tx) {
     let task = id.to_owned();
     mutate(s, Some(id.to_owned()), move |server| Box::pin(async move { server.delete_task(&task).await }), tx);
+}
+
+/// A new title or description, and the task's model (`Some(None)` goes back to the board's).
+pub fn update(s: &mut App, id: &str, title: Option<String>, body: Option<String>, model: Option<Option<ModelRef>>, tx: &mut Tx) {
+    let task = id.to_owned();
+    mutate(
+        s,
+        Some(id.to_owned()),
+        move |server| {
+            Box::pin(async move {
+                let model = model.as_ref().map(Option::as_ref);
+                server.update_task(&task, title.as_deref(), body.as_deref(), model).await.map(|_| ())
+            })
+        },
+        tx,
+    );
+}
+
+pub fn describe(s: &mut App, id: &str, tx: &mut Tx) {
+    let task = id.to_owned();
+    mutate(s, Some(id.to_owned()), move |server| Box::pin(async move { server.describe_task(&task).await.map(|_| ()) }), tx);
+}
+
+pub fn comment(s: &mut App, id: &str, body: String, tx: &mut Tx) {
+    let task = id.to_owned();
+    mutate(s, None, move |server| Box::pin(async move { server.add_task_comment(&task, &body).await }), tx);
+}
+
+pub fn delete_comment(s: &mut App, id: &str, comment: &str, tx: &mut Tx) {
+    let (task, comment) = (id.to_owned(), comment.to_owned());
+    mutate(s, None, move |server| Box::pin(async move { server.delete_task_comment(&task, &comment).await }), tx);
+}
+
+pub fn delete_attachment(s: &mut App, id: &str, attachment: &str, tx: &mut Tx) {
+    let (task, attachment) = (id.to_owned(), attachment.to_owned());
+    mutate(s, None, move |server| Box::pin(async move { server.delete_task_attachment(&task, &attachment).await }), tx);
+}
+
+/// Reads `path` off the UI thread, uploads it and attaches it to task `id`.
+pub fn attach(s: &mut App, id: &str, path: PathBuf, tx: &mut Tx) {
+    let Some(server) = server(s) else { return };
+    let task = id.to_owned();
+    let started = spawn(s, "board-attach", Box::pin(async move {
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "file".into());
+        let mime = mime_of(&name);
+        let res = match std::fs::read(&path) {
+            Ok(bytes) => server.attach_task_file(&task, &name, mime, bytes).await,
+            Err(e) => Err(WireError::new("READ", &name, opencode_kit::wire_error::WireKind::Shape(e.to_string()))),
+        };
+        BgResult::Uploaded { res }
+    }));
+    if started && let Some(detail) = s.kernel.slots.get_mut(&BOARD_STATE).detail.as_mut() {
+        detail.uploading += 1;
+    }
+    tx.instant();
+}
+
+/// Downloads blob `blob` and writes it to `path`.
+pub fn download(s: &mut App, blob: String, path: PathBuf, tx: &mut Tx) {
+    let Some(server) = server(s) else { return };
+    spawn(s, "board-download", Box::pin(async move {
+        let res = match server.blob_bytes(&blob).await {
+            Ok(bytes) => std::fs::write(&path, bytes).map(|()| path).map_err(|e| e.to_string()),
+            Err(e) => Err(e.to_string()),
+        };
+        BgResult::Saved { res }
+    }));
+    tx.instant();
+}
+
+/// Saves the changed board settings (`Task.SettingsInput` fields).
+pub fn save_settings(s: &mut App, changes: Value, tx: &mut Tx) {
+    let Some(server) = server(s) else { return };
+    if spawn(s, "board-settings-save", Box::pin(async move { BgResult::Settings { res: server.update_board_settings(changes).await } })) {
+        s.kernel.slots.get_mut(&BOARD_STATE).settings.saving = true;
+    }
+    tx.instant();
+}
+
+/// The file's type from its extension, for the attachment's label and the agents that read it.
+fn mime_of(name: &str) -> &'static str {
+    let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+    match ext.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "svg" => "image/svg+xml",
+        "pdf" => "application/pdf",
+        "json" => "application/json",
+        "csv" => "text/csv",
+        "md" | "markdown" => "text/markdown",
+        "html" | "htm" => "text/html",
+        "txt" | "log" => "text/plain",
+        "zip" => "application/zip",
+        "mp4" => "video/mp4",
+        "mov" => "video/quicktime",
+        _ => "application/octet-stream",
+    }
 }
