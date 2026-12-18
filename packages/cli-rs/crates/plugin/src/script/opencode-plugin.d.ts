@@ -4521,7 +4521,10 @@ declare module "opencode:plugin" {
   }
 
   export type TaskSettings = {
-    model?: ModelRef
+    planModel?: ModelRef
+    implementModel?: ModelRef
+    reviewModel?: ModelRef
+    qaModel?: ModelRef
     describeModel?: ModelRef
     autonomy: TaskAutonomy
     autoApprovePlan: boolean
@@ -5711,7 +5714,10 @@ declare module "opencode:plugin" {
         settings: {
           get: (input?: {}) => Promise<TaskSettings>
           update: (input?: {
-            model?: ModelRef | null
+            planModel?: ModelRef | null
+            implementModel?: ModelRef | null
+            reviewModel?: ModelRef | null
+            qaModel?: ModelRef | null
             describeModel?: ModelRef | null
             autonomy?: TaskAutonomy
             autoApprovePlan?: boolean

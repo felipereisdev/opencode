@@ -2818,7 +2818,10 @@ export type ExperimentalTaskSettingsGetOutput = Task.Settings
 export type ExperimentalTaskSettingsGetOperation<E = never> = () => Effect.Effect<ExperimentalTaskSettingsGetOutput, E>
 
 export type ExperimentalTaskSettingsUpdateInput = {
-  readonly model?: Model.Ref | null | undefined
+  readonly planModel?: Model.Ref | null | undefined
+  readonly implementModel?: Model.Ref | null | undefined
+  readonly reviewModel?: Model.Ref | null | undefined
+  readonly qaModel?: Model.Ref | null | undefined
   readonly describeModel?: Model.Ref | null | undefined
   readonly autonomy?: Task.Autonomy | undefined
   readonly autoApprovePlan?: boolean | undefined

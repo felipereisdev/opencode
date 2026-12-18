@@ -33667,7 +33667,16 @@
       "Task.Settings": {
         "type": "object",
         "properties": {
-          "model": {
+          "planModel": {
+            "$ref": "#/components/schemas/Model.Ref"
+          },
+          "implementModel": {
+            "$ref": "#/components/schemas/Model.Ref"
+          },
+          "reviewModel": {
+            "$ref": "#/components/schemas/Model.Ref"
+          },
+          "qaModel": {
             "$ref": "#/components/schemas/Model.Ref"
           },
           "describeModel": {
@@ -33692,7 +33701,37 @@
       "Task.SettingsPayload": {
         "type": "object",
         "properties": {
-          "model": {
+          "planModel": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Model.Ref"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "implementModel": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Model.Ref"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reviewModel": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Model.Ref"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "qaModel": {
             "anyOf": [
               {
                 "$ref": "#/components/schemas/Model.Ref"

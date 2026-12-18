@@ -2159,7 +2159,10 @@ const EndpointExperimentalTaskSettingsUpdate =
     preserveEffect<ExperimentalTaskSettingsUpdateOutput>()(
       raw["task.settings.update"]({
         payload: {
-          model: input?.["model"],
+          planModel: input?.["planModel"],
+          implementModel: input?.["implementModel"],
+          reviewModel: input?.["reviewModel"],
+          qaModel: input?.["qaModel"],
           describeModel: input?.["describeModel"],
           autonomy: input?.["autonomy"],
           autoApprovePlan: input?.["autoApprovePlan"],

@@ -186,9 +186,15 @@ export const Autonomy = Schema.Literals(["off", "cautious", "balanced", "high"])
 export type Autonomy = typeof Autonomy.Type
 
 export const Settings = Schema.Struct({
-  /** The model the stages run with, unless the task names its own. Absent means the server's default. */
-  model: Model.Ref.pipe(optional),
-  /** The model that writes functional descriptions. Absent means the stages' model. */
+  /** The plan stage's model, unless the task names its own. Absent means the server's default. */
+  planModel: Model.Ref.pipe(optional),
+  /** The implement stage's model. Absent keeps the previous stage's. */
+  implementModel: Model.Ref.pipe(optional),
+  /** The review stage's model. Absent keeps the previous stage's. */
+  reviewModel: Model.Ref.pipe(optional),
+  /** The QA stage's model. Absent keeps the previous stage's. */
+  qaModel: Model.Ref.pipe(optional),
+  /** The model that writes functional descriptions. Absent means the plan's. */
   describeModel: Model.Ref.pipe(optional),
   autonomy: Autonomy,
   /** Let Jev approve plans. */
@@ -201,7 +207,10 @@ export const Settings = Schema.Struct({
 export interface Settings extends Schema.Schema.Type<typeof Settings> {}
 
 export const SettingsInput = Schema.Struct({
-  model: Schema.NullOr(Model.Ref).pipe(optional),
+  planModel: Schema.NullOr(Model.Ref).pipe(optional),
+  implementModel: Schema.NullOr(Model.Ref).pipe(optional),
+  reviewModel: Schema.NullOr(Model.Ref).pipe(optional),
+  qaModel: Schema.NullOr(Model.Ref).pipe(optional),
   describeModel: Schema.NullOr(Model.Ref).pipe(optional),
   autonomy: Autonomy.pipe(optional),
   autoApprovePlan: Schema.Boolean.pipe(optional),

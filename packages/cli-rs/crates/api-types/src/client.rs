@@ -2070,8 +2070,17 @@ pub fn experimental_task_settings_update(
     let mut call =
         Call::new("PATCH", "/api/experimental/board/settings".to_owned(), Reply::Data, 200, &[400, 401, 404]);
     call.object();
-    if let Some(value) = &input.model {
-        call.field("model", value);
+    if let Some(value) = &input.plan_model {
+        call.field("planModel", value);
+    }
+    if let Some(value) = &input.implement_model {
+        call.field("implementModel", value);
+    }
+    if let Some(value) = &input.review_model {
+        call.field("reviewModel", value);
+    }
+    if let Some(value) = &input.qa_model {
+        call.field("qaModel", value);
     }
     if let Some(value) = &input.describe_model {
         call.field("describeModel", value);
@@ -3856,7 +3865,10 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
         "experimental.task.settings.get" => Some((|| Ok(experimental_task_settings_get().cast()))()),
         "experimental.task.settings.update" => Some((|| {
             Ok(experimental_task_settings_update(&ExperimentalTaskSettingsUpdateInput {
-                model: field(input, "model")?,
+                plan_model: field(input, "planModel")?,
+                implement_model: field(input, "implementModel")?,
+                review_model: field(input, "reviewModel")?,
+                qa_model: field(input, "qaModel")?,
                 describe_model: field(input, "describeModel")?,
                 autonomy: field(input, "autonomy")?,
                 auto_approve_plan: field(input, "autoApprovePlan")?,

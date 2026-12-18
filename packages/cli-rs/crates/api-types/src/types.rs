@@ -12745,8 +12745,14 @@ TaskAutonomy {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TaskSettings {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub model: Option<ModelRef>,
+    #[serde(rename = "planModel", default, skip_serializing_if = "Option::is_none")]
+    pub plan_model: Option<ModelRef>,
+    #[serde(rename = "implementModel", default, skip_serializing_if = "Option::is_none")]
+    pub implement_model: Option<ModelRef>,
+    #[serde(rename = "reviewModel", default, skip_serializing_if = "Option::is_none")]
+    pub review_model: Option<ModelRef>,
+    #[serde(rename = "qaModel", default, skip_serializing_if = "Option::is_none")]
+    pub qa_model: Option<ModelRef>,
     #[serde(rename = "describeModel", default, skip_serializing_if = "Option::is_none")]
     pub describe_model: Option<ModelRef>,
     pub autonomy: TaskAutonomy,
@@ -12764,7 +12770,10 @@ pub type ExperimentalTaskSettingsGetOutput = TaskSettings;
 /// Input of `Client::experimental_task_settings_update`.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ExperimentalTaskSettingsUpdateInput {
-    pub model: Option<Option<ModelRef>>,
+    pub plan_model: Option<Option<ModelRef>>,
+    pub implement_model: Option<Option<ModelRef>>,
+    pub review_model: Option<Option<ModelRef>>,
+    pub qa_model: Option<Option<ModelRef>>,
     pub describe_model: Option<Option<ModelRef>>,
     pub autonomy: Option<TaskAutonomy>,
     pub auto_approve_plan: Option<bool>,

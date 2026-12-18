@@ -2207,7 +2207,10 @@ export function make(options: ClientOptions) {
                 method: "PATCH",
                 path: `/api/experimental/board/settings`,
                 body: {
-                  model: input?.["model"],
+                  planModel: input?.["planModel"],
+                  implementModel: input?.["implementModel"],
+                  reviewModel: input?.["reviewModel"],
+                  qaModel: input?.["qaModel"],
                   describeModel: input?.["describeModel"],
                   autonomy: input?.["autonomy"],
                   autoApprovePlan: input?.["autoApprovePlan"],

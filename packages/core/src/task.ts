@@ -182,7 +182,12 @@ const JEV = Integration.ID.make("board.jev")
 const PROMPT_FILES_LIMIT = 15 * 1024 * 1024
 
 const StoredSettings = Schema.Struct({
-  model: Settings.fields.model,
+  /** Before models were set per stage: the one model every stage ran with. */
+  model: Settings.fields.planModel,
+  planModel: Settings.fields.planModel,
+  implementModel: Settings.fields.implementModel,
+  reviewModel: Settings.fields.reviewModel,
+  qaModel: Settings.fields.qaModel,
   describeModel: Settings.fields.describeModel,
   autonomy: Autonomy,
   autoApprovePlan: Schema.Boolean,
@@ -285,7 +290,11 @@ const layer = Layer.effect(
 
     // Settings ---------------------------------------------------------------------------------------------
 
-    const stored = kv.get(SETTINGS_KEY).pipe(Effect.map((value) => (isStoredSettings(value) ? value : defaultSettings)))
+    const stored = kv.get(SETTINGS_KEY).pipe(
+      Effect.map((value): StoredSettings => (isStoredSettings(value) ? value : defaultSettings)),
+      // The one model saved before stages had their own is the plan's, and every later stage keeps it.
+      Effect.map(({ model, ...rest }) => ({ ...rest, planModel: rest.planModel ?? model })),
+    )
     const jevKey = credentials.list(JEV).pipe(
       Effect.map((list) => list.find((entry) => entry.value.type === "key")),
       Effect.map((entry) => (entry?.value.type === "key" ? entry.value.key : undefined)),
@@ -308,7 +317,10 @@ const layer = Layer.effect(
       if (input.jevKey === null) for (const entry of yield* credentials.list(JEV)) yield* credentials.remove(entry.id)
       const current = yield* stored
       const next: StoredSettings = {
-        model: input.model === null ? undefined : (input.model ?? current.model),
+        planModel: input.planModel === null ? undefined : (input.planModel ?? current.planModel),
+        implementModel: input.implementModel === null ? undefined : (input.implementModel ?? current.implementModel),
+        reviewModel: input.reviewModel === null ? undefined : (input.reviewModel ?? current.reviewModel),
+        qaModel: input.qaModel === null ? undefined : (input.qaModel ?? current.qaModel),
         describeModel: input.describeModel === null ? undefined : (input.describeModel ?? current.describeModel),
         autonomy: input.autonomy ?? current.autonomy,
         autoApprovePlan: input.autoApprovePlan ?? current.autoApprovePlan,
@@ -463,7 +475,17 @@ const layer = Layer.effect(
         Effect.orElseSucceed(() => ""),
       )
 
-    const modelFor = (task: Info) => Effect.map(stored, (current): Model.Ref | undefined => task.model ?? current.model)
+    /**
+     * The model `stage` runs with: the task's own, else the stage's, else the nearest earlier stage's. Undefined
+     * only when no stage up to this one names a model, so the Session still has the server's default.
+     */
+    const modelFor = (task: Info, stage: Stage = "plan") =>
+      Effect.map(stored, (current): Model.Ref | undefined => {
+        if (task.model) return task.model
+        const byStage = { plan: current.planModel, implement: current.implementModel, review: current.reviewModel, qa: current.qaModel }
+        const upTo = STAGES.slice(0, STAGES.indexOf(stage) + 1).reverse()
+        return upTo.map((s) => byStage[s]).find((ref) => ref !== undefined)
+      })
 
     // Running ----------------------------------------------------------------------------------------------
 
@@ -521,6 +543,8 @@ const layer = Layer.effect(
     /** Runs one stage to completion in the task's Session. */
     const stage = Effect.fn("Task.stage")(function* (task: Info, current: Stage, sessionID: SessionSchema.ID) {
       yield* sessions.switchAgent({ sessionID, agent: current === "plan" ? PLAN : BUILD }).pipe(Effect.orDie)
+      const model = yield* modelFor(task, current)
+      if (model) yield* sessions.switchModel({ sessionID, model }).pipe(Effect.orDie)
       const ctx = yield* context(task)
       yield* turn(sessionID, `The ${current} stage`, {
         text: Prompts.stage(current, ctx),

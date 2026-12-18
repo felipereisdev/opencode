@@ -1493,7 +1493,10 @@ export type SessionContextUsageWindow = {
 }
 
 export type TaskSettings = {
-  model?: ModelRef
+  planModel?: ModelRef
+  implementModel?: ModelRef
+  reviewModel?: ModelRef
+  qaModel?: ModelRef
   describeModel?: ModelRef
   autonomy: TaskAutonomy
   autoApprovePlan: boolean
@@ -5756,7 +5759,19 @@ export type ExperimentalTaskAttachmentDeleteOutput = void
 export type ExperimentalTaskSettingsGetOutput = { data: TaskSettings }["data"]
 
 export type ExperimentalTaskSettingsUpdateInput = {
-  readonly model?: { readonly id: string; readonly providerID: string; readonly variant?: string } | null | undefined
+  readonly planModel?:
+    | { readonly id: string; readonly providerID: string; readonly variant?: string }
+    | null
+    | undefined
+  readonly implementModel?:
+    | { readonly id: string; readonly providerID: string; readonly variant?: string }
+    | null
+    | undefined
+  readonly reviewModel?:
+    | { readonly id: string; readonly providerID: string; readonly variant?: string }
+    | null
+    | undefined
+  readonly qaModel?: { readonly id: string; readonly providerID: string; readonly variant?: string } | null | undefined
   readonly describeModel?:
     | { readonly id: string; readonly providerID: string; readonly variant?: string }
     | null
