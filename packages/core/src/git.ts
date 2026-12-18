@@ -1396,17 +1396,83 @@ const layer = Layer.effect(
       })
     })
 
+    /** Exit code of a command whose failure the caller handles, 1 when it cannot start. */
+    const exitCode = (cwd: string, command: string, args: string[]) =>
+      proc.run(ChildProcess.make(command, args, { cwd, extendEnv: true, stdin: "ignore" })).pipe(
+        Effect.map((result) => result.exitCode),
+        Effect.orElseSucceed(() => 1),
+      )
+
+    /**
+     * Creates the worktree from a copy-on-write clone of the source checkout (APFS clonefile, or reflinks on Linux), so
+     * ignored files such as installed dependencies and build caches come along and unchanged files share storage.
+     * Tracked files are then reset to the ref and untracked ones removed, so the result matches a plain checkout plus
+     * the source's ignored files. Returns false, leaving nothing behind, when the filesystem cannot clone.
+     */
+    const worktreeClone = Effect.fnUntraced(function* (input: {
+      repository: Repository
+      directory: AbsolutePath
+      ref?: string
+    }) {
+      const clone =
+        process.platform === "darwin"
+          ? ["-c", "-R"]
+          : process.platform === "linux"
+            ? ["-R", "--no-dereference", "--preserve=mode,timestamps,links", "--reflink=always"]
+            : undefined
+      if (!clone) return false
+      const source = input.repository.worktree
+      const parent = path.dirname(input.directory)
+      if (yield* fs.exists(input.directory).pipe(Effect.orElseSucceed(() => true))) return false
+      yield* fs.makeDirectory(parent, { recursive: true }).pipe(Effect.ignore)
+      const devices = yield* Effect.all([fs.stat(source), fs.stat(parent)]).pipe(
+        Effect.map(([from, to]) => [from.dev, to.dev] as const),
+        Effect.orElseSucceed(() => [0, 1] as const),
+      )
+      // Clones cannot cross filesystems; a plain checkout is faster than a full copy.
+      if (devices[0] !== devices[1]) return false
+      const entries = (yield* fs.readDirectory(source).pipe(Effect.orElseSucceed((): string[] => []))).filter(
+        (entry) => entry !== ".git",
+      )
+      if (entries.length === 0) return false
+      const added = yield* worktreeRun(
+        "create",
+        input.repository,
+        ["worktree", "add", "--no-checkout", "--detach", "--", input.directory, input.ref ?? "HEAD"],
+        input.directory,
+      ).pipe(
+        Effect.as(true),
+        Effect.orElseSucceed(() => false),
+      )
+      if (!added) return false
+      const git = gitExecutable()
+      const steps: ReadonlyArray<readonly [string, string, string[]]> = [
+        [source, "cp", [...clone, ...entries.map((entry) => path.join(source, entry)), input.directory]],
+        [input.directory, git, ["reset", "-q"]],
+        [input.directory, git, ["checkout", "-q", "--", "."]],
+        [input.directory, git, ["clean", "-fdq"]],
+      ]
+      for (const [cwd, command, args] of steps) {
+        if ((yield* exitCode(cwd, command, args)) === 0) continue
+        yield* exitCode(input.repository.worktree, git, ["worktree", "remove", "--force", input.directory])
+        yield* fs.remove(input.directory, { recursive: true, force: true }).pipe(Effect.ignore)
+        return false
+      }
+      return true
+    })
+
     const worktreeCreate = Effect.fn("Git.worktree.create")(function* (input: {
       repository: Repository
       directory: AbsolutePath
       ref?: string
     }) {
-      yield* worktreeRun(
-        "create",
-        input.repository,
-        ["worktree", "add", "--detach", "--", input.directory, input.ref ?? "HEAD"],
-        input.directory,
-      )
+      if (!(yield* worktreeClone(input)))
+        yield* worktreeRun(
+          "create",
+          input.repository,
+          ["worktree", "add", "--detach", "--", input.directory, input.ref ?? "HEAD"],
+          input.directory,
+        )
       const repository = yield* discover(input.directory)
       if (repository) return repository
       return yield* new WorktreeError({
