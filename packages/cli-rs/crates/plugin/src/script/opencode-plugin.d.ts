@@ -4507,6 +4507,9 @@ declare module "opencode:plugin" {
     pullRequest?: TaskPullRequest
     error?: string
     describe?: TaskDescribe
+    sizing?: TaskSizing
+    plan?: string
+    subtasks: TaskSubtask[]
     comments: number
     attachments: number
     time: {
@@ -4514,6 +4517,8 @@ declare module "opencode:plugin" {
       updated: number
     }
   }
+
+  export type TaskMode = "direct" | "split"
 
   export type TaskPullRequest = {
     url: string
@@ -4532,6 +4537,12 @@ declare module "opencode:plugin" {
     jevKey: boolean
   }
 
+  export type TaskSizing = {
+    mode: TaskMode
+    by: "jev" | "planner"
+    detail?: string
+  }
+
   export type TaskStage = "plan" | "implement" | "review" | "qa"
 
   export type TaskStageState = "pending" | "running" | "succeeded" | "failed"
@@ -4544,6 +4555,18 @@ declare module "opencode:plugin" {
   }
 
   export type TaskStatus = "todo" | "queued" | "running" | "awaiting_plan" | "awaiting_publish" | "publishing" | "done" | "failed"
+
+  export type TaskSubtask = {
+    id: string
+    title: string
+    state: TaskSubtaskState
+    sessionID?: SessionID
+    reviewSessionID?: SessionID
+    rounds?: number
+    commit?: string
+  }
+
+  export type TaskSubtaskState = "pending" | "implementing" | "reviewing" | "succeeded" | "failed"
 
   export type TokenUsageInfo = {
     input: number

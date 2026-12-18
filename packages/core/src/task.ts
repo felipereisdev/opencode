@@ -31,6 +31,7 @@ import {
   STAGES,
   Stages,
   Status,
+  Subtask,
   UpdateInput,
 } from "@opencode/schema/task"
 import { BlobStore } from "./blob-store.js"
@@ -66,6 +67,7 @@ export {
   STAGES,
   Stages,
   Status,
+  Subtask,
   UpdateInput,
 }
 
@@ -129,6 +131,9 @@ const POLL = "2 seconds"
 const PLAN = Agent.ID.make("plan")
 const BUILD = Agent.ID.make("build")
 
+/** Review rounds a subtask gets before the task fails and waits for the person. */
+const REVIEW_ROUNDS = 3
+
 type Row = typeof TaskTable.$inferSelect
 
 type Counts = { readonly comments: number; readonly attachments: number }
@@ -151,6 +156,9 @@ const toInfo = (row: Row, counts: Counts = { comments: 0, attachments: 0 }): Inf
   pullRequest: row.pull_request ?? undefined,
   error: row.error ?? undefined,
   describe: row.describe ?? undefined,
+  sizing: row.sizing ?? undefined,
+  plan: row.plan ?? undefined,
+  subtasks: row.subtasks ?? [],
   comments: counts.comments,
   attachments: counts.attachments,
   time: { created: DateTime.makeUnsafe(row.time_created), updated: DateTime.makeUnsafe(row.time_updated) },
@@ -482,7 +490,12 @@ const layer = Layer.effect(
     const modelFor = (task: Info, stage: Stage = "plan") =>
       Effect.map(stored, (current): Model.Ref | undefined => {
         if (task.model) return task.model
-        const byStage = { plan: current.planModel, implement: current.implementModel, review: current.reviewModel, qa: current.qaModel }
+        const byStage = {
+          plan: current.planModel,
+          implement: current.implementModel,
+          review: current.reviewModel,
+          qa: current.qaModel,
+        }
         const upTo = STAGES.slice(0, STAGES.indexOf(stage) + 1).reverse()
         return upTo.map((s) => byStage[s]).find((ref) => ref !== undefined)
       })
@@ -540,17 +553,207 @@ const layer = Layer.effect(
       }
     })
 
-    /** Runs one stage to completion in the task's Session. */
-    const stage = Effect.fn("Task.stage")(function* (task: Info, current: Stage, sessionID: SessionSchema.ID) {
-      yield* sessions.switchAgent({ sessionID, agent: current === "plan" ? PLAN : BUILD }).pipe(Effect.orDie)
+    /** Sends a stage's prompt in `sessionID` with the stage's agent and model, and waits for it. */
+    const prompt = Effect.fn("Task.prompt")(function* (
+      task: Info,
+      current: Stage,
+      sessionID: SessionSchema.ID,
+      text: string,
+      options: {
+        readonly agent?: Agent.ID
+        readonly files?: ReadonlyArray<{ uri: string; name: string }>
+        readonly label?: string
+        readonly subtask?: string
+      } = {},
+    ) {
+      yield* sessions
+        .switchAgent({ sessionID, agent: options.agent ?? (current === "plan" ? PLAN : BUILD) })
+        .pipe(Effect.orDie)
       const model = yield* modelFor(task, current)
       if (model) yield* sessions.switchModel({ sessionID, model }).pipe(Effect.orDie)
-      const ctx = yield* context(task)
-      yield* turn(sessionID, `The ${current} stage`, {
-        text: Prompts.stage(current, ctx),
-        files: current === "plan" ? yield* promptFiles(ctx.attachments) : undefined,
-        metadata: { source: "task", task: { id: task.id, stage: current } },
+      yield* turn(sessionID, options.label ?? `The ${current} stage`, {
+        text,
+        files: options.files,
+        metadata: {
+          source: "task",
+          task: { id: task.id, stage: current, ...(options.subtask ? { subtask: options.subtask } : {}) },
+        },
       })
+    })
+
+    /** A Session of the task's own in its worktree, for one subtask's implementation or review. */
+    const openSession = (task: Info, title: string, agent: Agent.ID, current: Stage, subtask: string) =>
+      Effect.gen(function* () {
+        const session = yield* sessions
+          .create({
+            title,
+            agent,
+            model: yield* modelFor(task, current),
+            metadata: { task: task.id, subtask },
+            location: { directory: AbsolutePath.make(task.worktree ?? task.directory) },
+          })
+          .pipe(Effect.mapError((error) => new InvalidError({ reason: `Session: ${error.message}` })))
+        return session.id
+      })
+
+    const agentNote = (id: ID, body: string, sessionID?: SessionSchema.ID) =>
+      comment(id, { body }, { author: "agent", sessionID }).pipe(Effect.ignore)
+
+    /** Jev sizes the task when a key is set; otherwise, or when Jev cannot tell, the planner decides. */
+    const size = (task: Info) =>
+      Effect.gen(function* () {
+        if (task.sizing?.by === "jev") return task.sizing
+        const key = yield* jevKey
+        if (!key) return undefined
+        const ctx = yield* context(task)
+        const judged = yield* Jev.judgeSize(key, {
+          task,
+          comments: ctx.comments.map((entry) => entry.body),
+          attachments: ctx.attachments.length,
+        }).pipe(
+          Effect.provideService(HttpClient.HttpClient, http),
+          Effect.catchTag("Task.JevError", (error) => Effect.succeed({ mode: undefined, detail: error.message })),
+        )
+        if (!judged.mode) {
+          yield* jevNote(
+            task.id,
+            `Jev could not tell whether to split the task (${judged.detail}); the planner decides.`,
+          )
+          return undefined
+        }
+        yield* jevNote(
+          task.id,
+          judged.mode === "split"
+            ? `Jev sized the task as large: it is split into subtasks, each reviewed and committed on its own (${judged.detail}).`
+            : `Jev sized the task as small: it runs directly, in one Session and one commit (${judged.detail}).`,
+        )
+        return { mode: judged.mode, by: "jev" as const, detail: judged.detail }
+      })
+
+    /** Sizes the task, plans it and keeps the plan, its mode and its subtasks. */
+    const planStage = Effect.fn("Task.planStage")(function* (task: Info, sessionID: SessionSchema.ID) {
+      const sizing = yield* size(task)
+      const ctx = yield* context(task)
+      yield* prompt(task, "plan", sessionID, Prompts.plan(ctx, sizing?.mode ?? "decide"), {
+        files: yield* promptFiles(ctx.attachments),
+      })
+      const text = yield* lastText(sessionID)
+      if (!text) return yield* new InvalidError({ reason: "The planner wrote no plan" })
+      const parsed = Prompts.parsePlan(text)
+      const mode = sizing?.mode ?? parsed.mode ?? (parsed.subtasks.length > 1 ? "split" : "direct")
+      if (mode === "split" && parsed.subtasks.length === 0)
+        return yield* new InvalidError({ reason: "The plan was to be split but lists no subtask (## S1 · <title>)" })
+      if (!sizing)
+        yield* agentNote(
+          task.id,
+          mode === "split"
+            ? `The planner split the task into ${parsed.subtasks.length} subtasks, each reviewed and committed on its own.`
+            : "The planner chose to run the task directly, in one Session and one commit.",
+          sessionID,
+        )
+      return yield* patch(task.id, () => ({
+        plan: text,
+        sizing: sizing ?? { mode, by: "planner" as const },
+        subtasks: mode === "split" ? parsed.subtasks.map((entry): Subtask => ({ ...entry, state: "pending" })) : [],
+      }))
+    })
+
+    const setSubtask = (id: ID, subtaskID: string, change: Partial<Subtask>) =>
+      patch(id, (now) => ({
+        subtasks: now.subtasks.map((entry) => (entry.id === subtaskID ? { ...entry, ...change } : entry)),
+      }))
+
+    /**
+     * Implements, reviews and commits each subtask in order, each in Sessions of its own. A rejected review goes back
+     * to the implementer, up to `REVIEW_ROUNDS` reviews; a blocked review, or one still rejecting, fails the task.
+     */
+    const runSubtasks = Effect.fn("Task.runSubtasks")(function* (id: ID) {
+      for (const pending of (yield* get(id)).subtasks) {
+        if (pending.state === "succeeded") continue
+        let task = yield* get(id)
+        const worktree = task.worktree ?? task.directory
+        const from = yield* exec(worktree, "git", ["rev-parse", "HEAD"])
+        const label = `${pending.id} · ${pending.title}`
+        const implementer =
+          pending.sessionID ??
+          (yield* openSession(task, `${task.title} · ${pending.id}`, BUILD, "implement", pending.id))
+        task = yield* setSubtask(id, pending.id, { state: "implementing", sessionID: implementer, rounds: 0 })
+        const sub = () => task.subtasks.find((entry) => entry.id === pending.id) ?? pending
+        yield* prompt(task, "implement", implementer, Prompts.subtask(yield* context(task), sub()), {
+          files: yield* promptFiles((yield* context(task)).attachments),
+          label: `Implementing ${pending.id}`,
+          subtask: pending.id,
+        })
+        let previous: string | undefined
+        for (let round = 1; ; round++) {
+          const reviewer = yield* openSession(
+            task,
+            `${task.title} · ${pending.id} review ${round}`,
+            PLAN,
+            "review",
+            pending.id,
+          )
+          task = yield* setSubtask(id, pending.id, { state: "reviewing", reviewSessionID: reviewer, rounds: round })
+          yield* prompt(
+            task,
+            "review",
+            reviewer,
+            Prompts.subtaskReview(yield* context(task), sub(), from, round, previous),
+            {
+              agent: PLAN,
+              label: `Reviewing ${pending.id}`,
+              subtask: pending.id,
+            },
+          )
+          const report = yield* lastText(reviewer)
+          const verdict = Prompts.verdict(report)
+          const reason = report.match(/^\s*Reason:\s*(.+)$/im)?.[1]?.trim()
+          yield* agentNote(
+            id,
+            `Review of ${label}, round ${round}: ${verdict ? verdict.toUpperCase() : "no verdict"}${reason ? `. ${reason}` : ""}`,
+            reviewer,
+          )
+          if (verdict === "approved") break
+          if (verdict === "blocked" || verdict === undefined)
+            return yield* new InvalidError({
+              reason: `The review of ${pending.id} ${verdict ? `is blocked${reason ? `: ${reason}` : ""}` : "ended without a verdict"}`,
+            })
+          if (round >= REVIEW_ROUNDS)
+            return yield* new InvalidError({
+              reason: `The review rejected ${pending.id} ${round} times${reason ? `: ${reason}` : ""}`,
+            })
+          previous = report
+          task = yield* setSubtask(id, pending.id, { state: "implementing" })
+          yield* prompt(task, "implement", implementer, Prompts.subtaskFix(sub(), report), {
+            label: `Fixing ${pending.id}`,
+            subtask: pending.id,
+          })
+        }
+        yield* exec(worktree, "git", ["add", "-A"])
+        const changed = yield* exec(worktree, "git", ["status", "--porcelain"])
+        if (changed)
+          yield* exec(worktree, "git", ["commit", "-m", pending.title, "-m", `${pending.id} of ${task.title}`])
+        const head = yield* exec(worktree, "git", ["rev-parse", "HEAD"])
+        const commit = head === from ? undefined : yield* exec(worktree, "git", ["rev-parse", "--short", "HEAD"])
+        yield* setSubtask(id, pending.id, { state: "succeeded", commit })
+      }
+    })
+
+    /** Runs one stage to completion. A split task's implementation and review happen per subtask. */
+    const stage = Effect.fn("Task.stage")(function* (task: Info, current: Stage, sessionID: SessionSchema.ID) {
+      const split = task.sizing?.mode === "split"
+      switch (current) {
+        case "plan":
+          return yield* planStage(task, sessionID)
+        case "implement":
+          if (split) return yield* runSubtasks(task.id)
+          return yield* prompt(task, current, sessionID, Prompts.implement())
+        case "review":
+          if (split) return
+          return yield* prompt(task, current, sessionID, Prompts.review())
+        case "qa":
+          return yield* prompt(task, current, sessionID, Prompts.qa(yield* context(task), split))
+      }
     })
 
     const fail = (id: ID, reason: string, stage?: Stage) =>
@@ -562,10 +765,10 @@ const layer = Layer.effect(
 
     const jevNote = (id: ID, body: string) => comment(id, { body }, { author: "jev" }).pipe(Effect.ignore)
 
-    /** What changed in the worktree, for Jev. */
-    const diffSummary = (worktree: string) =>
+    /** What changed on the task's branch since its base, committed or not, for Jev. */
+    const diffSummary = (worktree: string, base?: string) =>
       Effect.gen(function* () {
-        const numstat = yield* exec(worktree, "git", ["-c", "core.quotepath=off", "diff", "--numstat", "HEAD"])
+        const numstat = yield* exec(worktree, "git", ["-c", "core.quotepath=off", "diff", "--numstat", base ?? "HEAD"])
         const untracked = yield* exec(worktree, "git", ["ls-files", "--others", "--exclude-standard"])
         const changed = numstat
           .split("\n")
@@ -593,11 +796,16 @@ const layer = Layer.effect(
         if (kind === "publish" && (!current.autoPublish || level === "cautious")) return false
         const key = yield* jevKey
         if (!key || !task.sessionID) return false
-        const text = yield* lastText(task.sessionID)
+        const text =
+          kind === "plan" ? (task.plan ?? (yield* lastText(task.sessionID))) : yield* lastText(task.sessionID)
+        if (kind === "publish" && Prompts.verdict(text) === "blocked") {
+          yield* jevNote(task.id, "QA reported a blocker, so publishing the pull request is left to you.")
+          return false
+        }
         const verdict = yield* (
           kind === "plan"
             ? Jev.judgePlan(key, level, { task, plan: text })
-            : Effect.flatMap(diffSummary(task.worktree ?? task.directory), (diff) =>
+            : Effect.flatMap(diffSummary(task.worktree ?? task.directory, task.base), (diff) =>
                 Jev.judgePublish(key, { task, qa: text, diff }),
               )
         ).pipe(
@@ -627,7 +835,13 @@ const layer = Layer.effect(
           stages: { ...now.stages, [current]: "running" },
         }))
         const result = yield* stage(task, current, sessionID).pipe(Effect.result)
-        if (Result.isFailure(result)) return yield* fail(id, result.failure.message, current)
+        if (Result.isFailure(result)) {
+          const failed = (yield* get(id)).subtasks.find(
+            (entry) => entry.state === "implementing" || entry.state === "reviewing",
+          )
+          if (failed) yield* setSubtask(id, failed.id, { state: "failed" })
+          return yield* fail(id, result.failure.message, current)
+        }
         const next = STAGES[STAGES.indexOf(current) + 1]
         task = yield* patch(id, (now) => ({
           stage: next ?? null,
@@ -648,17 +862,34 @@ const layer = Layer.effect(
     ) {
       const task = yield* patch(id, () => ({ status: "publishing" }))
       if (!task.worktree || !task.branch) return yield* new InvalidError({ reason: "The task has no worktree" })
+      const split = task.subtasks.length > 0
       yield* exec(task.worktree, "git", ["add", "-A"])
       const staged = yield* exec(task.worktree, "git", ["status", "--porcelain"])
-      if (staged) yield* exec(task.worktree, "git", ["commit", "-m", task.title, "-m", task.description ?? ""])
+      // A split task's subtasks are committed already; what is left is what QA fixed.
+      if (staged)
+        yield* exec(task.worktree, "git", ["commit", "-m", split ? `${task.title}: fixes from QA` : task.title])
       yield* exec(task.worktree, "git", ["push", "-u", "origin", task.branch])
+      const report = task.sessionID ? Prompts.withoutStatus(yield* lastText(task.sessionID)) : ""
+      const body = [
+        report || task.title,
+        split
+          ? [
+              "## Subtasks",
+              ...task.subtasks.map(
+                (entry) => `- ${entry.id} · ${entry.title}${entry.commit ? ` (${entry.commit})` : ""}`,
+              ),
+            ].join("\n")
+          : "",
+      ]
+        .filter(Boolean)
+        .join("\n\n")
       const url = yield* exec(task.worktree, "gh", [
         "pr",
         "create",
         "--title",
         task.title,
         "--body",
-        task.description ?? task.title,
+        body,
         "--head",
         task.branch,
         ...(task.base ? ["--base", task.base] : []),
@@ -853,6 +1084,10 @@ const layer = Layer.effect(
           return yield* new InvalidError({ reason: `Cannot stop a task that is ${task.status}` })
         yield* FiberMap.remove(runs, id)
         if (task.sessionID) yield* sessions.interrupt(task.sessionID)
+        for (const entry of task.subtasks)
+          if (entry.state === "implementing" || entry.state === "reviewing")
+            for (const session of [entry.sessionID, entry.reviewSessionID])
+              if (session) yield* sessions.interrupt(session)
         return yield* patch(id, (now) => ({
           status: "failed",
           error: "Stopped",

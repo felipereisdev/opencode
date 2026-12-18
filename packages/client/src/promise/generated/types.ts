@@ -478,6 +478,10 @@ export type TaskPullRequest = { url: string; number?: number }
 
 export type TaskDescribe = { state: "running" | "failed"; error?: string }
 
+export type TaskMode = "direct" | "split"
+
+export type TaskSubtaskState = "pending" | "implementing" | "reviewing" | "succeeded" | "failed"
+
 export type TaskCommentID = string
 
 export type TaskAuthor = "user" | "agent" | "jev"
@@ -1332,6 +1336,18 @@ export type SpaceEntry = { key: SpaceKey; value: SpaceValue }
 export type AutomationTriggerEvery = { type: "every"; every: AutomationDuration; tz?: string }
 
 export type TaskStages = { plan: TaskStageState; implement: TaskStageState; review: TaskStageState; qa: TaskStageState }
+
+export type TaskSizing = { mode: TaskMode; by: "jev" | "planner"; detail?: string }
+
+export type TaskSubtask = {
+  id: string
+  title: string
+  state: TaskSubtaskState
+  sessionID?: SessionID
+  reviewSessionID?: SessionID
+  rounds?: number
+  commit?: string
+}
 
 export type TaskComment = {
   id: TaskCommentID
@@ -2885,6 +2901,9 @@ export type TaskInfo = {
   pullRequest?: TaskPullRequest
   error?: string
   describe?: TaskDescribe
+  sizing?: TaskSizing
+  plan?: string
+  subtasks: Array<TaskSubtask>
   comments: number
   attachments: number
   time: { created: number; updated: number }

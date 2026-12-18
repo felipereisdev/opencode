@@ -1,8 +1,8 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "0c0a1ae8-dfdd-49ad-aefc-a4606098fdb5",
-  "prevIds": ["e6828d44-181e-4946-8aec-0366f96ed648"],
+  "id": "56cf6f34-1ef5-4ca3-ad6a-f803d0082e30",
+  "prevIds": ["0c0a1ae8-dfdd-49ad-aefc-a4606098fdb5"],
   "ddl": [
     {
       "name": "account_state",
@@ -3095,6 +3095,36 @@
       "default": null,
       "generated": null,
       "name": "describe",
+      "entityType": "columns",
+      "table": "task"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "sizing",
+      "entityType": "columns",
+      "table": "task"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "plan",
+      "entityType": "columns",
+      "table": "task"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "subtasks",
       "entityType": "columns",
       "table": "task"
     },

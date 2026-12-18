@@ -6,7 +6,8 @@ import type { Task } from "@opencode/schema/task"
 
 /**
  * TypeSafe's Jev, a decision model: it takes a `state` and typed questions and answers each with probabilities,
- * without generating text. The board asks it whether a plan or a finished task can go ahead without the person.
+ * without generating text. The board asks it how large a task is, and whether a plan or a finished task can go ahead
+ * without the person.
  * The key travels only in the `Authorization` header and never appears in an error.
  */
 export const ENDPOINT = "https://api.typesafe.ai/v1/systemone"
@@ -21,6 +22,10 @@ const MAX_HUMAN = 0.2
 /** Publishing: the least readiness (1 to 5) and the most probability of a reported blocker. */
 const PUBLISH_MIN_READINESS = 4.3
 const PUBLISH_MAX_BLOCKER = 0.15
+
+/** Sizing: split at or above this probability, run directly at or below the other; in between the planner decides. */
+const SIZE_SPLIT = 0.7
+const SIZE_DIRECT = 0.3
 
 const TEXT_LIMIT = 12_000
 
@@ -146,6 +151,47 @@ export const judgePlan = (
       if (ready < PLAN_MIN_READY[level])
         return { approve: false, detail: `not confident enough in the plan (${scores})` }
       return { approve: true, detail: scores }
+    }),
+  )
+
+/** Jev's sizing of a task; no mode when it is not confident either way. */
+export interface Size {
+  readonly mode?: Task.Mode
+  readonly detail: string
+}
+
+/** Whether the task is large enough to split into subtasks, each implemented, reviewed and committed alone. */
+export const judgeSize = (
+  key: string,
+  input: {
+    readonly task: { readonly title: string; readonly description?: string }
+    readonly comments: ReadonlyArray<string>
+    readonly attachments: number
+  },
+) =>
+  ask(
+    key,
+    {
+      task: { title: redact(input.task.title), description: redact(input.task.description ?? "") },
+      comments: input.comments.slice(-20).map((body) => redact(body, 1_000)),
+      attachments: input.attachments,
+    },
+    {
+      split: {
+        type: "noul",
+        instructions:
+          "A coding agent will plan and implement the task in `task`. Is it large enough to split into several subtasks, each implemented, reviewed and committed on its own? Answer yes for work that spans several layers or modules (for example a data model, its API and a screen), a new feature with many acceptance criteria, or a change too big to review as one diff. Answer no for a bug fix, a small or local change, a copy or configuration change, or anything one focused change covers.",
+      },
+    },
+    JUDGE_TIMEOUT,
+  ).pipe(
+    Effect.map((response): Size => {
+      const split = noul(response, "split")
+      if (split === undefined) return { detail: "Jev sent an incomplete answer" }
+      const detail = `split ${percent(split)}`
+      if (split >= SIZE_SPLIT) return { mode: "split", detail }
+      if (split <= SIZE_DIRECT) return { mode: "direct", detail }
+      return { detail }
     }),
   )
 

@@ -17,7 +17,7 @@ export const ID = Schema.String.check(Schema.isStartingWith("tsk_")).pipe(
 )
 export type ID = typeof ID.Type
 
-/** The stages a task runs through, in order, all in the task's one Session. */
+/** The stages a task runs through, in order. */
 export const STAGES = ["plan", "implement", "review", "qa"] as const
 export const Stage = Schema.Literals(STAGES).annotate({ identifier: "Task.Stage" })
 export type Stage = typeof Stage.Type
@@ -34,6 +34,43 @@ export const Stages = Schema.Struct({
   qa: StageState,
 }).annotate({ identifier: "Task.Stages" })
 export interface Stages extends Schema.Schema.Type<typeof Stages> {}
+
+/**
+ * How the task runs. `direct`: every stage in the task's one Session, one commit when it is published. `split`: the
+ * plan lists subtasks; each is implemented and reviewed in Sessions of its own and committed alone, then QA runs once.
+ */
+export const Mode = Schema.Literals(["direct", "split"]).annotate({ identifier: "Task.Mode" })
+export type Mode = typeof Mode.Type
+
+/** Who chose the mode: Jev, judging the task before the plan, or the planning agent when Jev could not tell. */
+export const Sizing = Schema.Struct({
+  mode: Mode,
+  by: Schema.Literals(["jev", "planner"]),
+  detail: Schema.String.pipe(optional),
+}).annotate({ identifier: "Task.Sizing" })
+export interface Sizing extends Schema.Schema.Type<typeof Sizing> {}
+
+export const SubtaskState = Schema.Literals(["pending", "implementing", "reviewing", "succeeded", "failed"]).annotate({
+  identifier: "Task.SubtaskState",
+})
+export type SubtaskState = typeof SubtaskState.Type
+
+/** One part of a split task, as the plan names it (`S1`, `S2`, ...). */
+export const Subtask = Schema.Struct({
+  id: Schema.String,
+  /** Also the subject of the subtask's commit. */
+  title: Schema.String,
+  state: SubtaskState,
+  /** The Session that implements it. */
+  sessionID: SessionID.pipe(optional),
+  /** The Session of its latest review. */
+  reviewSessionID: SessionID.pipe(optional),
+  /** Review rounds run so far. */
+  rounds: NonNegativeInt.pipe(optional),
+  /** The short hash of its commit, once reviewed and committed. */
+  commit: Schema.String.pipe(optional),
+}).annotate({ identifier: "Task.Subtask" })
+export interface Subtask extends Schema.Schema.Type<typeof Subtask> {}
 
 export const pendingStages: Stages = { plan: "pending", implement: "pending", review: "pending", qa: "pending" }
 
@@ -90,6 +127,11 @@ export const Info = Schema.Struct({
   pullRequest: PullRequest.pipe(optional),
   error: Schema.String.pipe(optional),
   describe: Describe.pipe(optional),
+  sizing: Sizing.pipe(optional),
+  /** The approved plan, as the planning agent wrote it. */
+  plan: Schema.String.pipe(optional),
+  /** The plan's subtasks, in order. Empty unless the task is split. */
+  subtasks: Schema.Array(Subtask),
   comments: NonNegativeInt,
   attachments: NonNegativeInt,
   time: Schema.Struct({ created: DateTimeUtcFromMillis, updated: DateTimeUtcFromMillis }),

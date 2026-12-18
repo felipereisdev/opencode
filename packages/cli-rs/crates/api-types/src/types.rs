@@ -12518,6 +12518,55 @@ pub struct TaskDescribe {
     pub error: Option<String>,
 }
 
+literal_enum! {
+/// `Task.Mode`
+TaskMode {
+    Direct => "direct",
+    Split => "split",
+}
+}
+
+literal_enum! {
+TaskSizingBy {
+    Jev => "jev",
+    Planner => "planner",
+}
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TaskSizing {
+    pub mode: TaskMode,
+    pub by: TaskSizingBy,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+}
+
+literal_enum! {
+/// `Task.SubtaskState`
+TaskSubtaskState {
+    Pending => "pending",
+    Implementing => "implementing",
+    Reviewing => "reviewing",
+    Succeeded => "succeeded",
+    Failed => "failed",
+}
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TaskSubtask {
+    pub id: String,
+    pub title: String,
+    pub state: TaskSubtaskState,
+    #[serde(rename = "sessionID", default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<SessionID>,
+    #[serde(rename = "reviewSessionID", default, skip_serializing_if = "Option::is_none")]
+    pub review_session_id: Option<SessionID>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rounds: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TaskInfo {
     pub id: TaskID,
@@ -12548,6 +12597,11 @@ pub struct TaskInfo {
     pub error: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub describe: Option<TaskDescribe>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sizing: Option<TaskSizing>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan: Option<String>,
+    pub subtasks: Vec<TaskSubtask>,
     pub comments: i64,
     pub attachments: i64,
     pub time: BlobImageTime,
