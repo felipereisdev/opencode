@@ -112,9 +112,26 @@ pub(in crate::surfaces) fn setup_new(s: &mut App) {
     setup_default(s);
     let directory = s.projects.first().map(|p| p.directory.clone()).unwrap_or_default();
     let st = s.kernel.slots.get_mut(&BOARD_STATE);
-    st.draft = Some(super::Draft { directory, describe: true, model: None });
+    st.draft = Some(super::Draft { directory, describe: true, model: None, files: Vec::new() });
     st.title = rune::TextEdit::new("Retry webhook deliveries with backoff");
-    st.description = rune::TextEdit::new("Receivers that are down for a minute lose events. Retry with backoff and show the attempts in the dashboard.");
+    st.description = rune::TextEdit::new("Receivers that are down for a minute lose events. Retry with **backoff** and show the attempts in the dashboard.\n\n- [ ] Retry 5 times\n- [ ] Show attempts\n\n[receiver-logs.txt](attachments/blob_1/receiver-logs.txt)");
+}
+
+pub(in crate::surfaces) fn setup_new_preview(s: &mut App) {
+    setup_new(s);
+    s.kernel.slots.get_mut(&BOARD_STATE).editors[0].preview = true;
+}
+
+pub(in crate::surfaces) fn setup_detail_edit(s: &mut App) {
+    setup_detail(s, super::Tab::Description);
+    let st = s.kernel.slots.get_mut(&BOARD_STATE);
+    let body = st.tasks.iter().find(|t| t.id == "tsk_f").and_then(|t| t.description.clone()).unwrap_or_default();
+    st.edit_title = rune::TextEdit::new("Retry webhook deliveries with backoff");
+    st.edit_body = rune::TextEdit::new(&body);
+    st.editors[1].uploading = 1;
+    if let Some(detail) = st.detail.as_mut() {
+        detail.editing = true;
+    }
 }
 
 pub(in crate::surfaces) fn setup_settings(s: &mut App) {

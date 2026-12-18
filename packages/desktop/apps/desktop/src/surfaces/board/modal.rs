@@ -8,7 +8,7 @@ use opencode_ui::palette::{Pal, kit};
 use opencode_ui::popup::{self, Item, Menu, MenuButton as _, PopupHost as _};
 use opencode_ui::widgets::{DialogKind, DialogSize, Fit, button, dialog_card, dialog_window, sized_modal};
 use rune::{Align, Color, Cursor, Cx, El, TextStyle, Tx, col, icon, row, spacer, text};
-use rune_kit::{ButtonVariant, Checkbox, TextArea, TextInput};
+use rune_kit::{ButtonVariant, Checkbox, TextInput};
 use rune_theme_opencode::icons as ic;
 
 use crate::App;
@@ -34,15 +34,12 @@ pub fn view(s: &App, p: &Pal, cx: &Cx<App>) -> Vec<El> {
         .on_submit(super::submit_new)
         .build(k)
         .key("board-new-title");
-    let notes = TextArea::new(&st.description)
-        .width(None)
-        .auto_grow(5, 14)
-        .return_inserts_newline(true)
-        .placeholder(t!("board.form.description"))
-        .label(t!("board.form.notes"))
-        .on_edit(|s: &mut App| &mut s.kernel.slots.get_mut(&BOARD_STATE).description)
-        .build(k)
-        .key("board-new-notes");
+    let notes = super::editor::view(
+        s,
+        p,
+        super::editor::Field::New,
+        super::editor::Spec { label: t!("board.form.notes"), placeholder: t!("board.form.description"), rows: (6, 16), width: 640.0 },
+    );
     let model = super::models::picker(s, p, "board-new-model", draft.model.as_ref(), t!("board.model.default"), |s, model, tx| {
         super::set_draft_model(s, model, tx)
     });
@@ -69,7 +66,7 @@ pub fn view(s: &App, p: &Pal, cx: &Cx<App>) -> Vec<El> {
     let viewport = col().w_full().shrink().min_h(0.0).scroll_fade(rune::ScrollFade::strength(16.0));
     let scroll = session_view::scroller::scroller("board-new-scroll").build::<App>(p, viewport, fields);
 
-    let can_create = !st.title.text.trim().is_empty();
+    let can_create = !st.title.text.trim().is_empty() && super::editor::ui(st, super::editor::Field::New).uploading == 0;
     let cancel = button(t!("board.form.cancel"), ButtonVariant::Ghost)
         .on_press(super::close_new)
         .build(k)

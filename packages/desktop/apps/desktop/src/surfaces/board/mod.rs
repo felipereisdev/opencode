@@ -8,6 +8,7 @@
 
 mod card;
 mod detail;
+pub mod editor;
 mod modal;
 mod models;
 pub mod settings;
@@ -91,6 +92,16 @@ pub struct Draft {
     pub describe: bool,
     /// This task's model; `None` follows the board's settings.
     pub model: Option<ModelRef>,
+    /// Files uploaded into the description, attached once the task exists.
+    pub files: Vec<PendingFile>,
+}
+
+/// A blob uploaded for a task that does not exist yet.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PendingFile {
+    pub blob: String,
+    pub name: String,
+    pub mime: String,
 }
 
 /// The open task page's tab.
@@ -137,6 +148,8 @@ pub struct State {
     pub edit_title: TextEdit,
     pub edit_body: TextEdit,
     pub comment: TextEdit,
+    /// The Markdown editors' modes and uploads, by `editor::Field`.
+    pub editors: [editor::Ui; 3],
     pub settings: SettingsView,
     /// Task ids with an action in flight, so their buttons wait instead of firing twice.
     pub busy: Vec<String>,
@@ -160,6 +173,7 @@ impl Default for State {
             edit_title: TextEdit::default(),
             edit_body: TextEdit::default(),
             comment: TextEdit::default(),
+            editors: [editor::Ui::default(); 3],
             settings: SettingsView::default(),
             busy: Vec::new(),
             results: Arc::new(Mutex::new(Vec::new())),
@@ -211,7 +225,8 @@ fn default_directory(s: &App) -> Option<String> {
 pub fn open_new(s: &mut App, tx: &mut Tx) {
     let Some(directory) = default_directory(s) else { return };
     let st = state(s);
-    st.draft = Some(Draft { directory, describe: true, model: None });
+    st.draft = Some(Draft { directory, describe: true, model: None, files: Vec::new() });
+    st.editors[0] = editor::Ui::default();
     st.title = TextEdit::default();
     st.title.focused = true;
     st.description = TextEdit::default();
@@ -249,7 +264,7 @@ pub fn submit_new(s: &mut App, tx: &mut Tx) {
     let st = s.kernel.slots.get(&BOARD_STATE);
     let Some(draft) = st.draft.clone() else { return };
     let title = st.title.text.trim().to_owned();
-    if title.is_empty() {
+    if title.is_empty() || editor::ui(st, editor::Field::New).uploading > 0 {
         return;
     }
     let description = st.description.text.clone();
@@ -263,6 +278,8 @@ pub fn open_task(s: &mut App, id: &str, tx: &mut Tx) {
     let st = state(s);
     st.detail = Some(Detail { id: id.to_owned(), ..Detail::default() });
     st.comment = TextEdit::default();
+    st.editors[1] = editor::Ui::default();
+    st.editors[2] = editor::Ui::default();
     st.next_detail.set(0.0);
     tx.instant();
 }
@@ -292,6 +309,7 @@ pub fn start_edit(s: &mut App, tx: &mut Tx) {
     st.edit_title = TextEdit::new(&task.title);
     st.edit_body = TextEdit::new(task.description.as_deref().unwrap_or_default());
     st.edit_body.focused = true;
+    st.editors[1] = editor::Ui::default();
     if let Some(detail) = &mut st.detail {
         detail.editing = true;
         detail.tab = Tab::Description;
@@ -313,6 +331,9 @@ pub fn save_edit(s: &mut App, tx: &mut Tx) {
     if title.is_empty() {
         return;
     }
+    if editor::ui(st, editor::Field::Edit).uploading > 0 {
+        return;
+    }
     let body = st.edit_body.text.clone();
     cancel_edit(s, tx);
     source::update(s, &id, Some(title), Some(body), None, tx);
@@ -332,7 +353,9 @@ pub fn send_comment(s: &mut App, tx: &mut Tx) {
     if body.is_empty() {
         return;
     }
-    state(s).comment = TextEdit::default();
+    let st = state(s);
+    st.comment = TextEdit::default();
+    st.editors[2].preview = false;
     source::comment(s, &id, body, tx);
 }
 
@@ -363,6 +386,16 @@ pub fn save_attachment(s: &mut App, blob: String, name: String, tx: &mut Tx) {
             source::download(s, blob, path, tx);
         }
     });
+}
+
+/// A click on an attachment's link in board Markdown saves the file; false for any other link.
+pub fn open_attachment_link(s: &mut App, url: &str, tx: &mut Tx) -> bool {
+    if *s.route != Route::Board {
+        return false;
+    }
+    let Some((blob, name)) = editor::reference_target(url) else { return false };
+    save_attachment(s, blob, name, tx);
+    true
 }
 
 pub fn delete_attachment(s: &mut App, attachment: &str, tx: &mut Tx) {

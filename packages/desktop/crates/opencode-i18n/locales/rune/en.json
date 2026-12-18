@@ -956,5 +956,22 @@
   "board.settings.autoPublish": "Publish pull requests",
   "board.settings.autoPublishHint": "Jev publishes when the work is ready for review and the agent reported no blocker. Needs Balanced or High.",
   "board.settings.loading": "Loading board settings…",
-  "board.settings.failed": "Couldn't save the board settings"
+  "board.settings.failed": "Couldn't save the board settings",
+  "board.editor.write": "Write",
+  "board.editor.preview": "Preview",
+  "board.editor.mode": "Editor mode",
+  "board.editor.heading": "Heading",
+  "board.editor.bold": "Bold",
+  "board.editor.italic": "Italic",
+  "board.editor.code": "Code",
+  "board.editor.link": "Link",
+  "board.editor.quote": "Quote",
+  "board.editor.list": "List",
+  "board.editor.checklist": "Checklist",
+  "board.editor.attach": "Attach file or image",
+  "board.editor.sample": "text",
+  "board.editor.uploading": "Uploading {{count}}…",
+  "board.editor.nothing": "Nothing to preview yet.",
+  "board.editor.hint": "Markdown. Paste an image or drop files here to attach them.",
+  "board.editor.pastedName": "image"
 }

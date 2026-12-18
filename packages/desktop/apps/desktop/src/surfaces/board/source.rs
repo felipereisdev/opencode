@@ -14,7 +14,8 @@ use serde_json::Value;
 
 use crate::{App, Route};
 
-use super::{BOARD_STATE, Draft};
+use super::editor::{self, Field};
+use super::{BOARD_STATE, Draft, PendingFile};
 
 /// Seconds between list requests while a task moves, and while every task waits.
 const BUSY_INTERVAL: f64 = 1.5;
@@ -62,6 +63,14 @@ pub enum BgResult {
     Uploaded { res: Result<(), WireError> },
     /// An attachment was saved to disk, at this path.
     Saved { res: Result<PathBuf, String> },
+    /// A file uploaded from an editor, to put in its text.
+    Inserted { field: Field, attached: bool, res: Result<PendingFile, WireError> },
+}
+
+/// What an editor uploads: a file on disk or pasted bytes.
+pub enum Payload {
+    Path(PathBuf),
+    Bytes { name: String, bytes: Vec<u8> },
 }
 
 fn spawn(s: &App, name: &str, run: opencode_kit::async_task::BoxFuture<'static, BgResult>) -> bool {
@@ -259,6 +268,24 @@ fn apply(s: &mut App, msg: BgResult, tx: &mut Tx) -> bool {
             }
             true
         }
+        BgResult::Inserted { field, attached, res } => {
+            let st = s.kernel.slots.get_mut(&BOARD_STATE);
+            let ui = editor::ui_mut(st, field);
+            ui.uploading = ui.uploading.saturating_sub(1);
+            match res {
+                Ok(file) => {
+                    editor::insert_reference(editor::text_mut(st, field), &file.blob, &file.name, &file.mime);
+                    if attached {
+                        st.next_detail.set(0.0);
+                        st.next_poll.set(0.0);
+                    } else if let Some(draft) = st.draft.as_mut() {
+                        draft.files.push(file);
+                    }
+                }
+                Err(wire) => crate::status_toast::failed_wire(s, opencode_i18n::t!("board.action.failed"), &wire),
+            }
+            true
+        }
         BgResult::Saved { res } => {
             match res {
                 Ok(path) => crate::open_in::reveal_abs(s, path.to_string_lossy().into_owned()),
@@ -295,10 +322,17 @@ pub fn create(s: &mut App, draft: Draft, title: String, description: String, tx:
         None,
         move |server| {
             Box::pin(async move {
-                server
-                    .create_task(&draft.directory, &title, &description, draft.model.as_ref(), draft.describe)
-                    .await
-                    .map(|_| ())
+                // The description's files are attached before an agent writes from them.
+                let later = draft.describe && !draft.files.is_empty();
+                let task = server.create_task(&draft.directory, &title, &description, draft.model.as_ref(), draft.describe && !later).await?;
+                let Some(task) = task else { return Ok(()) };
+                for file in &draft.files {
+                    server.attach_blob(&task.id, &file.blob, &file.name, &file.mime).await?;
+                }
+                if later {
+                    server.describe_task(&task.id).await?;
+                }
+                Ok(())
             })
         },
         tx,
@@ -366,6 +400,43 @@ pub fn attach(s: &mut App, id: &str, path: PathBuf, tx: &mut Tx) {
     }));
     if started && let Some(detail) = s.kernel.slots.get_mut(&BOARD_STATE).detail.as_mut() {
         detail.uploading += 1;
+    }
+    tx.instant();
+}
+
+/// Uploads a file from an editor: attached to the open task at once, or kept for the new task.
+pub fn upload(s: &mut App, field: Field, payload: Payload, tx: &mut Tx) {
+    let Some(server) = server(s) else { return };
+    let task = match field {
+        Field::New => None,
+        Field::Edit | Field::Comment => match s.kernel.slots.get(&BOARD_STATE).detail.as_ref() {
+            Some(detail) => Some(detail.id.clone()),
+            None => return,
+        },
+    };
+    let attached = task.is_some();
+    let started = spawn(s, "board-upload", Box::pin(async move {
+        let read = match payload {
+            Payload::Path(path) => {
+                let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "file".into());
+                std::fs::read(&path).map(|bytes| (name.clone(), bytes)).map_err(|e| WireError::new("READ", &name, opencode_kit::wire_error::WireKind::Shape(e.to_string())))
+            }
+            Payload::Bytes { name, bytes } => Ok((name, bytes)),
+        };
+        let res = async {
+            let (name, bytes) = read?;
+            let mime = mime_of(&name).to_owned();
+            let blob = server.upload_blob(&name, bytes).await?;
+            if let Some(task) = &task {
+                server.attach_blob(task, &blob, &name, &mime).await?;
+            }
+            Ok(PendingFile { blob, name, mime })
+        }
+        .await;
+        BgResult::Inserted { field, attached, res }
+    }));
+    if started {
+        editor::ui_mut(s.kernel.slots.get_mut(&BOARD_STATE), field).uploading += 1;
     }
     tx.instant();
 }

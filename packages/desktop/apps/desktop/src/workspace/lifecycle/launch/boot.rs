@@ -634,6 +634,11 @@ impl App {
                 #[cfg(not(target_arch = "wasm32"))]
                 let home = home.clone();
                 Box::pin(async move {
+                    // Board Markdown's pictures are task attachments, read from their blobs.
+                    if directory == crate::board::editor::MEDIA_DIR {
+                        let Some(blob) = crate::board::editor::blob_of_path(&path) else { return Err("not a board attachment".to_owned()) };
+                        return files.blob_bytes(&blob).await.map_err(|e| e.kind.to_string());
+                    }
                     if let Some(item) = browser_policy::preview::artifact_address(&path) {
                         return files.get_bytes(&browser_policy::preview::artifact_view_path(&item)).await.map_err(|e| e.kind.to_string());
                     }

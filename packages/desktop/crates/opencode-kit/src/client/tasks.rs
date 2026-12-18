@@ -134,10 +134,20 @@ impl Server {
 
     /// Uploads `bytes` as a blob (`POST /api/experimental/blob`) and attaches it to the task.
     pub async fn attach_task_file(&self, id: &str, name: &str, mime: &str, bytes: Vec<u8>) -> Result<(), WireError> {
+        let blob = self.upload_blob(name, bytes).await?;
+        self.attach_blob(id, &blob, name, mime).await
+    }
+
+    /// Uploads `bytes` as a blob (`POST /api/experimental/blob`) and returns its id.
+    pub async fn upload_blob(&self, name: &str, bytes: Vec<u8>) -> Result<String, WireError> {
         let path = format!("/api/experimental/blob?name={}", encode_component(name));
         let blob = self.write_raw("POST", &path, Some(bytes), Some(std::time::Duration::from_secs(120))).await?;
-        let blob_id = blob["data"]["id"].as_str().unwrap_or_default().to_owned();
-        let body = json!({ "blobID": blob_id, "name": name, "mime": mime });
+        Ok(blob["data"]["id"].as_str().unwrap_or_default().to_owned())
+    }
+
+    /// Attaches an uploaded blob to task `id`.
+    pub async fn attach_blob(&self, id: &str, blob: &str, name: &str, mime: &str) -> Result<(), WireError> {
+        let body = json!({ "blobID": blob, "name": name, "mime": mime });
         self.write("POST", &task_path(id, "/attachment"), Some(body)).await.map(|_| ())
     }
 

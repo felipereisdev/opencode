@@ -6,11 +6,12 @@ use opencode_kit::model::{TaskAttachment, TaskAuthor, TaskComment, TaskDescribe,
 use opencode_ui::palette::{Pal, kit};
 use opencode_ui::widgets::button;
 use rune::{Cursor, El, TextStyle, Tx, col, el, icon, row, spacer, text};
-use rune_kit::{ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit, Loader, SegmentedControl, TextArea, TextInput};
+use rune_kit::{ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit, Loader, SegmentedControl, TextInput};
 use rune_theme_opencode::icons as ic;
 
 use crate::App;
 
+use super::editor::Field;
 use super::{BOARD_STATE, Detail, Tab};
 
 const TITLE: TextStyle = TextStyle::new(15.0, 560.0).lh(20.0).tracking(-0.06);
@@ -186,9 +187,6 @@ fn notice(p: &Pal, glyph: &'static rune::Icon, words: String, danger: bool) -> E
         .child(text(words).font(META).color(if danger { p.danger } else { p.muted }).wrap().shrink().min_w(0.0))
 }
 
-fn markdown(p: &Pal, src: &str, width: f32) -> El {
-    session_view::style::markdown_tinted::<App>(p, src, 0.0, false, p.text, width)
-}
 
 fn description(s: &App, p: &Pal, task: &TaskInfo, detail: &Detail, busy: bool, inner: f32) -> El {
     let k = &kit(p);
@@ -201,15 +199,13 @@ fn description(s: &App, p: &Pal, task: &TaskInfo, detail: &Detail, busy: bool, i
             .on_edit(|s: &mut App| &mut s.kernel.slots.get_mut(&BOARD_STATE).edit_title)
             .build(k)
             .key("board-detail-title-field");
-        let body = TextArea::new(&st.edit_body)
-            .width(None)
-            .auto_grow(12, 40)
-            .return_inserts_newline(true)
-            .label(t!("board.tab.description"))
-            .on_edit(|s: &mut App| &mut s.kernel.slots.get_mut(&BOARD_STATE).edit_body)
-            .build(k)
-            .key("board-detail-body");
-        let can_save = !st.edit_title.text.trim().is_empty();
+        let body = super::editor::view(
+            s,
+            p,
+            Field::Edit,
+            super::editor::Spec { label: t!("board.tab.description"), placeholder: t!("board.form.description"), rows: (12, 40), width: inner },
+        );
+        let can_save = !st.edit_title.text.trim().is_empty() && super::editor::ui(st, Field::Edit).uploading == 0;
         let save = button(t!("board.detail.save"), ButtonVariant::Contrast)
             .control_size(ControlSize::Small)
             .disabled(!can_save)
@@ -258,7 +254,7 @@ fn description(s: &App, p: &Pal, task: &TaskInfo, detail: &Detail, busy: bool, i
         None => {}
     }
     match task.description.as_deref().filter(|d| !d.trim().is_empty()) {
-        Some(src) => out.child(markdown(p, src, inner)),
+        Some(src) => out.child(super::editor::markdown(s, p, src, inner)),
         None => out.child(text(t!("board.detail.noDescription")).font(BODY).color(p.muted)),
     }
 }
@@ -288,16 +284,13 @@ fn comments(s: &App, p: &Pal, detail: &Detail, inner: f32) -> El {
     for comment in &detail.comments {
         list = list.child(comment_row(s, p, k, comment, inner));
     }
-    let field = TextArea::new(&st.comment)
-        .width(None)
-        .auto_grow(3, 12)
-        .return_inserts_newline(true)
-        .placeholder(t!("board.comment.placeholder"))
-        .label(t!("board.comment.placeholder"))
-        .on_edit(|s: &mut App| &mut s.kernel.slots.get_mut(&BOARD_STATE).comment)
-        .build(k)
-        .key("board-comment-field");
-    let can_send = !st.comment.text.trim().is_empty();
+    let field = super::editor::view(
+        s,
+        p,
+        Field::Comment,
+        super::editor::Spec { label: t!("board.comment.placeholder"), placeholder: t!("board.comment.placeholder"), rows: (3, 12), width: inner },
+    );
+    let can_send = !st.comment.text.trim().is_empty() && super::editor::ui(st, Field::Comment).uploading == 0;
     let send = button(t!("board.comment.send"), ButtonVariant::Contrast)
         .control_size(ControlSize::Small)
         .disabled(!can_send)
@@ -327,7 +320,7 @@ fn comment_row(s: &App, p: &Pal, k: &Kit, comment: &TaskComment, inner: f32) -> 
         .radius(10.0)
         .border(0.5, p.border)
         .child(row().w_full().gap(8.0).center_y().child(author(p, comment.author)).child(text(when(s, comment.created)).font(META).color(p.faint)).child(spacer()).child(delete))
-        .child(markdown(p, &comment.body, inner - 24.0))
+        .child(super::editor::markdown(s, p, &comment.body, inner - 24.0))
 }
 
 fn size(bytes: u64) -> String {

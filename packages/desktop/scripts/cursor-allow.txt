@@ -119,6 +119,7 @@ apps/desktop/src/surfaces/board/card.rs | Pointer | 3 | fork convention: open pu
 apps/desktop/src/surfaces/board/detail.rs | NotAllowed+Pointer | 2 | fork convention: the task's primary action and Edit, not-allowed while busy or describing
 apps/desktop/src/surfaces/board/detail.rs | Pointer+NotAllowed | 3 | fork convention: Save, Write description and Comment, not-allowed until they can run
 apps/desktop/src/surfaces/board/detail.rs | Pointer | 10 | fork convention: back, open session, open PR, delete, tabs, Cancel, add/save/remove attachment, delete comment
+apps/desktop/src/surfaces/board/editor.rs | Pointer | 2 | fork convention: the Markdown editor's formatting and attach buttons, and its Write/Preview switch
 apps/desktop/src/surfaces/board/modal.rs | Pointer+NotAllowed | 1 | fork convention: Create task, not-allowed without a title
 apps/desktop/src/surfaces/board/modal.rs | Pointer | 3 | fork convention: the project menu, the describe checkbox and Cancel
 apps/desktop/src/surfaces/board/models.rs | Pointer | 1 | fork convention: the model and effort menu button

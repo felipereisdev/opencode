@@ -377,6 +377,9 @@ impl session_view::TimelineHost for App {
         self.settings.fold_user
     }
     fn open_link(&mut self, url: &str, tx: &mut Tx) {
+        if crate::board::open_attachment_link(self, url, tx) {
+            return;
+        }
         if let Some(id) = crate::deep_links::message_session(url) {
             if tx.button() != rune::PointerButton::Middle {
                 crate::deep_links::open_message_session(self, id, tx);
