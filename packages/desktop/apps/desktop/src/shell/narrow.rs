@@ -128,6 +128,7 @@ impl NarrowHost for App {
         match rune::Tracked::untracked(&self.route) {
             Route::Home => write!(out, "{}:{}:h", srv.len(), srv),
             Route::Automations => write!(out, "{}:{}:a", srv.len(), srv),
+            Route::Board => write!(out, "{}:{}:b", srv.len(), srv),
             Route::Draft(id) => write!(out, "{}:{}:d:{id}", srv.len(), srv),
             Route::Session { server, id } => {
                 let rsrv = canonical_route_server(server);

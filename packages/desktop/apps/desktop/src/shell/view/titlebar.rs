@@ -145,12 +145,14 @@ pub(super) fn titlebar(s: &App, p: &Pal, cx: &mut Cx<App>) -> Option<El> {
     let route = rune::Tracked::untracked(&s.route);
     let home_open = *route == Route::Home && *s.gestures.home_open && !settings_open;
     let auto_open = *route == Route::Automations && !settings_open;
+    let board_open = *route == Route::Board && !settings_open;
     let nav_ver = (
         (p.theme, p.generation, p.dark, p.forced, p.readable, opencode_ui::readability::stamp()),
         opencode_i18n::locale().id(),
         crate::keymap::overrides::version(),
         home_open,
         auto_open,
+        board_open,
     );
     let nav = rune::memo("titlebar-nav", nav_ver, || {
         row()
@@ -160,6 +162,7 @@ pub(super) fn titlebar(s: &App, p: &Pal, cx: &mut Cx<App>) -> Option<El> {
             .child(home_button(p, home_open))
             .child(search_button(p))
             .child(automations_button(p, auto_open))
+            .child(board_button(p, board_open))
     });
     let pinned_bar = super::sidebar::pinned_area::horizontal(s, p);
     let (visible_indices, sections) = crate::shell::navigation::tabs::horizontal_strip_indices(s);
@@ -228,6 +231,13 @@ fn automations_button(p: &Pal, open: bool) -> El {
         .help(t!("automations.title"))
         .matched(NAV_AUTOMATIONS).matched_crop().motion(GLIDE)
         .on_press(|s: &mut App, tx: &mut Tx| crate::automations::toggle(s, tx))
+}
+
+fn board_button(p: &Pal, open: bool) -> El {
+    nav_button(p, "board", t!("board.title"), &crate::board::BOARD, open)
+        .help(t!("board.title"))
+        .motion(GLIDE)
+        .on_press(|s: &mut App, tx: &mut Tx| crate::board::toggle(s, tx))
 }
 
 fn home_button(p: &Pal, open: bool) -> El {

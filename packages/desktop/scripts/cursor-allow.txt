@@ -112,3 +112,9 @@ apps/desktop/src/plugin_host/runtime/trust.rs | selectable | 1 | a plugin's orig
 apps/desktop/src/surfaces/browser/prompts/view.rs | selectable | 1 | a page prompt's message: packages/gui-plugins/src/browser/refusal-bar.tsx:102 select-text
 apps/desktop/src/session/composer/location_missing/view.rs | selectable | 1 | the missing location's path: packages/app/src/session/composer/location-missing.css:46 user-select: text
 apps/desktop/src/surfaces/automations/parts.rs | selectable | 1 | Automations inspector content box (prompt/code/output): packages/app/src/automations/view.tsx:251 select-text
+# Fork: the board follows this fork's cursor convention (pointer on enabled buttons and clickable cards,
+# not-allowed on disabled ones) instead of Desktop's arrow-on-controls reset.
+apps/desktop/src/surfaces/board/card.rs | NotAllowed+Pointer | 1 | fork convention: a task's primary action, not-allowed while it is busy
+apps/desktop/src/surfaces/board/card.rs | Pointer | 3 | fork convention: open pull request, delete task, and the card that opens its session
+apps/desktop/src/surfaces/board/view.rs | Pointer+NotAllowed | 2 | fork convention: New task (not-allowed without a project) and Create task (not-allowed without a title)
+apps/desktop/src/surfaces/board/view.rs | Pointer | 2 | fork convention: the new-task form's project choices and Cancel

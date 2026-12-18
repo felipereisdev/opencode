@@ -49,6 +49,8 @@ pub enum Route {
     Home,
     /// Automations screen (`/automations`, opencode#66393).
     Automations,
+    /// Task board (the fork's `/api/experimental/task`).
+    Board,
     /// Session `id` on `server`. The window works against `server` while it shows it
     /// (`servers::runtime`'s checkout).
     Session { server: ServerKey, id: String },
@@ -76,7 +78,7 @@ impl Route {
     pub fn server(&self) -> Option<&ServerKey> {
         match self {
             Route::Session { server, .. } => Some(server),
-            Route::Home | Route::Automations | Route::Draft(_) => None,
+            Route::Home | Route::Automations | Route::Board | Route::Draft(_) => None,
         }
     }
 }

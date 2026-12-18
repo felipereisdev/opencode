@@ -63,7 +63,7 @@ impl History {
                     }
                 }
                 Route::Draft(id) => total = total.saturating_add(id.capacity()),
-                Route::Home | Route::Automations => {}
+                Route::Home | Route::Automations | Route::Board => {}
             }
         }
         total

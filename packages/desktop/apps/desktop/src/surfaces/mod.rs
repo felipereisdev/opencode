@@ -1,4 +1,5 @@
 pub mod automations;
+pub mod board;
 pub mod browser;
 pub mod code_view;
 pub mod egg;
@@ -40,5 +41,27 @@ mod automation_scenes {
         ("automations-failed", story::setup_failed),
         ("automations-edit", story::setup_edit),
         ("session-automations", story::setup_session),
+    ]);
+}
+
+#[cfg(all(not(target_arch = "wasm32"), feature = "stories"))]
+mod board_scenes {
+    use super::board::{story, view};
+    use crate::stories::{Story, stage};
+
+    rune_register::register!(crate::stories::STORY_LIST: Story = [
+        Story {
+            path: "Shell/Board",
+            scene: |s| {
+                story::setup_default(s);
+                stage(s, |s, p| view::page(s, p, [1200.0, 760.0]));
+            },
+            knobs: &[],
+            keys: &[],
+            variants: &[],
+        },
+    ]);
+    rune_register::register!(crate::scenes::SCENE_LIST: crate::scenes::Scene = [
+        ("board", story::setup_default),
     ]);
 }

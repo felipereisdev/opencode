@@ -51,6 +51,13 @@ pub(crate) fn current_route_info(app: &crate::App) -> spec::RouteInfo {
             directory: None,
             settings_page: None,
         },
+        crate::Route::Board => spec::RouteInfo {
+            kind: "board".to_owned(),
+            server: Some(crate::servers::runtime::active(app).as_str().to_owned()),
+            session_id: None,
+            directory: None,
+            settings_page: None,
+        },
         crate::Route::Draft(id) => {
             let (server, dir) = app.tabs.iter().find(|t| t.is_draft() && t.id == *id).map_or_else(
                 || (crate::servers::runtime::active(app).as_str().to_owned(), app.composer_directory()),
