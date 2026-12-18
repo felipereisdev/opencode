@@ -276,7 +276,12 @@ export const Plugin = {
                   ),
                 )
               const attachment = yield* tasks.attach(task.id, { blobID: blob.id, name }, by(context.sessionID))
-              return { output: attachment, content: `Attached ${attachment.name} to ${task.id} (${attachment.id}).` }
+              const ref = `attachments/${attachment.blobID}/${encodeURIComponent(attachment.name)}`
+              const md = attachment.mime.startsWith("image/") ? `![${attachment.name}](${ref})` : `[${attachment.name}](${ref})`
+              return {
+                output: attachment,
+                content: `Attached ${attachment.name} to ${task.id} (${attachment.id}). To show it in the task's description or a comment, write ${md}`,
+              }
             }).pipe(Effect.mapError(failure)),
         })
         editor.add({

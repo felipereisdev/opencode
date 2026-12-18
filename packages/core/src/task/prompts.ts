@@ -18,7 +18,7 @@ export const brief = ({ task, comments, attachments }: Context) =>
       : "",
     attachments.length
       ? ["## Attachments", ...attachments.map((file) => `- ${file.name} (${file.mime})`)].join("\n") +
-        "\n\nThe attachments that fit are attached to this message."
+        "\n\nThe attachments that fit are attached to this message. A link or image in the description or comments that points at `attachments/<id>/<name>` is the attachment of that name."
       : "",
   ]
     .filter(Boolean)
@@ -51,6 +51,8 @@ Structure the answer with:
 - **Expected behavior**: business rules, flows, states and edge cases.
 - **Acceptance criteria**: a verifiable checklist (\`- [ ] ...\`).
 - **Open decisions**: what the description does not define and someone must decide before implementing. For each item, say in one line what is open, the options you see and why it matters. Split into **Technical** (implementation choices; do not choose, planning decides) and **Product** (rules only the person can decide). Include any contradiction you notice between the task, the comments and the code's current behavior. If nothing is open, write "None." Do not invent items.
+
+Keep every \`attachments/<id>/<name>\` image or link from the notes where it belongs in the new text, unchanged: the page shows them from there.
 
 Be concise: each sentence must help decide or verify something. Do not repeat a point in different sections.
 
