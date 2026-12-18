@@ -3,6 +3,7 @@ export * as ClaudeAccounts from "./accounts.js"
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk"
 import { Effect, Option, Schema } from "effect"
 import { ClaudeAgentError } from "../language-model/claude-agent-error.js"
+import { ClaudeAccountLabel } from "./account-label.js"
 import type { ClaudeSessions } from "./sessions.js"
 
 export interface Storage {
@@ -17,7 +18,13 @@ export interface Interface {
 export const LAST = "last-account"
 export const key = (sessionID: string) => `accounts/${sessionID}`
 
-export function make(input: { readonly sessions: ClaudeSessions.Interface; readonly storage: Storage }) {
+export function make(input: {
+  readonly sessions: ClaudeSessions.Interface
+  readonly storage: Storage
+  // Reads the account a folder is signed in to. Tests replace it so they never read the real home folder.
+  readonly account?: (dir: string | undefined) => string | undefined
+}) {
+  const account = input.account ?? ClaudeAccountLabel.read
   const read = Effect.fn("ClaudeAccounts.read")(function* (key: string) {
     return Option.getOrUndefined(Schema.decodeUnknownOption(Schema.String)(yield* input.storage.get(key)))
   })
@@ -29,7 +36,7 @@ export function make(input: { readonly sessions: ClaudeSessions.Interface; reado
     const connection = request.connection
     // An API key or token logs in the same way whatever the folder, so those requests never rotate.
     if (configDirs.length < 2 || connection?.ANTHROPIC_API_KEY || connection?.ANTHROPIC_AUTH_TOKEN) {
-      return yield* input.sessions.run(request)
+      return yield* input.sessions.run(ClaudeAccountLabel.withAccount(request, account))
     }
     const own = request.sessionID ? yield* read(key(request.sessionID)) : undefined
     const last = yield* read(LAST)
@@ -41,11 +48,12 @@ export function make(input: { readonly sessions: ClaudeSessions.Interface; reado
     for (let i = 0; i < dirs.length; i++) {
       const dir = dirs[i]
       const attempt = watch(request.emit)
-      yield* input.sessions.run({
-        ...request,
-        connection: { ...connection, CLAUDE_CONFIG_DIR: dir },
-        emit: attempt.emit,
-      })
+      yield* input.sessions.run(
+        ClaudeAccountLabel.withAccount(
+          { ...request, connection: { ...connection, CLAUDE_CONFIG_DIR: dir }, emit: attempt.emit },
+          account,
+        ),
+      )
       const error = attempt.error()
       if (!error) {
         // A side call never moves its chat, because the side call's model may have hit a limit of its own.

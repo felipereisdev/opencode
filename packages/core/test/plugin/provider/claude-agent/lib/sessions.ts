@@ -87,7 +87,7 @@ export const start = Effect.fn(function* (
     directory: "/tmp/opencode",
   }
   const sessions = yield* registry.attach(input)
-  const accounts = ClaudeAccounts.make({ sessions, storage: saved })
+  const accounts = ClaudeAccounts.make({ sessions, storage: saved, account: () => undefined })
   return { registry, input, sessions, accounts, model: yield* rotating(accounts, settings), storage: saved }
 })
 
