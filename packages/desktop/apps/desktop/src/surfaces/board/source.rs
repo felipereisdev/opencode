@@ -6,7 +6,7 @@ use std::sync::atomic::Ordering;
 
 use opencode_feature_settings::SettingsHost as _;
 use opencode_kit::client::{Server, TaskAction, TaskEndpoint};
-use opencode_kit::model::{BoardSettings, ModelRef, TaskAttachment, TaskComment, TaskInfo, TaskStatus};
+use opencode_kit::model::{BoardSettings, ModelRef, ProjectSettings, TaskAttachment, TaskComment, TaskInfo, TaskStatus, WikiSettings};
 use opencode_kit::servers::ServerKey;
 use opencode_kit::wire_error::WireError;
 use rune::Tx;
@@ -59,6 +59,10 @@ pub enum BgResult {
     Detail { id: String, res: Result<Lists, WireError> },
     /// Board settings, read or saved.
     Settings { res: Result<BoardSettings, WireError> },
+    /// A project's role-model overrides, read or saved.
+    ProjectSettings { project: String, res: Result<ProjectSettings, WireError> },
+    /// The wiki's settings, read or saved.
+    WikiSettings { res: Result<WikiSettings, WireError> },
     /// An attachment finished uploading.
     Uploaded { res: Result<(), WireError> },
     /// An attachment was saved, at this path when it is a file on disk.
@@ -132,6 +136,7 @@ pub fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
     }
     if settings_page_open(s) {
         changed |= load_settings(s, tx);
+        changed |= load_wiki_settings(s, tx);
     }
     if *s.route != Route::Board || s.settings_open() {
         return changed;
@@ -199,9 +204,63 @@ fn load_settings(s: &mut App, tx: &mut Tx) -> bool {
     true
 }
 
+/// Reads the wiki's settings once a visit, beside the board's.
+fn load_wiki_settings(s: &mut App, tx: &mut Tx) -> bool {
+    let st = s.kernel.slots.untracked(&BOARD_STATE);
+    if st.settings.wiki.is_some() || st.settings.wiki_loading || st.settings.wiki_failed {
+        return false;
+    }
+    let Some(server) = server(s) else { return false };
+    if !spawn(s, "board-wiki-settings", Box::pin(async move { BgResult::WikiSettings { res: server.wiki_settings().await } })) {
+        return false;
+    }
+    s.kernel.slots.get_mut(&BOARD_STATE).settings.wiki_loading = true;
+    tx.instant();
+    true
+}
+
+/// Reads project `id`'s role-model overrides.
+pub fn load_project_settings(s: &mut App, id: &str, tx: &mut Tx) {
+    let Some(server) = server(s) else { return };
+    let project = id.to_owned();
+    let started = spawn(s, "board-project-settings", Box::pin(async move {
+        let res = server.project_board_settings(&project).await;
+        BgResult::ProjectSettings { project, res }
+    }));
+    if started && let Some(scope) = s.kernel.slots.get_mut(&BOARD_STATE).settings.scope.as_mut().filter(|c| c.id == id) {
+        scope.loading = true;
+        scope.failed = false;
+    }
+    tx.instant();
+}
+
+/// Saves project `id`'s changed overrides (`Task.ProjectSettingsInput` fields; `null` inherits).
+pub fn save_project_settings(s: &mut App, id: &str, changes: Value, tx: &mut Tx) {
+    let Some(server) = server(s) else { return };
+    let project = id.to_owned();
+    spawn(s, "board-project-settings-save", Box::pin(async move {
+        let res = server.update_project_board_settings(&project, changes).await;
+        BgResult::ProjectSettings { project, res }
+    }));
+    tx.instant();
+}
+
+/// Turns Jev's curation of wiki proposals on or off.
+pub fn save_wiki_settings(s: &mut App, auto_curate: bool, tx: &mut Tx) {
+    let Some(server) = server(s) else { return };
+    if spawn(s, "board-wiki-settings-save", Box::pin(async move { BgResult::WikiSettings { res: server.update_wiki_settings(auto_curate).await } })) {
+        s.kernel.slots.get_mut(&BOARD_STATE).settings.wiki_saving = true;
+    }
+    tx.instant();
+}
+
 /// Forgets the settings read, so the next visit to the page reads them again.
 pub fn forget_settings(s: &mut App) {
-    s.kernel.slots.get_mut(&BOARD_STATE).settings.value = None;
+    let settings = &mut s.kernel.slots.get_mut(&BOARD_STATE).settings;
+    settings.value = None;
+    settings.scope = None;
+    settings.wiki = None;
+    settings.wiki_failed = false;
 }
 
 fn apply(s: &mut App, msg: BgResult, tx: &mut Tx) -> bool {
@@ -264,6 +323,44 @@ fn apply(s: &mut App, msg: BgResult, tx: &mut Tx) -> bool {
                         st.settings.value = Some(BoardSettings::default());
                     }
                     crate::status_toast::failed_wire(s, opencode_i18n::t!("board.settings.failed"), &wire);
+                }
+            }
+            tx.instant();
+            true
+        }
+        BgResult::ProjectSettings { project, res } => {
+            let st = s.kernel.slots.get_mut(&BOARD_STATE);
+            // A reply for a project no longer in scope is dropped.
+            let Some(scope) = st.settings.scope.as_mut().filter(|c| c.id == project) else { return false };
+            scope.loading = false;
+            match res {
+                Ok(value) => {
+                    scope.value = Some(value);
+                    scope.failed = false;
+                }
+                Err(wire) => {
+                    if scope.value.is_none() {
+                        scope.failed = true;
+                    } else {
+                        crate::status_toast::failed_wire(s, opencode_i18n::t!("board.settings.failed"), &wire);
+                    }
+                }
+            }
+            tx.instant();
+            true
+        }
+        BgResult::WikiSettings { res } => {
+            let settings = &mut s.kernel.slots.get_mut(&BOARD_STATE).settings;
+            settings.wiki_loading = false;
+            settings.wiki_saving = false;
+            match res {
+                Ok(value) => settings.wiki = Some(value),
+                Err(wire) => {
+                    if settings.wiki.is_none() {
+                        settings.wiki_failed = true;
+                    } else {
+                        crate::status_toast::failed_wire(s, opencode_i18n::t!("board.settings.failed"), &wire);
+                    }
                 }
             }
             tx.instant();

@@ -26,6 +26,9 @@ pub mod pty;
 pub mod quote;
 pub mod servers;
 mod session_ops;
+// The wiki's `Server` methods; declared here so `client.rs` stays within its line budget.
+#[path = "client/wiki.rs"]
+mod wiki_client;
 pub mod wire_error;
 
 #[cfg(not(target_arch = "wasm32"))]

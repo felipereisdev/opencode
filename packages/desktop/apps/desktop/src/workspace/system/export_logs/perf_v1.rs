@@ -122,6 +122,7 @@ fn build_meta_json(app: &App, viewport: [u32; 2], dark: bool, running_plugins: u
             Route::Session { .. } => "session",
             Route::Automations => "automations",
             Route::Board => "board",
+            Route::Wiki => "wiki",
         }
     };
     let window_kind = match app.window.kind {

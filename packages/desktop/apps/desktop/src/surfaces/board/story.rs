@@ -186,6 +186,7 @@ pub(in crate::surfaces) fn setup_settings(s: &mut App) {
     setup_default(s);
     let st = s.kernel.slots.get_mut(&BOARD_STATE);
     st.settings.value = Some(opencode_kit::model::BoardSettings {
+        orchestrator_model: None,
         stage_models: [None, None, None, None],
         describe_model: None,
         autonomy: opencode_kit::model::BoardAutonomy::Balanced,
@@ -193,5 +194,41 @@ pub(in crate::surfaces) fn setup_settings(s: &mut App) {
         auto_publish: false,
         jev_key: false,
     });
+    st.settings.wiki = Some(opencode_kit::model::WikiSettings { auto_curate: false });
     s.open_settings_at(opencode_feature_settings::pages::Page::Plugin(super::source::SETTINGS_PAGE.to_owned()));
+}
+
+fn model(provider: &str, id: &str, variant: &str) -> opencode_kit::model::ModelRef {
+    opencode_kit::model::ModelRef { provider: provider.to_owned(), id: id.to_owned(), variant: variant.to_owned() }
+}
+
+/// Settings › Board scoped to one project: its review model overridden, every other role
+/// inheriting the global settings; Jev curates wiki proposals.
+pub(in crate::surfaces) fn setup_settings_project(s: &mut App) {
+    setup_settings(s);
+    let catalog: Vec<(String, String)> =
+        s.composer_ext.pickers.catalog.models.iter().map(|m| (m.provider().to_owned(), m.id().to_owned())).collect();
+    let pick = |i: usize, provider: &str, id: &str| catalog.get(i).map_or_else(|| model(provider, id, ""), |(p, m)| model(p, m, ""));
+    let project = s.projects.first().map_or_else(|| "prj_lumen".to_owned(), |p| p.id.clone());
+    let st = s.kernel.slots.get_mut(&BOARD_STATE);
+    if let Some(value) = st.settings.value.as_mut() {
+        value.stage_models[0] = Some(pick(0, "anthropic", "claude-opus-4-5"));
+        value.stage_models[1] = Some(pick(1, "openai", "gpt-5"));
+        value.orchestrator_model = Some(pick(3, "anthropic", "claude-haiku-4-5"));
+        value.jev_key = true;
+    }
+    let mut review = pick(2, "anthropic", "claude-sonnet-4-5");
+    review.variant = "high".to_owned();
+    st.settings.scope = Some(super::ProjectScope {
+        id: project.clone(),
+        value: Some(opencode_kit::model::ProjectSettings {
+            project_id: project,
+            orchestrator_model: None,
+            stage_models: [None, None, Some(review), None],
+            describe_model: None,
+        }),
+        loading: false,
+        failed: false,
+    });
+    st.settings.wiki = Some(opencode_kit::model::WikiSettings { auto_curate: true });
 }

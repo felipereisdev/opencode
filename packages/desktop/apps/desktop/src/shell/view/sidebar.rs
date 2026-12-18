@@ -371,20 +371,21 @@ fn contents(s: &App, p: &Pal, top: f32, peek_shown: bool, inputs: impl std::hash
         let route = rune::Tracked::untracked(&s.route);
         let automations_open = *route == Route::Automations && !settings_open;
         let board_open = *route == Route::Board && !settings_open;
+        let wiki_open = *route == Route::Wiki && !settings_open;
         let home = *route == Route::Home && *rune::Tracked::untracked(&s.gestures.home_open) && !settings_open;
         let actions_inputs = (
             (p.theme, p.generation, p.dark, p.forced, p.readable, opencode_ui::readability::stamp()),
             opencode_i18n::locale().id(),
             session_view::scroller::device_scale().to_bits(),
             crate::keymap::overrides::version(),
-            (home, automations_open, board_open, settings_open),
+            (home, automations_open, board_open, wiki_open, settings_open),
         );
         rune::region_with("sidebar-actions", actions_inputs, || {
             col()
                 .key("sidebar-actions")
                 .w_full()
                 .gap(3.0)
-                .children(actions(p, home, automations_open, board_open))
+                .children(actions(p, home, automations_open, board_open, wiki_open))
         })
     });
     let header_slots = crate::plugin_host::sidebar_header_slots(s, p);
@@ -460,7 +461,7 @@ fn native_header(s: &App, p: &Pal, lights_end: f32, header_slots: Vec<El>) -> El
     rune::region_with("sidebar-header", inputs, || build_row(None))
 }
 
-fn actions(p: &Pal, home: bool, automations_open: bool, board_open: bool) -> Vec<El> {
+fn actions(p: &Pal, home: bool, automations_open: bool, board_open: bool, wiki_open: bool) -> Vec<El> {
     let new = action_row(p, "new", &ic::EDIT, t!("command.session.new"), crate::keymap::Bind::TabNew.keycaps(), false)
         .matched(super::titlebar::NAV_NEW).matched_crop().motion(GLIDE)
         .preserve_focus_on_press(true)
@@ -484,7 +485,10 @@ fn actions(p: &Pal, home: bool, automations_open: bool, board_open: bool) -> Vec
     let board = action_row(p, "vertical-tabs-board", &crate::board::BOARD, t!("board.title"), vec![], board_open)
         .motion(GLIDE)
         .on_press(|s: &mut App, tx: &mut Tx| crate::board::toggle(s, tx));
-    vec![new, home, search, automations, board]
+    let wiki = action_row(p, "vertical-tabs-wiki", &crate::wiki::WIKI, t!("wiki.title"), vec![], wiki_open)
+        .motion(GLIDE)
+        .on_press(|s: &mut App, tx: &mut Tx| crate::wiki::toggle(s, tx));
+    vec![new, home, search, automations, board, wiki]
 }
 
 /// The sidebar's list: shares `App::nav_surface` with `App::nav_order` so rendered order and

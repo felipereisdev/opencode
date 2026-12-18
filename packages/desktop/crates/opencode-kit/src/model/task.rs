@@ -394,6 +394,9 @@ impl BoardAutonomy {
 /// The board's settings (`Task.Settings`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct BoardSettings {
+    /// The orchestrator's model, which runs the task's session and delegates each role; `None`
+    /// uses the plan's.
+    pub orchestrator_model: Option<ModelRef>,
     /// Each stage's model, in `TASK_STAGES` order; `None` keeps the previous stage's (the plan's
     /// `None` is the server's default).
     pub stage_models: [Option<ModelRef>; 4],
@@ -411,6 +414,7 @@ pub fn parse_board_settings(v: &Value) -> BoardSettings {
     let model = |key: &str| v.get(key).filter(|m| m.is_object()).map(ModelRef::parse).filter(|m| !m.is_empty());
     let flag = |key: &str| v.get(key).and_then(Value::as_bool).unwrap_or(false);
     BoardSettings {
+        orchestrator_model: model("orchestratorModel"),
         stage_models: TASK_STAGES.map(|stage| model(&format!("{}Model", stage.key()))),
         describe_model: model("describeModel"),
         autonomy: BoardAutonomy::parse(v.get("autonomy").and_then(Value::as_str).unwrap_or_default()),
@@ -418,4 +422,39 @@ pub fn parse_board_settings(v: &Value) -> BoardSettings {
         auto_publish: flag("autoPublish"),
         jev_key: flag("jevKey"),
     }
+}
+
+/// A project's override of the board's role models (`Task.ProjectSettings`); `None` inherits the
+/// board's global setting for that role.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ProjectSettings {
+    pub project_id: String,
+    pub orchestrator_model: Option<ModelRef>,
+    /// Each stage's override, in `TASK_STAGES` order.
+    pub stage_models: [Option<ModelRef>; 4],
+    pub describe_model: Option<ModelRef>,
+}
+
+/// Parses `{ data: Task.ProjectSettings }` or the bare value.
+pub fn parse_project_settings(v: &Value) -> ProjectSettings {
+    let v = v.get("data").filter(|d| d.is_object()).unwrap_or(v);
+    let model = |key: &str| v.get(key).filter(|m| m.is_object()).map(ModelRef::parse).filter(|m| !m.is_empty());
+    ProjectSettings {
+        project_id: v.get("projectID").and_then(Value::as_str).unwrap_or_default().to_owned(),
+        orchestrator_model: model("orchestratorModel"),
+        stage_models: TASK_STAGES.map(|stage| model(&format!("{}Model", stage.key()))),
+        describe_model: model("describeModel"),
+    }
+}
+
+/// The wiki's settings (`Wiki.Settings`): whether Jev curates agents' proposals.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct WikiSettings {
+    pub auto_curate: bool,
+}
+
+/// Parses `{ data: Wiki.Settings }` or the bare value.
+pub fn parse_wiki_settings(v: &Value) -> WikiSettings {
+    let v = v.get("data").filter(|d| d.is_object()).unwrap_or(v);
+    WikiSettings { auto_curate: v.get("autoCurate").and_then(Value::as_bool).unwrap_or(false) }
 }

@@ -1,22 +1,23 @@
-//! Settings › Board: the models the board's agents use, and Jev's autopilot for approvals. Served
-//! as a settings plugin page (`source::SETTINGS_PAGE`) so it lives with the board.
+//! Settings › Board: the models the board's agents use (for every project, or one project's
+//! overrides), and Jev's autopilot for approvals and wiki proposals. Served as a settings plugin
+//! page (`source::SETTINGS_PAGE`) so it lives with the board.
 
 use opencode_feature_settings::{list, section, setting, switch};
 use opencode_i18n::t;
 use opencode_kit::client::model_json;
-use opencode_kit::model::{BoardAutonomy, BoardSettings, ModelRef, TASK_STAGES, TaskStage};
+use opencode_kit::model::{BoardAutonomy, BoardSettings, ModelRef, ProjectSettings, TASK_STAGES, TaskStage};
 use opencode_ui::focus::FocusExt as _;
 use opencode_ui::palette::{Pal, kit};
 use opencode_ui::popup::{self, Item, Menu, MenuButton as _, PopupHost as _};
 use opencode_ui::widgets::button;
 use rune::{Align, Color, Cursor, El, TextStyle, Tx, col, icon, row, text};
-use rune_kit::{ButtonVariant, ControlSize, Loader, TextInput};
+use rune_kit::{ButtonVariant, ControlSize, IconButton, IconButtonVariant, Loader, Switch, TextInput};
 use rune_theme_opencode::icons as ic;
 use serde_json::{Value, json};
 
 use crate::App;
 
-use super::{BOARD_STATE, source};
+use super::{BOARD_STATE, ProjectScope, source};
 
 const CTRL: TextStyle = TextStyle::new(13.0, 440.0).lh(16.0).tracking(-0.04);
 
@@ -60,16 +61,36 @@ pub fn page(s: &App, p: &Pal) -> (String, String, El, Option<El>) {
 }
 
 fn models(s: &App, p: &Pal, value: &BoardSettings) -> El {
-    let mut rows: Vec<El> = TASK_STAGES
-        .iter()
-        .enumerate()
-        .map(|(i, stage)| {
+    let scope = s.kernel.slots.get(&BOARD_STATE).settings.scope.as_ref();
+    let picker_row = setting(p, "board-settings-scope", t!("board.settings.scope"), t!("board.settings.scopeHint"), scope_menu(s, p, scope));
+    let body = match scope {
+        None => list(p, "board-settings-models", global_rows(s, p, value)),
+        Some(ProjectScope { id, value: Some(project), .. }) => list(p, "board-settings-models", project_rows(s, p, value, id, project)),
+        Some(ProjectScope { failed: true, .. }) => {
+            col().key("board-settings-project-failed").w_full().child(text(t!("board.settings.projectFailed")).font(CTRL).color(p.muted).wrap())
+        }
+        Some(_) => row()
+            .key("board-settings-project-loading")
+            .gap(8.0)
+            .center_y()
+            .child(Loader::new().build(&kit(p)))
+            .child(text(t!("board.settings.projectLoading")).font(CTRL).color(p.muted)),
+    };
+    let content = col().w_full().gap(12.0).child(list(p, "board-settings-scope-list", vec![picker_row])).child(body);
+    section(p, t!("board.settings.models"), content)
+}
+
+fn global_rows(s: &App, p: &Pal, value: &BoardSettings) -> Vec<El> {
+    let key = "board-settings-orchestrator-model";
+    let orchestrator =
+        super::models::picker(s, p, key, value.orchestrator_model.as_ref(), t!("board.model.orchestrator"), model_change("orchestratorModel".to_owned()));
+    let mut rows = vec![setting(p, key, t!("board.settings.orchestrator"), t!("board.settings.orchestratorHint"), orchestrator)];
+    rows.extend(TASK_STAGES.iter().enumerate().map(|(i, stage)| {
             let none = if i == 0 { t!("board.model.server") } else { t!("board.model.previous") };
             let key = format!("board-settings-{}-model", stage.key());
             let picker = super::models::picker(s, p, &key, value.stage_models[i].as_ref(), none, model_change(format!("{}Model", stage.key())));
             setting(p, &key, super::card::stage_label(*stage), stage_hint(*stage), picker)
-        })
-        .collect();
+    }));
     let describe = super::models::picker(
         s,
         p,
@@ -79,7 +100,113 @@ fn models(s: &App, p: &Pal, value: &BoardSettings) -> El {
         model_change("describeModel".to_owned()),
     );
     rows.push(setting(p, "board-settings-describe-model", t!("board.settings.describeModel"), t!("board.settings.describeModelHint"), describe));
-    section(p, t!("board.settings.models"), list(p, "board-settings-models", rows))
+    rows
+}
+
+/// What a role inherits when the project has no override: the global model, else the global
+/// setting's own fallback.
+fn inherited(s: &App, global: Option<&ModelRef>, fallback: &str) -> String {
+    let source = global.map_or_else(|| fallback.to_owned(), |m| super::models::label(s, m));
+    t!("board.settings.inherits", model = source).to_owned()
+}
+
+fn project_rows(s: &App, p: &Pal, global: &BoardSettings, id: &str, project: &ProjectSettings) -> Vec<El> {
+    let none = inherited(s, global.orchestrator_model.as_ref(), t!("board.model.plan"));
+    let key = "board-settings-project-orchestrator-model";
+    let control = override_control(s, p, key, project.orchestrator_model.as_ref(), &none, id, "orchestratorModel".to_owned());
+    let mut rows = vec![setting(p, key, t!("board.settings.orchestrator"), t!("board.settings.projectHint"), control)];
+    rows.extend(TASK_STAGES.iter().enumerate().map(|(i, stage)| {
+            let fallback = if i == 0 { t!("board.model.server") } else { t!("board.model.previous") };
+            let none = inherited(s, global.stage_models[i].as_ref(), fallback);
+            let key = format!("board-settings-project-{}-model", stage.key());
+            let control = override_control(s, p, &key, project.stage_models[i].as_ref(), &none, id, format!("{}Model", stage.key()));
+            setting(p, &key, super::card::stage_label(*stage), t!("board.settings.projectHint"), control)
+    }));
+    let none = inherited(s, global.describe_model.as_ref(), t!("board.model.plan"));
+    let key = "board-settings-project-describe-model";
+    let control = override_control(s, p, key, project.describe_model.as_ref(), &none, id, "describeModel".to_owned());
+    rows.push(setting(p, key, t!("board.settings.describeModel"), t!("board.settings.projectHint"), control));
+    rows
+}
+
+/// A project's override picker, and a button that clears it back to inheriting.
+fn override_control(s: &App, p: &Pal, key: &str, current: Option<&ModelRef>, none: &str, project: &str, field: String) -> El {
+    let (target, name) = (project.to_owned(), field.clone());
+    let pick = move |s: &mut App, model: Option<ModelRef>, tx: &mut Tx| {
+        source::save_project_settings(s, &target, json!({ name.as_str(): model.as_ref().map(model_json).unwrap_or(Value::Null) }), tx);
+    };
+    let picker = super::models::inherit_picker(s, p, key, current, none, pick);
+    let mut control = row().gap(4.0).center_y().shrink().min_w(0.0).child(picker);
+    if current.is_some() {
+        let target = project.to_owned();
+        control = control.child(
+            IconButton::new(&ic::XMARK_SMALL)
+                .variant(IconButtonVariant::GhostMuted)
+                .control_size(ControlSize::Small)
+                .label(t!("board.settings.inherit"))
+                .on_press(move |s: &mut App, tx: &mut Tx| source::save_project_settings(s, &target, json!({ field.as_str(): Value::Null }), tx))
+                .build(&kit(p))
+                .key(format!("{key}-clear"))
+                .help(t!("board.settings.inherit"))
+                .cursor(Cursor::Pointer),
+        );
+    }
+    control
+}
+
+fn project_name(s: &App, id: &str) -> String {
+    s.projects.iter().find(|project| project.id == id).map_or_else(|| id.to_owned(), |project| project.name.to_string())
+}
+
+/// Picks whose models the section edits: every project's, or one project's overrides.
+fn set_scope(s: &mut App, id: Option<String>, tx: &mut Tx) {
+    s.kernel.slots.get_mut(&BOARD_STATE).settings.scope = id.clone().map(|id| ProjectScope { id, ..ProjectScope::default() });
+    if let Some(id) = id {
+        source::load_project_settings(s, &id, tx);
+    }
+    tx.instant();
+}
+
+fn scope_menu(s: &App, p: &Pal, scope: Option<&ProjectScope>) -> El {
+    let anchor = "board-settings-scope-menu";
+    let open = s.popup().open_at(anchor);
+    let current = scope.map(|c| c.id.clone()).unwrap_or_default();
+    let name = if current.is_empty() { t!("board.settings.allProjects").to_owned() } else { project_name(s, &current) };
+    row()
+        .key(anchor)
+        .role("button")
+        .label(format!("{}: {name}", t!("board.settings.scope")))
+        .expanded(open)
+        .h(28.0)
+        .px(8.0)
+        .gap(6.0)
+        .center_y()
+        .shrink()
+        .min_w(0.0)
+        .max_w(280.0)
+        .radius(6.0)
+        .border(0.5, p.border)
+        .focus_default(p)
+        .fill(if open { p.pressed } else { Color::TRANSPARENT })
+        .hover(if open { p.pressed } else { p.layer2 })
+        .press(p.pressed)
+        .cursor(Cursor::Pointer)
+        .menu_button(anchor, move |s: &mut App, tx: &mut Tx| {
+            let all = Menu::new(t!("board.settings.scope"))
+                .align(Align::End)
+                .gap(4.0)
+                .item(Item::new("", t!("board.settings.allProjects")).checked(current.is_empty()));
+            let menu = s.projects.iter().fold(all, |menu, project| {
+                menu.item(Item::new(project.id.clone(), project.name.to_string()).checked(project.id == current))
+            });
+            popup::open(s, menu, anchor, tx, |s: &mut App, picked, tx| {
+                if let Some(id) = picked {
+                    set_scope(s, (!id.is_empty()).then(|| id.to_owned()), tx);
+                }
+            });
+        })
+        .child(text(name).font(CTRL).color(p.text).truncate())
+        .child(icon(&ic::CHEVRON_DOWN, 14.0).color(p.icon_muted))
 }
 
 fn autopilot(s: &App, p: &Pal, value: &BoardSettings) -> El {
@@ -135,9 +262,41 @@ fn autopilot(s: &App, p: &Pal, value: &BoardSettings) -> El {
                 setting(p, "board-settings-autonomy", t!("board.settings.autonomy"), t!("board.settings.autonomyHint"), autonomy(s, p, value.autonomy)),
                 setting(p, "board-settings-plan", t!("board.settings.approvePlan"), t!("board.settings.approvePlanHint"), plan),
                 setting(p, "board-settings-publish", t!("board.settings.autoPublish"), t!("board.settings.autoPublishHint"), publish),
+                curate(s, p, value),
             ],
         ),
     )
+}
+
+/// "Jev curates wiki proposals": needs a Jev key, since Jev judges with it.
+fn curate(s: &App, p: &Pal, value: &BoardSettings) -> El {
+    let settings = &s.kernel.slots.get(&BOARD_STATE).settings;
+    let key = "board-settings-curate";
+    let hint = if settings.wiki_failed {
+        t!("board.settings.curateFailed")
+    } else if value.jev_key {
+        t!("board.settings.curateHint")
+    } else {
+        t!("board.settings.curateNoKey")
+    };
+    let control = match settings.wiki {
+        None if !settings.wiki_failed => Loader::new().build(&kit(p)).key("board-settings-curate-loading"),
+        wiki => {
+            let on = wiki.is_some_and(|w| w.auto_curate);
+            let enabled = value.jev_key && wiki.is_some() && !settings.wiki_saving;
+            let switch = Switch::new(on)
+                .web()
+                .disabled(!enabled)
+                .build(&kit(p))
+                .key("board-settings-curate-switch")
+                .padding(4.0)
+                .labelled_by("title")
+                .described_by("about")
+                .cursor(if enabled { Cursor::Pointer } else { Cursor::NotAllowed });
+            if enabled { switch.on_press(move |s: &mut App, tx: &mut Tx| source::save_wiki_settings(s, !on, tx)) } else { switch }
+        }
+    };
+    setting(p, key, t!("board.settings.curate"), hint, control)
 }
 
 fn save_key(s: &mut App, tx: &mut Tx) {

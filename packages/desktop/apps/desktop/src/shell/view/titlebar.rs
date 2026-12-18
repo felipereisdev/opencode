@@ -146,6 +146,7 @@ pub(super) fn titlebar(s: &App, p: &Pal, cx: &mut Cx<App>) -> Option<El> {
     let home_open = *route == Route::Home && *s.gestures.home_open && !settings_open;
     let auto_open = *route == Route::Automations && !settings_open;
     let board_open = *route == Route::Board && !settings_open;
+    let wiki_open = *route == Route::Wiki && !settings_open;
     let nav_ver = (
         (p.theme, p.generation, p.dark, p.forced, p.readable, opencode_ui::readability::stamp()),
         opencode_i18n::locale().id(),
@@ -153,6 +154,7 @@ pub(super) fn titlebar(s: &App, p: &Pal, cx: &mut Cx<App>) -> Option<El> {
         home_open,
         auto_open,
         board_open,
+        wiki_open,
     );
     let nav = rune::memo("titlebar-nav", nav_ver, || {
         row()
@@ -163,6 +165,7 @@ pub(super) fn titlebar(s: &App, p: &Pal, cx: &mut Cx<App>) -> Option<El> {
             .child(search_button(p))
             .child(automations_button(p, auto_open))
             .child(board_button(p, board_open))
+            .child(wiki_button(p, wiki_open))
     });
     let pinned_bar = super::sidebar::pinned_area::horizontal(s, p);
     let (visible_indices, sections) = crate::shell::navigation::tabs::horizontal_strip_indices(s);
@@ -238,6 +241,13 @@ fn board_button(p: &Pal, open: bool) -> El {
         .help(t!("board.title"))
         .motion(GLIDE)
         .on_press(|s: &mut App, tx: &mut Tx| crate::board::toggle(s, tx))
+}
+
+fn wiki_button(p: &Pal, open: bool) -> El {
+    nav_button(p, "wiki", t!("wiki.title"), &crate::wiki::WIKI, open)
+        .help(t!("wiki.title"))
+        .motion(GLIDE)
+        .on_press(|s: &mut App, tx: &mut Tx| crate::wiki::toggle(s, tx))
 }
 
 fn home_button(p: &Pal, open: bool) -> El {

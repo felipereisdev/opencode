@@ -155,7 +155,7 @@ fn needs_model_prefs_for_frame0(s: &App, is_settings: bool) -> bool {
         return true;
     }
     match &*s.route {
-        Route::Home | Route::Automations | Route::Board => false,
+        Route::Home | Route::Automations | Route::Board | Route::Wiki => false,
         Route::Draft(id) => s
             .composer_ext
             .pickers

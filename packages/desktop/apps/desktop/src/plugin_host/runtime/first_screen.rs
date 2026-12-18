@@ -87,7 +87,7 @@ fn slot_entry_shown(app: &App, e: &Entry) -> bool {
         return false;
     }
     match rune::Tracked::untracked(&app.route) {
-        Route::Home | Route::Automations | Route::Board => at == Some("home.main"),
+        Route::Home | Route::Automations | Route::Board | Route::Wiki => at == Some("home.main"),
         Route::Draft(_) => matches!(at, Some("new-session.composer.after" | "composer.before" | "composer.toolbar")),
         Route::Session { id: session, .. } => session_slot_at_shown(app, session, at),
     }

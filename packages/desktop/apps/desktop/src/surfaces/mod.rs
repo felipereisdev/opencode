@@ -12,6 +12,7 @@ pub mod review;
 pub(crate) mod split;
 pub mod terminal;
 pub mod updater;
+pub mod wiki;
 
 // The registration macro emits a linker section. Keep it outside Automations,
 // which forbids unsafe attributes even in macro expansions.
@@ -71,5 +72,34 @@ mod board_scenes {
         ("board-detail-comments", story::setup_detail_comments),
         ("board-detail-attachments", story::setup_detail_attachments),
         ("board-settings", story::setup_settings),
+        ("board-settings-project", story::setup_settings_project),
+    ]);
+}
+
+#[cfg(all(not(target_arch = "wasm32"), feature = "stories"))]
+mod wiki_scenes {
+    use super::wiki::{story, view};
+    use crate::stories::{Story, stage};
+
+    rune_register::register!(crate::stories::STORY_LIST: Story = [
+        Story {
+            path: "Shell/Wiki",
+            scene: |s| {
+                story::setup_default(s);
+                stage(s, |s, p| view::page(s, p, [1200.0, 760.0]));
+            },
+            knobs: &[],
+            keys: &[],
+            variants: &[],
+        },
+    ]);
+    rune_register::register!(crate::scenes::SCENE_LIST: crate::scenes::Scene = [
+        ("wiki", story::setup_default),
+        ("wiki-page", story::setup_page),
+        ("wiki-edit", story::setup_edit),
+        ("wiki-search", story::setup_search),
+        ("wiki-proposals", story::setup_proposals),
+        ("wiki-decided", story::setup_decided),
+        ("wiki-empty", story::setup_empty),
     ]);
 }

@@ -445,7 +445,7 @@ mod native {
                 .map(|t| t.directory.as_str())
                 .filter(|d| !d.is_empty())
                 .or(fallback),
-            crate::Route::Home | crate::Route::Automations | crate::Route::Board => fallback,
+            crate::Route::Home | crate::Route::Automations | crate::Route::Board | crate::Route::Wiki => fallback,
         };
         dir.filter(|d| !d.is_empty())
     }

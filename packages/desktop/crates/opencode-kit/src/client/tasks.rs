@@ -3,7 +3,7 @@
 use serde_json::{Value, json};
 
 use super::{Server, encode_component};
-use crate::model::{self, BoardSettings, ModelRef, TaskAttachment, TaskComment, TaskInfo};
+use crate::model::{self, BoardSettings, ModelRef, ProjectSettings, TaskAttachment, TaskComment, TaskInfo, WikiSettings};
 use crate::wire_error::{WireError, WireKind};
 
 /// Outcome of listing tasks on a server that may not offer the board.
@@ -171,6 +171,30 @@ impl Server {
         self.write_within("PATCH", "/api/experimental/board/settings", Some(changes), std::time::Duration::from_secs(30))
             .await
             .map(|v| model::parse_board_settings(&v))
+    }
+
+    /// `GET /api/experimental/board/project/:projectID/settings` (`task.projectSettings.get`).
+    pub async fn project_board_settings(&self, project: &str) -> Result<ProjectSettings, WireError> {
+        let path = format!("/api/experimental/board/project/{}/settings", encode_component(project));
+        self.get(&path).await.map(|v| model::parse_project_settings(&v))
+    }
+
+    /// `PATCH /api/experimental/board/project/:projectID/settings` with the changed fields
+    /// (`Task.ProjectSettingsInput`); a `null` model clears the override.
+    pub async fn update_project_board_settings(&self, project: &str, changes: Value) -> Result<ProjectSettings, WireError> {
+        let path = format!("/api/experimental/board/project/{}/settings", encode_component(project));
+        self.write("PATCH", &path, Some(changes)).await.map(|v| model::parse_project_settings(&v))
+    }
+
+    /// `GET /api/experimental/wiki/settings` (`wiki.settings.get`).
+    pub async fn wiki_settings(&self) -> Result<WikiSettings, WireError> {
+        self.get("/api/experimental/wiki/settings").await.map(|v| model::parse_wiki_settings(&v))
+    }
+
+    /// `PATCH /api/experimental/wiki/settings` (`wiki.settings.update`): whether Jev curates proposals.
+    pub async fn update_wiki_settings(&self, auto_curate: bool) -> Result<WikiSettings, WireError> {
+        let body = json!({ "autoCurate": auto_curate });
+        self.write("PATCH", "/api/experimental/wiki/settings", Some(body)).await.map(|v| model::parse_wiki_settings(&v))
     }
 
     /// `POST /api/experimental/task/:id/{start,approve,stop}`.

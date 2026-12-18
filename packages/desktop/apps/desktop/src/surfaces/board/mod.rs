@@ -24,7 +24,7 @@ use std::sync::{Arc, Mutex};
 
 use opencode_kernel::{CommandEntry, Feature, KernelBuilder, OverlayRegistration, Slot};
 use opencode_kit::client::TaskAction;
-use opencode_kit::model::{BoardSettings, ModelRef, TaskAttachment, TaskComment, TaskInfo, TaskStage, TaskStageState, TaskStatus};
+use opencode_kit::model::{BoardSettings, ModelRef, ProjectSettings, TaskAttachment, TaskComment, TaskInfo, TaskStage, TaskStageState, TaskStatus, WikiSettings};
 use rune::{Icon, TextEdit, Tx};
 
 use crate::{App, Route};
@@ -138,6 +138,22 @@ pub struct SettingsView {
     pub loading: bool,
     pub saving: bool,
     pub key: TextEdit,
+    /// The project whose model overrides the page edits; `None` edits the settings for every project.
+    pub scope: Option<ProjectScope>,
+    /// Whether Jev curates wiki proposals, as last read.
+    pub wiki: Option<WikiSettings>,
+    pub wiki_loading: bool,
+    pub wiki_saving: bool,
+    pub wiki_failed: bool,
+}
+
+/// One project's role-model overrides on Settings › Board.
+#[derive(Clone, Debug, Default)]
+pub struct ProjectScope {
+    pub id: String,
+    pub value: Option<ProjectSettings>,
+    pub loading: bool,
+    pub failed: bool,
 }
 
 pub struct State {

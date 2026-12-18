@@ -61,33 +61,62 @@ fn menu(s: &App, key: &str, current: &str, none_label: &str) -> Menu {
     menu
 }
 
+/// `model`'s name in the server's catalog, else `provider/id`.
+pub fn label(s: &App, model: &ModelRef) -> String {
+    s.composer_ext.pickers.catalog.models.iter().find(|m| m.provider() == model.provider && m.id() == model.id).map_or_else(
+        || format!("{}/{}", model.provider, model.id),
+        |m| m.name.to_string(),
+    )
+}
+
 /// A trigger showing `current` (or `none_label`) that opens the menu; `pick` gets the choice.
 pub fn picker(
     s: &App,
     p: &Pal,
     key: &str,
     current: Option<&ModelRef>,
-    none_label: &'static str,
+    none_label: &str,
+    pick: impl Fn(&mut App, Option<ModelRef>, &mut Tx) + Clone + 'static,
+) -> El {
+    picker_with(s, p, key, current, none_label, false, pick)
+}
+
+/// Like [`picker`], with `none_label` drawn faint when nothing is picked: the value is inherited.
+pub fn inherit_picker(
+    s: &App,
+    p: &Pal,
+    key: &str,
+    current: Option<&ModelRef>,
+    none_label: &str,
+    pick: impl Fn(&mut App, Option<ModelRef>, &mut Tx) + Clone + 'static,
+) -> El {
+    picker_with(s, p, key, current, none_label, true, pick)
+}
+
+fn picker_with(
+    s: &App,
+    p: &Pal,
+    key: &str,
+    current: Option<&ModelRef>,
+    none_label: &str,
+    faint_none: bool,
     pick: impl Fn(&mut App, Option<ModelRef>, &mut Tx) + Clone + 'static,
 ) -> El {
     let selected = current.and_then(|r| s.composer_ext.pickers.catalog.models.iter().find(|m| m.provider() == r.provider && m.id() == r.id));
-    let label = match (current, selected) {
-        (None, _) => none_label.to_owned(),
-        (Some(_), Some(m)) => m.name.to_string(),
-        (Some(r), None) => format!("{}/{}", r.provider, r.id),
-    };
+    let label = current.map_or_else(|| none_label.to_owned(), |r| self::label(s, r));
     let anchor = key.to_owned();
     let open = s.popup().open_at(&anchor);
     let mut words = row().center_y().gap(4.0).shrink().min_w(0.0);
     if let Some(m) = selected {
         words = words.child(text(m.group.to_string()).font(CTRL).color(p.faint).truncate()).child(text("/").font(CTRL).color(p.faint));
     }
-    words = words.child(text(label.clone()).font(CTRL).color(p.text).truncate());
+    let ink = if current.is_none() && faint_none { p.faint } else { p.text };
+    words = words.child(text(label.clone()).font(CTRL).color(ink).truncate());
     if let Some(variant) = current.map(|r| r.variant.as_str()).filter(|v| !v.is_empty()) {
         words = words.child(text(capitalize(variant)).font(CTRL).color(p.faint).ml(4.0));
     }
     let current_value = current.map(value).unwrap_or_default();
-    let (menu_key, anchor_open) = (key.to_owned(), anchor.clone());
+    let (menu_key, anchor_open, none_label) = (key.to_owned(), anchor.clone(), none_label.to_owned());
     row()
         .key(anchor.clone())
         .role("button")
@@ -108,7 +137,7 @@ pub fn picker(
         .press(p.pressed)
         .cursor(Cursor::Pointer)
         .menu_button(anchor, move |s: &mut App, tx: &mut Tx| {
-            let menu = menu(s, &menu_key, &current_value, none_label);
+            let menu = menu(s, &menu_key, &current_value, &none_label);
             let pick = pick.clone();
             popup::open(s, menu, anchor_open.clone(), tx, move |s: &mut App, picked, tx| {
                 if let Some(value) = picked {

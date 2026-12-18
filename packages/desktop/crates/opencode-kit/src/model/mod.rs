@@ -30,6 +30,7 @@ mod reasoning;
 pub(crate) mod secret;
 mod session;
 mod task;
+mod wiki;
 mod tool;
 pub(crate) mod transcript;
 pub mod turn;
@@ -39,6 +40,11 @@ pub use attachment::{Attachment, base64_decode, has_user_files, media_hash, pars
 pub use task::{
     BoardAutonomy, BoardSettings, SubtaskState, TASK_STAGES, TaskAttachment, TaskAuthor, TaskComment, TaskDescribe, TaskInfo,
     TaskMode, TaskSizing, TaskStage, TaskStageState, TaskStatus, TaskSubtask, parse_board_settings, parse_task, parse_task_attachments, parse_task_comments, parse_tasks,
+    ProjectSettings, WikiSettings, parse_project_settings, parse_wiki_settings,
+};
+pub use wiki::{
+    WikiDecider, WikiDecision, WikiPage, WikiPageEdit, WikiPageSummary, WikiProposal, WikiProposalKind, WikiProposalStatus, WikiSearchHit, parse_wiki_hits,
+    parse_wiki_page, parse_wiki_pages, parse_wiki_proposal, parse_wiki_proposals,
 };
 pub use automation::{AutomationAction, AutomationExpiry, AutomationInfo, AutomationOutcome, AutomationStatus, AutomationTarget, AutomationTime, AutomationTrigger, AutomationUpdate, parse_automation, parse_automations};
 pub use background_result::{BackgroundResult, BackgroundResultKind, parse_background_result};
