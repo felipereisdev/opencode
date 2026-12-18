@@ -2041,6 +2041,9 @@ pub fn experimental_task_attachment_create(
     if let Some(value) = &input.name {
         call.field("name", value);
     }
+    if let Some(value) = &input.mime {
+        call.field("mime", value);
+    }
     call
 }
 
@@ -3839,6 +3842,7 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
                 task_id: field(input, "taskID")?,
                 blob_id: field(input, "blobID")?,
                 name: field(input, "name")?,
+                mime: field(input, "mime")?,
             })
             .cast())
         })()),

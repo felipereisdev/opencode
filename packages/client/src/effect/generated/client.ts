@@ -2131,7 +2131,7 @@ const EndpointExperimentalTaskAttachmentCreate =
     preserveEffect<ExperimentalTaskAttachmentCreateOutput>()(
       raw["task.attachment.create"]({
         params: { taskID: input["taskID"] },
-        payload: { blobID: input["blobID"], name: input["name"] },
+        payload: { blobID: input["blobID"], name: input["name"], mime: input["mime"] },
       }).pipe(
         Effect.mapError(mapClientError),
         Effect.map((value) => value.data),

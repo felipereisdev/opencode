@@ -392,7 +392,7 @@ const layer = Layer.effect(
           task_id: id,
           blob_id: blob.id,
           name: input.name?.trim() || blob.name || blob.id,
-          mime: blob.mime,
+          mime: input.mime?.trim() || blob.mime,
           size: Math.max(0, Math.round(blob.bytes)),
           author: by.author,
         })

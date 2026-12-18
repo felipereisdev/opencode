@@ -171,6 +171,8 @@ export interface Attachment extends Schema.Schema.Type<typeof Attachment> {}
 export const AttachmentInput = Schema.Struct({
   blobID: BlobStore.ID.annotate({ description: "A blob uploaded to /api/experimental/blob." }),
   name: Schema.String.pipe(optional),
+  /** The file's type, when the uploader knows it better than the blob store's guess. */
+  mime: Schema.String.pipe(optional),
 }).annotate({ identifier: "Task.AttachmentInput" })
 export interface AttachmentInput extends Schema.Schema.Type<typeof AttachmentInput> {}
 

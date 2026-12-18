@@ -2170,7 +2170,7 @@ export function make(options: ClientOptions) {
               {
                 method: "POST",
                 path: `/api/experimental/task/${encodeURIComponent(input.taskID)}/attachment`,
-                body: { blobID: input["blobID"], name: input["name"] },
+                body: { blobID: input["blobID"], name: input["name"], mime: input["mime"] },
                 successStatus: 200,
                 declaredStatuses: [400, 401, 404],
                 empty: false,

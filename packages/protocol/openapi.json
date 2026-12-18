@@ -33446,6 +33446,9 @@
           },
           "name": {
             "type": "string"
+          },
+          "mime": {
+            "type": "string"
           }
         },
         "required": ["blobID"],

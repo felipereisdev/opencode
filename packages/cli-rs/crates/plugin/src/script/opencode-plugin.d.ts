@@ -5661,6 +5661,7 @@ declare module "opencode:plugin" {
             taskID: string
             blobID: BlobID1
             name?: string
+            mime?: string
           }) => Promise<TaskAttachment>
           delete: (input: {
             taskID: string

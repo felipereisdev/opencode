@@ -5744,6 +5744,7 @@ export type ExperimentalTaskAttachmentCreateInput = {
   readonly taskID: string
   readonly blobID: string
   readonly name?: string | undefined
+  readonly mime?: string | undefined
 }
 
 export type ExperimentalTaskAttachmentCreateOutput = { data: TaskAttachment }["data"]

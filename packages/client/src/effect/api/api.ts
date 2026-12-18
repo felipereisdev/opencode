@@ -2798,6 +2798,7 @@ export type ExperimentalTaskAttachmentCreateInput = {
   readonly taskID: Task.ID
   readonly blobID: BlobStore.ID
   readonly name?: string | undefined
+  readonly mime?: string | undefined
 }
 export type ExperimentalTaskAttachmentCreateOutput = Task.Attachment
 export type ExperimentalTaskAttachmentCreateOperation<E = never> = (

@@ -12720,6 +12720,7 @@ pub struct ExperimentalTaskAttachmentCreateInput {
     pub task_id: TaskID,
     pub blob_id: BlobID,
     pub name: Option<String>,
+    pub mime: Option<String>,
 }
 
 /// Output of `Client::experimental_task_attachment_create`.
