@@ -252,17 +252,40 @@ pub fn set_preview(s: &mut App, field: Field, preview: bool, tx: &mut Tx) {
 pub fn pick_files(s: &mut App, field: Field, tx: &mut Tx) {
     let _ = s;
     let options = rune::FileDialogOptions { title: t!("board.editor.attach").into(), ..Default::default() };
-    tx.open_files(options, move |s: &mut App, result, tx: &mut Tx| {
-        if let Ok(Some(paths)) = result {
-            attach_paths(s, field, paths, tx);
+    tx.pick_files(options, move |s: &mut App, result, tx: &mut Tx| {
+        if let Ok(Some(handles)) = result {
+            attach_handles(s, field, handles, tx);
         }
     });
 }
 
-pub fn attach_paths(s: &mut App, field: Field, paths: Vec<PathBuf>, tx: &mut Tx) {
-    for path in paths {
-        super::source::upload(s, field, super::source::Payload::Path(path), tx);
+pub fn attach_handles(s: &mut App, field: Field, handles: Vec<rune::FileHandle>, tx: &mut Tx) {
+    for handle in handles {
+        super::source::upload(s, field, super::source::Payload::File(handle), tx);
     }
+}
+
+fn attach_paths(s: &mut App, field: Field, paths: &[PathBuf], tx: &mut Tx) {
+    attach_handles(s, field, paths.iter().cloned().map(rune::FileHandle::from_path).collect(), tx);
+}
+
+/// Files dropped on an editor: paths on the desktop, browser `File`s on the web (Rune hands a
+/// web drop only to `on_drop_file_handles`).
+#[cfg(not(target_arch = "wasm32"))]
+fn on_drop(el: El, field: Field) -> El {
+    el.on_drop_files(move |s: &mut App, paths: &[PathBuf], tx: &mut Tx| {
+        ui_mut(s.kernel.slots.get_mut(&BOARD_STATE), field).drop_hover = false;
+        attach_paths(s, field, paths, tx);
+    })
+}
+
+#[cfg(target_arch = "wasm32")]
+fn on_drop(el: El, field: Field) -> El {
+    el.on_drop_file_handles(move |s: &mut App, handles: &[rune::FileHandle], tx: &mut Tx| {
+        ui_mut(s.kernel.slots.get_mut(&BOARD_STATE), field).drop_hover = false;
+        attach_handles(s, field, handles.to_vec(), tx);
+    })
+    .drop_feedback(|_: &App, _| rune::DropFeedback::copy())
 }
 
 fn paste(s: &mut App, field: Field, content: &rune::ClipboardContent, tx: &mut Tx) -> bool {
@@ -272,7 +295,7 @@ fn paste(s: &mut App, field: Field, content: &rune::ClipboardContent, tx: &mut T
         return true;
     }
     if !content.files().is_empty() {
-        attach_paths(s, field, content.files().to_vec(), tx);
+        attach_paths(s, field, content.files(), tx);
         return true;
     }
     false
@@ -382,11 +405,8 @@ pub fn view(s: &App, p: &Pal, field: Field, spec: Spec) -> El {
         .gap(6.0)
         .radius(10.0)
         .child(toolbar(p, field, ui))
-        .child(body)
-        .on_drop_files(move |s: &mut App, paths: &[PathBuf], tx: &mut Tx| {
-            ui_mut(s.kernel.slots.get_mut(&BOARD_STATE), field).drop_hover = false;
-            attach_paths(s, field, paths.to_vec(), tx);
-        })
+        .child(body);
+    frame = on_drop(frame, field)
         .on_drop_hover(move |s: &mut App, over: bool, tx: &mut Tx| {
             ui_mut(s.kernel.slots.get_mut(&BOARD_STATE), field).drop_hover = over;
             tx.instant();

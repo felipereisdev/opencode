@@ -61,16 +61,26 @@ pub enum BgResult {
     Settings { res: Result<BoardSettings, WireError> },
     /// An attachment finished uploading.
     Uploaded { res: Result<(), WireError> },
-    /// An attachment was saved to disk, at this path.
-    Saved { res: Result<PathBuf, String> },
+    /// An attachment was saved, at this path when it is a file on disk.
+    Saved { res: Result<Option<PathBuf>, String> },
     /// A file uploaded from an editor, to put in its text.
     Inserted { field: Field, attached: bool, res: Result<PendingFile, WireError> },
 }
 
-/// What an editor uploads: a file on disk or pasted bytes.
+/// What an editor uploads: a picked or dropped file (on disk or in the browser), or pasted bytes.
 pub enum Payload {
-    Path(PathBuf),
+    File(rune::FileHandle),
     Bytes { name: String, bytes: Vec<u8> },
+}
+
+/// A picked file's name and bytes, read off the UI thread (a browser `File` reads asynchronously).
+async fn read_handle(handle: &rune::FileHandle) -> Result<(String, Vec<u8>), WireError> {
+    let name = if handle.name().is_empty() { "file".to_owned() } else { handle.name().to_owned() };
+    handle
+        .read()
+        .await
+        .map(|bytes| (name.clone(), bytes))
+        .map_err(|e| WireError::new("READ", &name, opencode_kit::wire_error::WireKind::Shape(e.to_string())))
 }
 
 fn spawn(s: &App, name: &str, run: opencode_kit::async_task::BoxFuture<'static, BgResult>) -> bool {
@@ -291,7 +301,8 @@ fn apply(s: &mut App, msg: BgResult, tx: &mut Tx) -> bool {
         }
         BgResult::Saved { res } => {
             match res {
-                Ok(path) => crate::open_in::reveal_abs(s, path.to_string_lossy().into_owned()),
+                Ok(Some(path)) => crate::open_in::reveal_abs(s, path.to_string_lossy().into_owned()),
+                Ok(None) => {}
                 Err(message) => {
                     let wire = WireError::new("WRITE", "attachment", opencode_kit::wire_error::WireKind::Shape(message));
                     crate::status_toast::failed_wire(s, opencode_i18n::t!("board.action.failed"), &wire);
@@ -388,16 +399,14 @@ pub fn delete_attachment(s: &mut App, id: &str, attachment: &str, tx: &mut Tx) {
     mutate(s, None, move |server| Box::pin(async move { server.delete_task_attachment(&task, &attachment).await }), tx);
 }
 
-/// Reads `path` off the UI thread, uploads it and attaches it to task `id`.
-pub fn attach(s: &mut App, id: &str, path: PathBuf, tx: &mut Tx) {
+/// Reads a picked file off the UI thread, uploads it and attaches it to task `id`.
+pub fn attach(s: &mut App, id: &str, handle: rune::FileHandle, tx: &mut Tx) {
     let Some(server) = server(s) else { return };
     let task = id.to_owned();
     let started = spawn(s, "board-attach", Box::pin(async move {
-        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "file".into());
-        let mime = mime_of(&name);
-        let res = match std::fs::read(&path) {
-            Ok(bytes) => server.attach_task_file(&task, &name, mime, bytes).await,
-            Err(e) => Err(WireError::new("READ", &name, opencode_kit::wire_error::WireKind::Shape(e.to_string()))),
+        let res = match read_handle(&handle).await {
+            Ok((name, bytes)) => server.attach_task_file(&task, &name, mime_of(&name), bytes).await,
+            Err(e) => Err(e),
         };
         BgResult::Uploaded { res }
     }));
@@ -420,10 +429,7 @@ pub fn upload(s: &mut App, field: Field, payload: Payload, tx: &mut Tx) {
     let attached = task.is_some();
     let started = spawn(s, "board-upload", Box::pin(async move {
         let read = match payload {
-            Payload::Path(path) => {
-                let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "file".into());
-                std::fs::read(&path).map(|bytes| (name.clone(), bytes)).map_err(|e| WireError::new("READ", &name, opencode_kit::wire_error::WireKind::Shape(e.to_string())))
-            }
+            Payload::File(handle) => read_handle(&handle).await,
             Payload::Bytes { name, bytes } => Ok((name, bytes)),
         };
         let res = async {
@@ -444,12 +450,12 @@ pub fn upload(s: &mut App, field: Field, payload: Payload, tx: &mut Tx) {
     tx.instant();
 }
 
-/// Downloads blob `blob` and writes it to `path`.
-pub fn download(s: &mut App, blob: String, path: PathBuf, tx: &mut Tx) {
+/// Downloads blob `blob` and writes it where the Save dialog chose (a file, or a browser download).
+pub fn download(s: &mut App, blob: String, target: rune::FileHandle, tx: &mut Tx) {
     let Some(server) = server(s) else { return };
     spawn(s, "board-download", Box::pin(async move {
         let res = match server.blob_bytes(&blob).await {
-            Ok(bytes) => std::fs::write(&path, bytes).map(|()| path).map_err(|e| e.to_string()),
+            Ok(bytes) => target.write(&bytes).await.map(|()| target.path().map(PathBuf::from)).map_err(|e| e.to_string()),
             Err(e) => Err(e.to_string()),
         };
         BgResult::Saved { res }

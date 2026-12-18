@@ -368,10 +368,10 @@ pub fn delete_comment(s: &mut App, comment: &str, tx: &mut Tx) {
 pub fn add_attachments(s: &mut App, tx: &mut Tx) {
     let Some(id) = open_id(s) else { return };
     let options = rune::FileDialogOptions { title: opencode_i18n::t!("board.attachment.add").into(), ..Default::default() };
-    tx.open_files(options, move |s: &mut App, result, tx: &mut Tx| {
-        if let Ok(Some(paths)) = result {
-            for path in paths {
-                source::attach(s, &id, path, tx);
+    tx.pick_files(options, move |s: &mut App, result, tx: &mut Tx| {
+        if let Ok(Some(handles)) = result {
+            for handle in handles {
+                source::attach(s, &id, handle, tx);
             }
         }
     });
@@ -381,9 +381,9 @@ pub fn add_attachments(s: &mut App, tx: &mut Tx) {
 pub fn save_attachment(s: &mut App, blob: String, name: String, tx: &mut Tx) {
     let _ = s;
     let options = rune::FileDialogOptions { title: name.clone(), file_name: Some(name), ..Default::default() };
-    tx.save_file(options, move |s: &mut App, result, tx: &mut Tx| {
-        if let Ok(Some(path)) = result {
-            source::download(s, blob, path, tx);
+    tx.pick_save_file(options, move |s: &mut App, result, tx: &mut Tx| {
+        if let Ok(Some(target)) = result {
+            source::download(s, blob, target, tx);
         }
     });
 }
