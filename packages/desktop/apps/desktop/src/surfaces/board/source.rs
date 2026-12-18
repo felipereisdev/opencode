@@ -90,9 +90,12 @@ fn spawn(s: &App, name: &str, run: opencode_kit::async_task::BoxFuture<'static, 
     .is_ok()
 }
 
+/// The active server's handle: the board always shows the active server.
 fn server(s: &App) -> Option<Server> {
-    let active = crate::servers::runtime::active(s).clone();
-    crate::servers::runtime::live_server_for_key(s, &active)
+    match &*s.source {
+        crate::Source::Live { server, .. } => Some(server.clone()),
+        _ => None,
+    }
 }
 
 fn moving(tasks: &[TaskInfo]) -> bool {
@@ -130,7 +133,7 @@ pub fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
     if matches!(st.fetch, Fetch::Pending { .. }) && !switched || now < st.next_poll.get() && !switched {
         return changed;
     }
-    let Some(server) = crate::servers::runtime::live_server_for_key(s, &active) else { return changed };
+    let Some(server) = server(s) else { return changed };
     let interval = if moving(&st.tasks) { BUSY_INTERVAL } else { IDLE_INTERVAL };
     st.next_poll.set(now + interval);
     let key = active.clone();
