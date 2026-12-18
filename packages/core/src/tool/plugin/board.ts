@@ -67,7 +67,9 @@ export const Plugin = {
     const target = (id: Task.ID | undefined, sessionID: SessionSchema.ID) =>
       Effect.gen(function* () {
         if (id) return yield* tasks.get(id)
-        const session = yield* caller(sessionID)
+        let session = yield* caller(sessionID)
+        // A board role runs as a subagent of the task's Session, which carries the task.
+        while (typeof session.metadata?.task !== "string" && session.parentID) session = yield* caller(session.parentID)
         const own = session.metadata?.task
         if (typeof own !== "string" || !own.startsWith("tsk_"))
           return yield* new Task.InvalidError({ reason: "Name the task: this Session does not belong to a board task" })
@@ -114,12 +116,16 @@ export const Plugin = {
         })
         editor.add({
           name: "task_get",
-          description: "Read a task with its description, comments and attachment list.",
+          description:
+            "Read a task with its description, comments and attachment list, and once planned its approved plan and the state of each subtask.",
           input: TaskRef,
           output: Schema.Struct({
             task: TaskView,
             comments: Schema.Array(Task.Comment),
             attachments: Schema.Array(Task.Attachment),
+            mode: Task.Mode.pipe(optional),
+            plan: Schema.String.pipe(optional),
+            subtasks: Schema.Array(Task.Subtask),
           }),
           options: { ...options, codemode: { idempotent: true } },
           execute: (input, context) =>
@@ -128,12 +134,32 @@ export const Plugin = {
               const comments = yield* tasks.comments(task.id)
               const attachments = yield* tasks.attachments(task.id)
               return {
-                output: { task: view(task), comments, attachments },
+                output: {
+                  task: view(task),
+                  comments,
+                  attachments,
+                  mode: task.sizing?.mode,
+                  plan: task.plan,
+                  subtasks: task.subtasks,
+                },
                 content: [
                   line(task),
                   task.description ?? "(no description)",
                   ...comments.map((comment) => `[${comment.id}] (${comment.author}) ${comment.body}`),
                   ...attachments.map((file) => `[${file.id}] ${file.name} (${file.mime}, ${file.size} bytes)`),
+                  ...(task.sizing ? [`Run mode: ${task.sizing.mode}`] : []),
+                  ...(task.subtasks.length
+                    ? [
+                        [
+                          "Subtasks:",
+                          ...task.subtasks.map(
+                            (entry) =>
+                              `- ${entry.id} · ${entry.title}: ${entry.state}${entry.rounds ? `, ${entry.rounds} review(s)` : ""}${entry.commit ? `, commit ${entry.commit}` : ""}`,
+                          ),
+                        ].join("\n"),
+                      ]
+                    : []),
+                  ...(task.plan ? [`<plan>\n${task.plan}\n</plan>`] : []),
                 ].join("\n\n"),
               }
             }).pipe(Effect.mapError(failure)),
@@ -277,7 +303,9 @@ export const Plugin = {
                 )
               const attachment = yield* tasks.attach(task.id, { blobID: blob.id, name }, by(context.sessionID))
               const ref = `attachments/${attachment.blobID}/${encodeURIComponent(attachment.name)}`
-              const md = attachment.mime.startsWith("image/") ? `![${attachment.name}](${ref})` : `[${attachment.name}](${ref})`
+              const md = attachment.mime.startsWith("image/")
+                ? `![${attachment.name}](${ref})`
+                : `[${attachment.name}](${ref})`
               return {
                 output: attachment,
                 content: `Attached ${attachment.name} to ${task.id} (${attachment.id}). To show it in the task's description or a comment, write ${md}`,

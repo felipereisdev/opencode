@@ -490,6 +490,29 @@ export type TaskAttachmentID = string
 
 export type TaskAutonomy = "off" | "cautious" | "balanced" | "high"
 
+export type WikiSettings = { autoCurate: boolean }
+
+export type WikiPageID = string
+
+export type WikiSearchHit = {
+  slug: string
+  title: string
+  summary: string
+  section?: string
+  snippet: string
+  score: number | "Infinity" | "-Infinity" | "NaN"
+}
+
+export type WikiProposalID = string
+
+export type WikiProposalKind = "create" | "update" | "delete"
+
+export type WikiProposalStatus = "pending" | "accepted" | "rejected"
+
+export type WikiAuthor = "agent" | "user"
+
+export type WikiDecision = { by: "user" | "jev"; detail?: string }
+
 export type ArtifactCapability =
   | "static"
   | "spa"
@@ -1369,6 +1392,46 @@ export type TaskAttachment = {
   time: { created: number }
 }
 
+export type WikiPageSummary = {
+  id: WikiPageID
+  projectID: ProjectID
+  slug: string
+  title: string
+  summary: string
+  version: number
+  time: { created: number; updated: number }
+}
+
+export type WikiPage = {
+  id: WikiPageID
+  projectID: ProjectID
+  slug: string
+  title: string
+  summary: string
+  version: number
+  time: { created: number; updated: number }
+  content: string
+}
+
+export type WikiProposal = {
+  id: WikiProposalID
+  projectID: ProjectID
+  kind: WikiProposalKind
+  pageID?: WikiPageID
+  slug: string
+  title: string
+  summary: string
+  content: string
+  baseVersion?: number
+  rationale: string
+  status: WikiProposalStatus
+  author: WikiAuthor
+  sessionID?: SessionID
+  taskID?: string
+  decision?: WikiDecision
+  time: { created: number; updated: number }
+}
+
 export type ArtifactProvider = {
   id: string
   name: string
@@ -1509,6 +1572,7 @@ export type SessionContextUsageWindow = {
 }
 
 export type TaskSettings = {
+  orchestratorModel?: ModelRef
   planModel?: ModelRef
   implementModel?: ModelRef
   reviewModel?: ModelRef
@@ -1518,6 +1582,16 @@ export type TaskSettings = {
   autoApprovePlan: boolean
   autoPublish: boolean
   jevKey: boolean
+}
+
+export type TaskProjectSettings = {
+  projectID: ProjectID
+  orchestratorModel?: ModelRef
+  planModel?: ModelRef
+  implementModel?: ModelRef
+  reviewModel?: ModelRef
+  qaModel?: ModelRef
+  describeModel?: ModelRef
 }
 
 export type ProviderSettings = {
@@ -2904,6 +2978,7 @@ export type TaskInfo = {
   sizing?: TaskSizing
   plan?: string
   subtasks: Array<TaskSubtask>
+  report?: string
   comments: number
   attachments: number
   time: { created: number; updated: number }
@@ -4096,6 +4171,10 @@ export type TaskNotFoundError = {
 }
 export const isTaskNotFoundError = (value: unknown): value is TaskNotFoundError =>
   typeof value === "object" && value !== null && "_tag" in value && value["_tag"] === "TaskNotFoundError"
+
+export type WikiNotFoundError = { readonly _tag: "WikiNotFoundError"; readonly message: string }
+export const isWikiNotFoundError = (value: unknown): value is WikiNotFoundError =>
+  typeof value === "object" && value !== null && "_tag" in value && value["_tag"] === "WikiNotFoundError"
 
 export type ArtifactNotFoundError = {
   readonly _tag: "ArtifactNotFoundError"
@@ -5778,6 +5857,10 @@ export type ExperimentalTaskAttachmentDeleteOutput = void
 export type ExperimentalTaskSettingsGetOutput = { data: TaskSettings }["data"]
 
 export type ExperimentalTaskSettingsUpdateInput = {
+  readonly orchestratorModel?:
+    | { readonly id: string; readonly providerID: string; readonly variant?: string }
+    | null
+    | undefined
   readonly planModel?:
     | { readonly id: string; readonly providerID: string; readonly variant?: string }
     | null
@@ -5802,6 +5885,103 @@ export type ExperimentalTaskSettingsUpdateInput = {
 }
 
 export type ExperimentalTaskSettingsUpdateOutput = { data: TaskSettings }["data"]
+
+export type ExperimentalTaskProjectSettingsGetInput = { readonly projectID: string }
+
+export type ExperimentalTaskProjectSettingsGetOutput = { data: TaskProjectSettings }["data"]
+
+export type ExperimentalTaskProjectSettingsUpdateInput = {
+  readonly projectID: string
+  readonly orchestratorModel?:
+    | { readonly id: string; readonly providerID: string; readonly variant?: string }
+    | null
+    | undefined
+  readonly planModel?:
+    | { readonly id: string; readonly providerID: string; readonly variant?: string }
+    | null
+    | undefined
+  readonly implementModel?:
+    | { readonly id: string; readonly providerID: string; readonly variant?: string }
+    | null
+    | undefined
+  readonly reviewModel?:
+    | { readonly id: string; readonly providerID: string; readonly variant?: string }
+    | null
+    | undefined
+  readonly qaModel?: { readonly id: string; readonly providerID: string; readonly variant?: string } | null | undefined
+  readonly describeModel?:
+    | { readonly id: string; readonly providerID: string; readonly variant?: string }
+    | null
+    | undefined
+}
+
+export type ExperimentalTaskProjectSettingsUpdateOutput = { data: TaskProjectSettings }["data"]
+
+export type ExperimentalWikiSettingsGetOutput = { data: WikiSettings }["data"]
+
+export type ExperimentalWikiSettingsUpdateInput = { readonly autoCurate?: boolean | undefined }
+
+export type ExperimentalWikiSettingsUpdateOutput = { data: WikiSettings }["data"]
+
+export type ExperimentalWikiPageListInput = { readonly projectID: string }
+
+export type ExperimentalWikiPageListOutput = { data: Array<WikiPageSummary> }["data"]
+
+export type ExperimentalWikiSearchInput = {
+  readonly projectID: string
+  readonly query: string
+  readonly limit?: number | undefined
+}
+
+export type ExperimentalWikiSearchOutput = { data: Array<WikiSearchHit> }["data"]
+
+export type ExperimentalWikiPageGetInput = { readonly projectID: string; readonly slug: string }
+
+export type ExperimentalWikiPageGetOutput = { data: WikiPage }["data"]
+
+export type ExperimentalWikiPageCreateInput = {
+  readonly projectID: string
+  readonly slug?: string | undefined
+  readonly title: string
+  readonly summary: string
+  readonly content: string
+}
+
+export type ExperimentalWikiPageCreateOutput = { data: WikiPage }["data"]
+
+export type ExperimentalWikiPageUpdateInput = {
+  readonly projectID: string
+  readonly slug: string
+  readonly title?: string | undefined
+  readonly summary?: string | undefined
+  readonly content?: string | undefined
+  readonly baseVersion: number
+}
+
+export type ExperimentalWikiPageUpdateOutput = { data: WikiPage }["data"]
+
+export type ExperimentalWikiPageDeleteInput = { readonly projectID: string; readonly slug: string }
+
+export type ExperimentalWikiPageDeleteOutput = void
+
+export type ExperimentalWikiProposalListInput = {
+  readonly projectID: string
+  readonly status?: ("pending" | "accepted" | "rejected") | undefined
+}
+
+export type ExperimentalWikiProposalListOutput = { data: Array<WikiProposal> }["data"]
+
+export type ExperimentalWikiProposalAcceptInput = { readonly projectID: string; readonly proposalID: string }
+
+export type ExperimentalWikiProposalAcceptOutput = { data: WikiProposal }["data"]
+
+export type ExperimentalWikiProposalRejectInput = {
+  readonly projectID: string
+  readonly proposalID: string
+  readonly reason?: string | undefined
+}
+
+export type ExperimentalWikiProposalRejectOutput = { data: WikiProposal }["data"]
 
 export type ExperimentalArtifactsProvidersInput = {
   readonly location?: { readonly directory?: string | undefined } | undefined

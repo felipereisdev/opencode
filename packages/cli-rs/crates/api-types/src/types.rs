@@ -12602,6 +12602,8 @@ pub struct TaskInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plan: Option<String>,
     pub subtasks: Vec<TaskSubtask>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub report: Option<String>,
     pub comments: i64,
     pub attachments: i64,
     pub time: BlobImageTime,
@@ -12799,6 +12801,8 @@ TaskAutonomy {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TaskSettings {
+    #[serde(rename = "orchestratorModel", default, skip_serializing_if = "Option::is_none")]
+    pub orchestrator_model: Option<ModelRef>,
     #[serde(rename = "planModel", default, skip_serializing_if = "Option::is_none")]
     pub plan_model: Option<ModelRef>,
     #[serde(rename = "implementModel", default, skip_serializing_if = "Option::is_none")]
@@ -12824,6 +12828,7 @@ pub type ExperimentalTaskSettingsGetOutput = TaskSettings;
 /// Input of `Client::experimental_task_settings_update`.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ExperimentalTaskSettingsUpdateInput {
+    pub orchestrator_model: Option<Option<ModelRef>>,
     pub plan_model: Option<Option<ModelRef>>,
     pub implement_model: Option<Option<ModelRef>>,
     pub review_model: Option<Option<ModelRef>>,
@@ -12837,6 +12842,267 @@ pub struct ExperimentalTaskSettingsUpdateInput {
 
 /// Output of `Client::experimental_task_settings_update`.
 pub type ExperimentalTaskSettingsUpdateOutput = TaskSettings;
+
+/// Input of `Client::experimental_task_project_settings_get`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalTaskProjectSettingsGetInput {
+    pub project_id: ProjectID,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct TaskProjectSettings {
+    #[serde(rename = "projectID")]
+    pub project_id: ProjectID,
+    #[serde(rename = "orchestratorModel", default, skip_serializing_if = "Option::is_none")]
+    pub orchestrator_model: Option<ModelRef>,
+    #[serde(rename = "planModel", default, skip_serializing_if = "Option::is_none")]
+    pub plan_model: Option<ModelRef>,
+    #[serde(rename = "implementModel", default, skip_serializing_if = "Option::is_none")]
+    pub implement_model: Option<ModelRef>,
+    #[serde(rename = "reviewModel", default, skip_serializing_if = "Option::is_none")]
+    pub review_model: Option<ModelRef>,
+    #[serde(rename = "qaModel", default, skip_serializing_if = "Option::is_none")]
+    pub qa_model: Option<ModelRef>,
+    #[serde(rename = "describeModel", default, skip_serializing_if = "Option::is_none")]
+    pub describe_model: Option<ModelRef>,
+}
+
+/// Output of `Client::experimental_task_project_settings_get`.
+pub type ExperimentalTaskProjectSettingsGetOutput = TaskProjectSettings;
+
+/// Input of `Client::experimental_task_project_settings_update`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalTaskProjectSettingsUpdateInput {
+    pub project_id: ProjectID,
+    pub orchestrator_model: Option<Option<ModelRef>>,
+    pub plan_model: Option<Option<ModelRef>>,
+    pub implement_model: Option<Option<ModelRef>>,
+    pub review_model: Option<Option<ModelRef>>,
+    pub qa_model: Option<Option<ModelRef>>,
+    pub describe_model: Option<Option<ModelRef>>,
+}
+
+/// Output of `Client::experimental_task_project_settings_update`.
+pub type ExperimentalTaskProjectSettingsUpdateOutput = TaskProjectSettings;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct WikiSettings {
+    #[serde(rename = "autoCurate")]
+    pub auto_curate: bool,
+}
+
+/// Output of `Client::experimental_wiki_settings_get`.
+pub type ExperimentalWikiSettingsGetOutput = WikiSettings;
+
+/// Input of `Client::experimental_wiki_settings_update`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalWikiSettingsUpdateInput {
+    pub auto_curate: Option<bool>,
+}
+
+/// Output of `Client::experimental_wiki_settings_update`.
+pub type ExperimentalWikiSettingsUpdateOutput = WikiSettings;
+
+/// Input of `Client::experimental_wiki_page_list`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalWikiPageListInput {
+    pub project_id: ProjectID,
+}
+
+string_type!(WikiPageID, "`Wiki.PageID`");
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct WikiPageSummary {
+    pub id: WikiPageID,
+    #[serde(rename = "projectID")]
+    pub project_id: ProjectID,
+    pub slug: String,
+    pub title: String,
+    pub summary: String,
+    pub version: i64,
+    pub time: BlobImageTime,
+}
+
+/// Output of `Client::experimental_wiki_page_list`.
+pub type ExperimentalWikiPageListOutput = Vec<WikiPageSummary>;
+
+/// Input of `Client::experimental_wiki_search`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalWikiSearchInput {
+    pub project_id: ProjectID,
+    pub query: String,
+    pub limit: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WikiSearchHit {
+    pub slug: String,
+    pub title: String,
+    pub summary: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub section: Option<String>,
+    pub snippet: String,
+    pub score: SessionMessageShellExit,
+}
+
+/// Output of `Client::experimental_wiki_search`.
+pub type ExperimentalWikiSearchOutput = Vec<WikiSearchHit>;
+
+/// Input of `Client::experimental_wiki_page_get`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalWikiPageGetInput {
+    pub project_id: ProjectID,
+    pub slug: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct WikiPage {
+    pub id: WikiPageID,
+    #[serde(rename = "projectID")]
+    pub project_id: ProjectID,
+    pub slug: String,
+    pub title: String,
+    pub summary: String,
+    pub version: i64,
+    pub time: BlobImageTime,
+    pub content: String,
+}
+
+/// Output of `Client::experimental_wiki_page_get`.
+pub type ExperimentalWikiPageGetOutput = WikiPage;
+
+/// Input of `Client::experimental_wiki_page_create`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalWikiPageCreateInput {
+    pub project_id: ProjectID,
+    pub slug: Option<String>,
+    pub title: String,
+    pub summary: String,
+    pub content: String,
+}
+
+/// Output of `Client::experimental_wiki_page_create`.
+pub type ExperimentalWikiPageCreateOutput = WikiPage;
+
+/// Input of `Client::experimental_wiki_page_update`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalWikiPageUpdateInput {
+    pub project_id: ProjectID,
+    pub slug: String,
+    pub title: Option<String>,
+    pub summary: Option<String>,
+    pub content: Option<String>,
+    pub base_version: i64,
+}
+
+/// Output of `Client::experimental_wiki_page_update`.
+pub type ExperimentalWikiPageUpdateOutput = WikiPage;
+
+/// Input of `Client::experimental_wiki_page_delete`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalWikiPageDeleteInput {
+    pub project_id: ProjectID,
+    pub slug: String,
+}
+
+literal_enum! {
+/// `Wiki.ProposalStatus`
+WikiProposalStatus {
+    Pending => "pending",
+    Accepted => "accepted",
+    Rejected => "rejected",
+}
+}
+
+/// Input of `Client::experimental_wiki_proposal_list`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalWikiProposalListInput {
+    pub project_id: ProjectID,
+    pub status: Option<WikiProposalStatus>,
+}
+
+string_type!(WikiProposalID, "`Wiki.ProposalID`");
+
+literal_enum! {
+/// `Wiki.ProposalKind`
+WikiProposalKind {
+    Create => "create",
+    Update => "update",
+    Delete => "delete",
+}
+}
+
+literal_enum! {
+/// `Wiki.Author`
+WikiAuthor {
+    Agent => "agent",
+    User => "user",
+}
+}
+
+literal_enum! {
+WikiDecisionBy {
+    User => "user",
+    Jev => "jev",
+}
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WikiDecision {
+    pub by: WikiDecisionBy,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WikiProposal {
+    pub id: WikiProposalID,
+    #[serde(rename = "projectID")]
+    pub project_id: ProjectID,
+    pub kind: WikiProposalKind,
+    #[serde(rename = "pageID", default, skip_serializing_if = "Option::is_none")]
+    pub page_id: Option<WikiPageID>,
+    pub slug: String,
+    pub title: String,
+    pub summary: String,
+    pub content: String,
+    #[serde(rename = "baseVersion", default, skip_serializing_if = "Option::is_none")]
+    pub base_version: Option<i64>,
+    pub rationale: String,
+    pub status: WikiProposalStatus,
+    pub author: WikiAuthor,
+    #[serde(rename = "sessionID", default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<SessionID>,
+    #[serde(rename = "taskID", default, skip_serializing_if = "Option::is_none")]
+    pub task_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decision: Option<WikiDecision>,
+    pub time: BlobImageTime,
+}
+
+/// Output of `Client::experimental_wiki_proposal_list`.
+pub type ExperimentalWikiProposalListOutput = Vec<WikiProposal>;
+
+/// Input of `Client::experimental_wiki_proposal_accept`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalWikiProposalAcceptInput {
+    pub project_id: ProjectID,
+    pub proposal_id: WikiProposalID,
+}
+
+/// Output of `Client::experimental_wiki_proposal_accept`.
+pub type ExperimentalWikiProposalAcceptOutput = WikiProposal;
+
+/// Input of `Client::experimental_wiki_proposal_reject`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalWikiProposalRejectInput {
+    pub project_id: ProjectID,
+    pub proposal_id: WikiProposalID,
+    pub reason: Option<String>,
+}
+
+/// Output of `Client::experimental_wiki_proposal_reject`.
+pub type ExperimentalWikiProposalRejectOutput = WikiProposal;
 
 /// Input of `Client::experimental_artifacts_providers`.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -16117,6 +16383,17 @@ pub struct TaskNotFoundError {
 
 impl crate::TaggedError for TaskNotFoundError {
     const TAG: &'static str = "TaskNotFoundError";
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct WikiNotFoundError {
+    #[serde(rename = "_tag")]
+    pub tag: String,
+    pub message: String,
+}
+
+impl crate::TaggedError for WikiNotFoundError {
+    const TAG: &'static str = "WikiNotFoundError";
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]

@@ -58,6 +58,7 @@ import { VideoGeneration } from "@opencode/core/video-generation"
 import { WebSearch } from "@opencode/core/websearch"
 import { Worktree } from "@opencode/core/worktree"
 import { WorktreeStrategies } from "@opencode/core/worktree/strategies"
+import { Wiki } from "@opencode/core/wiki"
 import { Effect, Layer } from "effect"
 import { tempLocationLayer } from "../fixture/location"
 import { emptyMcpLayer } from "../fixture/mcp"
@@ -176,6 +177,7 @@ export const makePluginTestLayer = (
       WebSearch.node,
       Worktree.node,
       WorktreeStrategies.node,
+      Wiki.node,
     ]),
     [
       Location.node.replace(tempLocationLayer),

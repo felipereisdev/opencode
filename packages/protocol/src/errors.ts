@@ -361,6 +361,14 @@ export class TaskNotFoundError extends Schema.TaggedError<TaskNotFoundError>()(
   { httpApiStatus: 404 },
 ) {}
 
+export class WikiNotFoundError extends Schema.TaggedError<WikiNotFoundError>()(
+  "WikiNotFoundError",
+  {
+    message: Schema.String,
+  },
+  { httpApiStatus: 404 },
+) {}
+
 export class VideoNotFoundError extends Schema.TaggedError<VideoNotFoundError>()(
   "VideoNotFoundError",
   {

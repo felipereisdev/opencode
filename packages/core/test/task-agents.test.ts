@@ -1,0 +1,124 @@
+import { describe, expect } from "bun:test"
+import { Effect, Layer } from "effect"
+import { Agent } from "@opencode/core/agent"
+import { Bus } from "@opencode/core/bus"
+import { AppNodeBuilder } from "@opencode/core/effect/app-node-builder"
+import { Location } from "@opencode/core/location"
+import { Permission } from "@opencode/core/permission"
+import { PermissionPolicy } from "@opencode/core/permission/policy"
+import { BoardAgentsPlugin } from "@opencode/core/plugin/board"
+import { AbsolutePath } from "@opencode/core/schema"
+import * as Prompts from "@opencode/core/task/prompts"
+import { BoardOrchestratorTools } from "@opencode/core/tool/plugin/board-orchestrator"
+import { LayerNode } from "@opencode/util/effect/layer-node"
+import { location } from "./fixture/location"
+import { testEffect } from "./lib/effect"
+import { agentHost, host } from "./plugin/host"
+
+const testLocation = location({ directory: AbsolutePath.make("/project") })
+
+const it = testEffect(
+  AppNodeBuilder.build(LayerNode.group([Agent.node, Bus.node, Location.node]), [
+    Location.node.replace(Layer.succeed(Location.Service, Location.Service.of(testLocation))),
+  ]) as unknown as Layer.Layer<unknown, never>,
+)
+
+const ROLES = ["board-planner", "board-implementer", "board-reviewer", "board-qa"] as const
+
+const board = Effect.gen(function* () {
+  const agents = yield* Agent.Service
+  yield* BoardAgentsPlugin.Plugin.effect(host({ agent: agentHost(agents) }))
+  return agents
+})
+
+const effect = (agent: Agent.Info | undefined, action: string, resource = "*") =>
+  Permission.evaluate(action, resource, agent?.permissions ?? []).effect
+
+describe("board agents", () => {
+  it.effect("registers the orchestrator as a hidden primary agent that edits nothing", () =>
+    Effect.gen(function* () {
+      const agents = yield* board
+      const orchestrator = yield* agents.resolve("board-orchestrator")
+      expect(orchestrator?.mode).toBe("primary")
+      expect(orchestrator?.hidden).toBe(true)
+      expect(orchestrator?.instructions).toBe(Prompts.ORCHESTRATOR)
+      expect(effect(orchestrator, "edit", "/project/src/a.ts")).toBe("deny")
+      expect(effect(orchestrator, "shell", "git status --short")).toBe("allow")
+      for (const role of ROLES) expect(effect(orchestrator, "subagent", role)).toBe("allow")
+      expect(effect(orchestrator, "subagent", "explore")).toBe("allow")
+      expect(effect(orchestrator, "subagent", "general")).toBe("deny")
+      expect(effect(orchestrator, "question")).toBe("allow")
+      expect(effect(orchestrator, "board_task_delete")).toBe("deny")
+    }),
+  )
+
+  it.effect("registers each role as a hidden subagent with its stage's instructions", () =>
+    Effect.gen(function* () {
+      const agents = yield* board
+      const instructions = {
+        "board-planner": Prompts.PLANNER,
+        "board-implementer": Prompts.IMPLEMENTER,
+        "board-reviewer": Prompts.REVIEWER,
+        "board-qa": Prompts.QA,
+      }
+      for (const id of ROLES) {
+        const role = yield* agents.resolve(id)
+        expect(role?.mode).toBe("subagent")
+        expect(role?.hidden).toBe(true)
+        expect(role?.instructions).toBe(instructions[id])
+        // A role never starts another board role.
+        for (const other of ROLES) expect(effect(role, "subagent", other)).toBe("deny")
+      }
+    }),
+  )
+
+  it.effect("denies the reviewer's and the planner's edits, but lets them read and run checks", () =>
+    Effect.gen(function* () {
+      const agents = yield* board
+      for (const id of ["board-reviewer", "board-planner"]) {
+        const role = yield* agents.resolve(id)
+        expect(effect(role, "edit", "/project/src/a.ts")).toBe("deny")
+        expect(PermissionPolicy.isActionDenied(PermissionPolicy.fromRules(role?.permissions ?? []), "edit")).toBe(true)
+        expect(effect(role, "read", "/project/src/a.ts")).toBe("allow")
+        expect(effect(role, "shell", "bun test")).toBe("allow")
+        expect(effect(role, "board_attachment_save")).toBe("deny")
+      }
+      for (const id of ["board-implementer", "board-qa"]) {
+        const role = yield* agents.resolve(id)
+        expect(effect(role, "edit", "/project/src/a.ts")).toBe("allow")
+        expect(effect(role, "shell", "bun test")).toBe("allow")
+      }
+    }),
+  )
+})
+
+describe("board orchestrator tools", () => {
+  it.effect("forces a role's model on its subagent call, whatever the orchestrator passed", () =>
+    Effect.sync(() => {
+      const input = { agent: "board-reviewer", description: "S1 · review 1", prompt: "...", model: "openai/gpt-x" }
+      expect(BoardOrchestratorTools.withRoleModel(input, "anthropic/claude-x#high")).toEqual({
+        ...input,
+        model: "anthropic/claude-x#high",
+      })
+      const { model: _, ...rest } = input
+      expect(BoardOrchestratorTools.withRoleModel(input, undefined)).toEqual(rest)
+      expect(BoardOrchestratorTools.modelString({ providerID: "anthropic", id: "claude-x", variant: "high" })).toBe(
+        "anthropic/claude-x#high",
+      )
+      expect(BoardOrchestratorTools.modelString({ providerID: "anthropic", id: "claude-x" })).toBe("anthropic/claude-x")
+    }),
+  )
+
+  it.effect(
+    "offers the orchestrator's tools only to the orchestrator, and jev_ask only to board agents while Jev is enabled",
+    () =>
+      Effect.sync(() => {
+        const { hidden, TOOLS, ASK } = BoardOrchestratorTools
+        expect(hidden("board-orchestrator", true)).toEqual([])
+        expect(hidden("board-orchestrator", false)).toEqual([ASK])
+        expect(hidden("board-reviewer", true)).toEqual([...TOOLS])
+        expect(hidden("board-reviewer", false)).toEqual([...TOOLS, ASK])
+        expect(hidden("build", true)).toEqual([...TOOLS, ASK])
+      }),
+  )
+})

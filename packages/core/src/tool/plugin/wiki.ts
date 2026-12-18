@@ -1,0 +1,181 @@
+export * as WikiTools from "./wiki.js"
+
+import { SystemPart, ToolFailure } from "@opencode/ai/effect"
+import type { Context } from "@opencode/plugin/effect/plugin"
+import type { SessionHooks } from "@opencode/plugin/effect/session"
+import { PositiveInt, optional } from "@opencode/schema/schema"
+import { Effect, Schema } from "effect"
+import { Environment } from "../../environment/index.js"
+import { Session } from "../../session.js"
+import type { SessionSchema } from "../../session/schema.js"
+import { Wiki } from "../../wiki.js"
+import { WikiRead } from "../../wiki/read.js"
+import { WikiRules } from "../../wiki/rules.js"
+import { WikiSearch } from "../../wiki/search.js"
+
+const LIST_LIMIT = 40
+
+/**
+ * The "always consult" rule, for a Session whose project has a wiki. Never the wiki's content: agents search and
+ * read it through the tools.
+ */
+export const instruction = (tool: (name: string) => string) =>
+  `This project has a wiki of durable knowledge (architecture, invariants, commands, pitfalls). Before acting on a request, run one ${tool("search")} with the request's key terms and read only the sections that matter with ${tool("read")}. Propose durable knowledge you discover with ${tool("propose")}; never task narration or secrets.`
+
+const failure = (error: { readonly message: string }) => new ToolFailure({ message: error.message, error })
+
+const hitText = (hit: Wiki.SearchHit) =>
+  [`${hit.slug} · ${hit.title}`, hit.summary, ...(hit.section ? [`§ ${hit.section}`] : []), hit.snippet]
+    .filter(Boolean)
+    .join("\n")
+
+const proposalText = (proposal: Wiki.Proposal) => {
+  const head = `Proposal ${proposal.id} (${proposal.kind} ${proposal.slug})`
+  if (proposal.status === "accepted") return `${head}: accepted. ${proposal.decision?.detail ?? ""}`.trim()
+  if (proposal.status === "rejected") return `${head}: rejected. ${proposal.decision?.detail ?? ""}`.trim()
+  return `${head}: waits for the person.${proposal.decision?.detail ? ` ${proposal.decision.detail}` : ""}`
+}
+
+export const Plugin = {
+  id: "opencode.tool.wiki",
+  effect: Effect.fn("WikiTools.Plugin")(function* (ctx: Context) {
+    const environment = yield* Environment.Service
+    // The wiki belongs to the server's projects, not to a confined workspace environment.
+    if (environment.id !== Environment.localID) return
+    const wiki = yield* Wiki.Service
+    const sessions = yield* Session.Service
+
+    const caller = (sessionID: SessionSchema.ID) => sessions.get(sessionID)
+
+    const hook = (event: SessionHooks["context"]) =>
+      Effect.gen(function* () {
+        const tool =
+          "wiki_search" in event.tools
+            ? (name: string) => `\`wiki_${name}\``
+            : "execute" in event.tools
+              ? (name: string) => `\`tools.wiki.${name}\` (through \`execute\`)`
+              : undefined
+        if (!tool) return
+        const session = yield* caller(event.sessionID)
+        if ((yield* wiki.count(session.projectID)) === 0) return
+        event.system.push(SystemPart.make(instruction(tool)))
+      }).pipe(Effect.catch(() => Effect.void))
+    yield* ctx.session.hook("context", hook)
+    yield* ctx.session.hook("compaction", hook)
+    yield* ctx.session.hook("generate", hook)
+
+    yield* ctx.tool
+      .transform((editor) => {
+        editor.namespace({
+          name: "wiki",
+          description: "This project's wiki of durable knowledge: search, read, and propose changes for review.",
+        })
+        const options = { namespace: "wiki", codemode: true } as const
+        const read = { ...options, codemode: { idempotent: true } } as const
+
+        editor.add({
+          name: "search",
+          description:
+            "Search this project's wiki. Each hit gives slug, title, summary, best section and a snippet, never the full page; then wiki_read the section you need.",
+          input: Schema.Struct({
+            query: Schema.String.check(Schema.isMinLength(1)).annotate({ description: "Key terms." }),
+            limit: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: WikiSearch.MAX_LIMIT }))
+              .pipe(optional)
+              .annotate({ description: `Default ${WikiSearch.DEFAULT_LIMIT}.` }),
+          }),
+          output: Schema.Struct({ hits: Schema.Array(Wiki.SearchHit) }),
+          options: read,
+          execute: (input, context) =>
+            Effect.gen(function* () {
+              const session = yield* caller(context.sessionID)
+              const hits = yield* wiki.search(session.projectID, input.query, input.limit)
+              return {
+                output: { hits },
+                content: hits.length ? hits.map(hitText).join("\n\n") : "No wiki pages match.",
+              }
+            }).pipe(Effect.mapError(failure)),
+        })
+        editor.add({
+          name: "read",
+          description: `Read a wiki page by slug. Pages over 4 KB give their summary and sections with sizes; pass \`section\` (a heading) to read just that block.`,
+          input: Schema.Struct({
+            slug: Schema.String.check(Schema.isMinLength(1)),
+            section: Schema.String.pipe(optional),
+          }),
+          output: Schema.Struct({ slug: Schema.String, version: Schema.Number, text: Schema.String }),
+          options: read,
+          execute: (input, context) =>
+            Effect.gen(function* () {
+              const session = yield* caller(context.sessionID)
+              const page = yield* wiki.get(session.projectID, input.slug)
+              const text = WikiRead.read(page, input.section)
+              return { output: { slug: page.slug, version: page.version, text }, content: text }
+            }).pipe(Effect.mapError(failure)),
+        })
+        editor.add({
+          name: "list",
+          description: `List this project's wiki pages as slug · title · summary, at most ${LIST_LIMIT}.`,
+          input: Schema.Struct({}),
+          output: Schema.Struct({
+            pages: Schema.Array(Schema.Struct({ slug: Schema.String, title: Schema.String, summary: Schema.String })),
+            total: Schema.Number,
+          }),
+          options: read,
+          execute: (_, context) =>
+            Effect.gen(function* () {
+              const session = yield* caller(context.sessionID)
+              const all = yield* wiki.list(session.projectID)
+              const pages = all
+                .slice(0, LIST_LIMIT)
+                .map((page) => ({ slug: page.slug, title: page.title, summary: page.summary }))
+              return {
+                output: { pages, total: all.length },
+                content: pages.length
+                  ? [
+                      ...pages.map((page) => [page.slug, page.title, page.summary].filter(Boolean).join(" · ")),
+                      ...(all.length > pages.length ? [`+${all.length - pages.length} more; use wiki_search.`] : []),
+                    ].join("\n")
+                  : "The wiki is empty.",
+              }
+            }).pipe(Effect.mapError(failure)),
+        })
+        editor.add({
+          name: "propose",
+          description: `Propose a wiki change for review; pages are never edited directly. Only durable knowledge (architecture, invariants, commands, pitfalls), never task narration or secrets. At most ${WikiRules.PROPOSALS_PER_SESSION} per Session. update and delete need the page's current baseVersion (from wiki_read).`,
+          input: Schema.Struct({
+            kind: Wiki.ProposalKind,
+            slug: Schema.String.check(Schema.isMinLength(1)).annotate({ description: "kebab-case." }),
+            title: Schema.String.pipe(optional),
+            summary: Schema.String.pipe(optional).annotate({ description: "One line, ≤240 chars." }),
+            content: Schema.String.pipe(optional).annotate({ description: "The whole page in Markdown, ≤64 KB." }),
+            baseVersion: PositiveInt.pipe(optional),
+            rationale: Schema.String.check(Schema.isMinLength(1)).annotate({
+              description: "Why it is durable knowledge.",
+            }),
+          }),
+          output: Schema.Struct({
+            id: Wiki.ProposalID,
+            status: Wiki.ProposalStatus,
+            detail: Schema.String.pipe(optional),
+          }),
+          options,
+          execute: (input, context) =>
+            Effect.gen(function* () {
+              const session = yield* caller(context.sessionID)
+              const task = session.metadata?.task
+              const proposed = yield* wiki.propose(session.projectID, input, {
+                author: "agent",
+                sessionID: context.sessionID,
+                taskID: typeof task === "string" ? task : undefined,
+              })
+              const proposal = yield* proposed.curated
+              return {
+                output: { id: proposal.id, status: proposal.status, detail: proposal.decision?.detail },
+                content: proposalText(proposal),
+              }
+            }).pipe(Effect.mapError(failure)),
+        })
+      })
+      .pipe(Effect.orDie)
+  }),
+}

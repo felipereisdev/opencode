@@ -30,6 +30,7 @@ export const TaskTable = sqliteTable(
     sizing: text({ mode: "json" }).$type<Task.Sizing>(),
     plan: text(),
     subtasks: text({ mode: "json" }).$type<ReadonlyArray<Task.Subtask>>(),
+    report: text(),
     ...Timestamps,
   },
   (table) => [index("task_project_idx").on(table.project_id), index("task_status_idx").on(table.status)],

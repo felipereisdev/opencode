@@ -219,6 +219,25 @@ impl Client {
         ExperimentalTaskSettingsGetOutput
     );
     endpoint!(" `PATCH /api/experimental/board/settings` (`task.settings.update`)", experimental_task_settings_update, experimental_task_settings_update_call, data, ExperimentalTaskSettingsUpdateOutput, input: ExperimentalTaskSettingsUpdateInput);
+    endpoint!(" `GET /api/experimental/board/project/:projectID/settings` (`task.projectSettings.get`)", experimental_task_project_settings_get, experimental_task_project_settings_get_call, data, ExperimentalTaskProjectSettingsGetOutput, input: ExperimentalTaskProjectSettingsGetInput);
+    endpoint!(" `PATCH /api/experimental/board/project/:projectID/settings` (`task.projectSettings.update`)", experimental_task_project_settings_update, experimental_task_project_settings_update_call, data, ExperimentalTaskProjectSettingsUpdateOutput, input: ExperimentalTaskProjectSettingsUpdateInput);
+    endpoint!(
+        " `GET /api/experimental/wiki/settings` (`wiki.settings.get`)",
+        experimental_wiki_settings_get,
+        experimental_wiki_settings_get_call,
+        data,
+        ExperimentalWikiSettingsGetOutput
+    );
+    endpoint!(" `PATCH /api/experimental/wiki/settings` (`wiki.settings.update`)", experimental_wiki_settings_update, experimental_wiki_settings_update_call, data, ExperimentalWikiSettingsUpdateOutput, input: ExperimentalWikiSettingsUpdateInput);
+    endpoint!(" `GET /api/experimental/wiki/:projectID/page` (`wiki.page.list`)", experimental_wiki_page_list, experimental_wiki_page_list_call, data, ExperimentalWikiPageListOutput, input: ExperimentalWikiPageListInput);
+    endpoint!(" `GET /api/experimental/wiki/:projectID/search` (`wiki.search`)", experimental_wiki_search, experimental_wiki_search_call, data, ExperimentalWikiSearchOutput, input: ExperimentalWikiSearchInput);
+    endpoint!(" `GET /api/experimental/wiki/:projectID/page/:slug` (`wiki.page.get`)", experimental_wiki_page_get, experimental_wiki_page_get_call, data, ExperimentalWikiPageGetOutput, input: ExperimentalWikiPageGetInput);
+    endpoint!(" `POST /api/experimental/wiki/:projectID/page` (`wiki.page.create`)", experimental_wiki_page_create, experimental_wiki_page_create_call, data, ExperimentalWikiPageCreateOutput, input: ExperimentalWikiPageCreateInput);
+    endpoint!(" `PATCH /api/experimental/wiki/:projectID/page/:slug` (`wiki.page.update`)", experimental_wiki_page_update, experimental_wiki_page_update_call, data, ExperimentalWikiPageUpdateOutput, input: ExperimentalWikiPageUpdateInput);
+    endpoint!(" `DELETE /api/experimental/wiki/:projectID/page/:slug` (`wiki.page.delete`)", experimental_wiki_page_delete, experimental_wiki_page_delete_call, empty, (), input: ExperimentalWikiPageDeleteInput);
+    endpoint!(" `GET /api/experimental/wiki/:projectID/proposal` (`wiki.proposal.list`)", experimental_wiki_proposal_list, experimental_wiki_proposal_list_call, data, ExperimentalWikiProposalListOutput, input: ExperimentalWikiProposalListInput);
+    endpoint!(" `POST /api/experimental/wiki/:projectID/proposal/:proposalID/accept` (`wiki.proposal.accept`)", experimental_wiki_proposal_accept, experimental_wiki_proposal_accept_call, data, ExperimentalWikiProposalAcceptOutput, input: ExperimentalWikiProposalAcceptInput);
+    endpoint!(" `POST /api/experimental/wiki/:projectID/proposal/:proposalID/reject` (`wiki.proposal.reject`)", experimental_wiki_proposal_reject, experimental_wiki_proposal_reject_call, data, ExperimentalWikiProposalRejectOutput, input: ExperimentalWikiProposalRejectInput);
     endpoint!(" `GET /api/experimental/artifacts/providers` (`artifacts.providers`)", experimental_artifacts_providers, experimental_artifacts_providers_call, json, ExperimentalArtifactsProvidersOutput, input: ExperimentalArtifactsProvidersInput);
     endpoint!(" `GET /api/experimental/artifacts` (`artifacts.list`)", experimental_artifacts_list, experimental_artifacts_list_call, json, ExperimentalArtifactsListOutput, input: ExperimentalArtifactsListInput);
     endpoint!(" `POST /api/experimental/artifacts` (`artifacts.create`)", experimental_artifacts_create, experimental_artifacts_create_call, json, ExperimentalArtifactsCreateOutput, input: ExperimentalArtifactsCreateInput);

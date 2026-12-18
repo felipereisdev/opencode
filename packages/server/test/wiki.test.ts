@@ -1,0 +1,67 @@
+import fs from "node:fs/promises"
+import path from "node:path"
+import { expect } from "bun:test"
+import { Effect } from "effect"
+import { tmpdirScoped } from "../../core/test/fixture/tmpdir"
+import { it } from "../../core/test/lib/effect"
+import { ServerFetch } from "../src/fetch"
+
+it.live("serves the project wiki: pages, search, edits with a base version and proposals", () =>
+  Effect.gen(function* () {
+    const dir = (yield* tmpdirScoped("opencode-wiki-api-")).path
+    yield* Effect.promise(() => fs.mkdir(path.join(dir, "global"), { recursive: true }))
+    const handler = yield* ServerFetch.make({
+      app: { version: "test" },
+      database: { path: path.join(dir, "opencode.db") },
+      config: { directory: path.join(dir, "global"), project: true, claude: false },
+      models: { fetch: false },
+      fs: { filewatcher: false },
+    })
+    const call = (method: string, route: string, body?: unknown) =>
+      Effect.promise(async () => {
+        const response = await handler(
+          new Request(`http://opencode.local/api/experimental/wiki${route}`, {
+            method,
+            headers: body === undefined ? {} : { "content-type": "application/json" },
+            body: body === undefined ? undefined : JSON.stringify(body),
+          }),
+        )
+        const text = await response.text()
+        return { status: response.status, body: text ? JSON.parse(text) : undefined }
+      })
+
+    expect(yield* call("GET", "/settings")).toEqual({ status: 200, body: { data: { autoCurate: false } } })
+    expect((yield* call("PATCH", "/settings", { autoCurate: true })).body).toEqual({ data: { autoCurate: true } })
+
+    const created = yield* call("POST", "/prj_1/page", {
+      title: "Ordem de locks",
+      summary: "Board antes da task.",
+      content: "# Locks\n\n## Deadlocks\n\nPegue o lock do board antes do lock da task.",
+    })
+    expect(created.status).toBe(200)
+    expect(created.body.data).toMatchObject({ slug: "ordem-de-locks", version: 1, projectID: "prj_1" })
+
+    const list = yield* call("GET", "/prj_1/page")
+    expect(list.body.data).toHaveLength(1)
+    expect(list.body.data[0].content).toBeUndefined()
+
+    const search = yield* call("GET", "/prj_1/search?query=ORDEM%20deadlock&limit=3")
+    expect(search.body.data).toMatchObject([{ slug: "ordem-de-locks", section: "Deadlocks" }])
+
+    expect((yield* call("GET", "/prj_1/page/ordem-de-locks")).body.data.content).toContain("Pegue o lock")
+    expect((yield* call("GET", "/prj_1/page/missing")).status).toBe(404)
+
+    const updated = yield* call("PATCH", "/prj_1/page/ordem-de-locks", {
+      summary: "Board, depois task.",
+      baseVersion: 1,
+    })
+    expect(updated.body.data.version).toBe(2)
+    const stale = yield* call("PATCH", "/prj_1/page/ordem-de-locks", { summary: "Outro.", baseVersion: 1 })
+    expect(stale.status).toBe(400)
+    expect(stale.body.message).toContain("changed")
+
+    expect(yield* call("GET", "/prj_1/proposal")).toEqual({ status: 200, body: { data: [] } })
+    expect((yield* call("DELETE", "/prj_1/page/ordem-de-locks")).status).toBe(204)
+    expect((yield* call("GET", "/prj_1/page")).body.data).toEqual([])
+  }),
+)

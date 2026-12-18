@@ -1,3 +1,4 @@
+import { ProjectID } from "@opencode/schema/project-id"
 import { Task } from "@opencode/schema/task"
 import { Schema } from "effect"
 import { HttpApiEndpoint, HttpApiSchema, OpenApi } from "effect/http-api"
@@ -29,6 +30,9 @@ export type AttachmentPayload = typeof AttachmentPayload.Type
 
 export const SettingsPayload = Task.SettingsInput.annotate({ identifier: "Task.SettingsPayload" })
 export type SettingsPayload = typeof SettingsPayload.Type
+
+export const ProjectSettingsPayload = Task.ProjectSettingsInput.annotate({ identifier: "Task.ProjectSettingsPayload" })
+export type ProjectSettingsPayload = typeof ProjectSettingsPayload.Type
 
 export const ListQuery = Schema.Struct({
   directory: Schema.String.pipe(Schema.optional).annotate({
@@ -166,76 +170,27 @@ export const TaskEndpoints = [
       "Change the board's models and Jev autopilot. A new Jev key is tested before it is saved and is never returned.",
     ),
   ),
-  HttpApiEndpoint.post("task.describe", "/api/experimental/task/:taskID/describe", {
-    params,
-    success,
+  HttpApiEndpoint.get("task.projectSettings.get", "/api/experimental/board/project/:projectID/settings", {
+    params: { projectID: ProjectID },
+    success: Schema.Struct({ data: Task.ProjectSettings }),
     error: errors,
   }).annotateMerge(
     annotations(
-      "describe",
-      "Describe task",
-      "Have an agent read the repository and rewrite the task's description as a functional description, in the background. The board settings choose its model.",
+      "projectSettings.get",
+      "Project board settings",
+      "Read a project's own models. A role without one uses the board's model.",
     ),
   ),
-  HttpApiEndpoint.get("task.comment.list", "/api/experimental/task/:taskID/comment", {
-    params,
-    success: Schema.Struct({ data: Schema.Array(Task.Comment) }),
-    error: errors,
-  }).annotateMerge(annotations("comment.list", "List comments", "List a task's comments, oldest first.")),
-  HttpApiEndpoint.post("task.comment.create", "/api/experimental/task/:taskID/comment", {
-    params,
-    payload: CommentPayload,
-    success: Schema.Struct({ data: Task.Comment }),
-    error: errors,
-  }).annotateMerge(annotations("comment.create", "Add comment", "Add a Markdown comment to a task.")),
-  HttpApiEndpoint.patch("task.comment.update", "/api/experimental/task/:taskID/comment/:commentID", {
-    params: { taskID: Task.ID, commentID: Task.CommentID },
-    payload: CommentPayload,
-    success: Schema.Struct({ data: Task.Comment }),
-    error: errors,
-  }).annotateMerge(annotations("comment.update", "Edit comment", "Change a comment's text.")),
-  HttpApiEndpoint.delete("task.comment.delete", "/api/experimental/task/:taskID/comment/:commentID", {
-    params: { taskID: Task.ID, commentID: Task.CommentID },
-    success: HttpApiSchema.NoContent,
-    error: errors,
-  }).annotateMerge(annotations("comment.delete", "Delete comment", "Delete a comment.")),
-  HttpApiEndpoint.get("task.attachment.list", "/api/experimental/task/:taskID/attachment", {
-    params,
-    success: Schema.Struct({ data: Schema.Array(Task.Attachment) }),
-    error: errors,
-  }).annotateMerge(annotations("attachment.list", "List attachments", "List a task's attachments, oldest first.")),
-  HttpApiEndpoint.post("task.attachment.create", "/api/experimental/task/:taskID/attachment", {
-    params,
-    payload: AttachmentPayload,
-    success: Schema.Struct({ data: Task.Attachment }),
+  HttpApiEndpoint.patch("task.projectSettings.update", "/api/experimental/board/project/:projectID/settings", {
+    params: { projectID: ProjectID },
+    payload: ProjectSettingsPayload,
+    success: Schema.Struct({ data: Task.ProjectSettings }),
     error: errors,
   }).annotateMerge(
     annotations(
-      "attachment.create",
-      "Attach file",
-      "Attach a blob uploaded to /api/experimental/blob. Its bytes are served by the blob's content endpoint.",
-    ),
-  ),
-  HttpApiEndpoint.delete("task.attachment.delete", "/api/experimental/task/:taskID/attachment/:attachmentID", {
-    params: { taskID: Task.ID, attachmentID: Task.AttachmentID },
-    success: HttpApiSchema.NoContent,
-    error: errors,
-  }).annotateMerge(annotations("attachment.delete", "Remove attachment", "Remove an attachment and release its blob.")),
-  HttpApiEndpoint.get("task.settings.get", "/api/experimental/board/settings", {
-    success: Schema.Struct({ data: Task.Settings }),
-    error: errors,
-  }).annotateMerge(
-    annotations("settings.get", "Board settings", "Read the board's models and Jev autopilot settings."),
-  ),
-  HttpApiEndpoint.patch("task.settings.update", "/api/experimental/board/settings", {
-    payload: SettingsPayload,
-    success: Schema.Struct({ data: Task.Settings }),
-    error: errors,
-  }).annotateMerge(
-    annotations(
-      "settings.update",
-      "Update board settings",
-      "Change the board's models and Jev autopilot. A new Jev key is tested before it is saved and is never returned.",
+      "projectSettings.update",
+      "Update project board settings",
+      "Change a project's own models, which override the board's role by role. Null clears an override.",
     ),
   ),
 ] as const

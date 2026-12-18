@@ -42,6 +42,7 @@ import type { Pty } from "@opencode/schema/pty"
 import type { BlobStore } from "@opencode/schema/blob-store"
 import type { Automation } from "@opencode/schema/automation"
 import type { Task } from "@opencode/schema/task"
+import type { Wiki } from "@opencode/schema/wiki"
 import type { Artifact } from "@opencode/schema/artifact"
 import type { EnvSecret } from "@opencode/schema/env-secret"
 import type { Job } from "@opencode/schema/job"
@@ -2818,6 +2819,7 @@ export type ExperimentalTaskSettingsGetOutput = Task.Settings
 export type ExperimentalTaskSettingsGetOperation<E = never> = () => Effect.Effect<ExperimentalTaskSettingsGetOutput, E>
 
 export type ExperimentalTaskSettingsUpdateInput = {
+  readonly orchestratorModel?: Model.Ref | null | undefined
   readonly planModel?: Model.Ref | null | undefined
   readonly implementModel?: Model.Ref | null | undefined
   readonly reviewModel?: Model.Ref | null | undefined
@@ -2832,6 +2834,116 @@ export type ExperimentalTaskSettingsUpdateOutput = Task.Settings
 export type ExperimentalTaskSettingsUpdateOperation<E = never> = (
   input?: ExperimentalTaskSettingsUpdateInput,
 ) => Effect.Effect<ExperimentalTaskSettingsUpdateOutput, E>
+
+export type ExperimentalTaskProjectSettingsGetInput = { readonly projectID: Project.ID }
+export type ExperimentalTaskProjectSettingsGetOutput = Task.ProjectSettings
+export type ExperimentalTaskProjectSettingsGetOperation<E = never> = (
+  input: ExperimentalTaskProjectSettingsGetInput,
+) => Effect.Effect<ExperimentalTaskProjectSettingsGetOutput, E>
+
+export type ExperimentalTaskProjectSettingsUpdateInput = {
+  readonly projectID: Project.ID
+  readonly orchestratorModel?: Model.Ref | null | undefined
+  readonly planModel?: Model.Ref | null | undefined
+  readonly implementModel?: Model.Ref | null | undefined
+  readonly reviewModel?: Model.Ref | null | undefined
+  readonly qaModel?: Model.Ref | null | undefined
+  readonly describeModel?: Model.Ref | null | undefined
+}
+export type ExperimentalTaskProjectSettingsUpdateOutput = Task.ProjectSettings
+export type ExperimentalTaskProjectSettingsUpdateOperation<E = never> = (
+  input: ExperimentalTaskProjectSettingsUpdateInput,
+) => Effect.Effect<ExperimentalTaskProjectSettingsUpdateOutput, E>
+
+export type ExperimentalWikiSettingsGetOutput = Wiki.Settings
+export type ExperimentalWikiSettingsGetOperation<E = never> = () => Effect.Effect<ExperimentalWikiSettingsGetOutput, E>
+
+export type ExperimentalWikiSettingsUpdateInput = { readonly autoCurate?: boolean | undefined }
+export type ExperimentalWikiSettingsUpdateOutput = Wiki.Settings
+export type ExperimentalWikiSettingsUpdateOperation<E = never> = (
+  input?: ExperimentalWikiSettingsUpdateInput,
+) => Effect.Effect<ExperimentalWikiSettingsUpdateOutput, E>
+
+export type ExperimentalWikiPageListInput = { readonly projectID: Project.ID }
+export type ExperimentalWikiPageListOutput = ReadonlyArray<Wiki.PageSummary>
+export type ExperimentalWikiPageListOperation<E = never> = (
+  input: ExperimentalWikiPageListInput,
+) => Effect.Effect<ExperimentalWikiPageListOutput, E>
+
+export type ExperimentalWikiSearchInput = {
+  readonly projectID: Project.ID
+  readonly query: string
+  readonly limit?: number | undefined
+}
+export type ExperimentalWikiSearchOutput = ReadonlyArray<Wiki.SearchHit>
+export type ExperimentalWikiSearchOperation<E = never> = (
+  input: ExperimentalWikiSearchInput,
+) => Effect.Effect<ExperimentalWikiSearchOutput, E>
+
+export type ExperimentalWikiPageGetInput = { readonly projectID: Project.ID; readonly slug: string }
+export type ExperimentalWikiPageGetOutput = Wiki.Page
+export type ExperimentalWikiPageGetOperation<E = never> = (
+  input: ExperimentalWikiPageGetInput,
+) => Effect.Effect<ExperimentalWikiPageGetOutput, E>
+
+export type ExperimentalWikiPageCreateInput = {
+  readonly projectID: Project.ID
+  readonly slug?: string | undefined
+  readonly title: string
+  readonly summary: string
+  readonly content: string
+}
+export type ExperimentalWikiPageCreateOutput = Wiki.Page
+export type ExperimentalWikiPageCreateOperation<E = never> = (
+  input: ExperimentalWikiPageCreateInput,
+) => Effect.Effect<ExperimentalWikiPageCreateOutput, E>
+
+export type ExperimentalWikiPageUpdateInput = {
+  readonly projectID: Project.ID
+  readonly slug: string
+  readonly title?: string | undefined
+  readonly summary?: string | undefined
+  readonly content?: string | undefined
+  readonly baseVersion: number
+}
+export type ExperimentalWikiPageUpdateOutput = Wiki.Page
+export type ExperimentalWikiPageUpdateOperation<E = never> = (
+  input: ExperimentalWikiPageUpdateInput,
+) => Effect.Effect<ExperimentalWikiPageUpdateOutput, E>
+
+export type ExperimentalWikiPageDeleteInput = { readonly projectID: Project.ID; readonly slug: string }
+export type ExperimentalWikiPageDeleteOutput = void
+export type ExperimentalWikiPageDeleteOperation<E = never> = (
+  input: ExperimentalWikiPageDeleteInput,
+) => Effect.Effect<ExperimentalWikiPageDeleteOutput, E>
+
+export type ExperimentalWikiProposalListInput = {
+  readonly projectID: Project.ID
+  readonly status?: Wiki.ProposalStatus | undefined
+}
+export type ExperimentalWikiProposalListOutput = ReadonlyArray<Wiki.Proposal>
+export type ExperimentalWikiProposalListOperation<E = never> = (
+  input: ExperimentalWikiProposalListInput,
+) => Effect.Effect<ExperimentalWikiProposalListOutput, E>
+
+export type ExperimentalWikiProposalAcceptInput = {
+  readonly projectID: Project.ID
+  readonly proposalID: Wiki.ProposalID
+}
+export type ExperimentalWikiProposalAcceptOutput = Wiki.Proposal
+export type ExperimentalWikiProposalAcceptOperation<E = never> = (
+  input: ExperimentalWikiProposalAcceptInput,
+) => Effect.Effect<ExperimentalWikiProposalAcceptOutput, E>
+
+export type ExperimentalWikiProposalRejectInput = {
+  readonly projectID: Project.ID
+  readonly proposalID: Wiki.ProposalID
+  readonly reason?: string | undefined
+}
+export type ExperimentalWikiProposalRejectOutput = Wiki.Proposal
+export type ExperimentalWikiProposalRejectOperation<E = never> = (
+  input: ExperimentalWikiProposalRejectInput,
+) => Effect.Effect<ExperimentalWikiProposalRejectOutput, E>
 
 export type ExperimentalArtifactsProvidersInput = {
   readonly location?: { readonly directory?: string | undefined } | undefined
@@ -3224,6 +3336,29 @@ export interface ExperimentalApi<E = never> {
     readonly settings: {
       readonly get: ExperimentalTaskSettingsGetOperation<E>
       readonly update: ExperimentalTaskSettingsUpdateOperation<E>
+    }
+    readonly projectSettings: {
+      readonly get: ExperimentalTaskProjectSettingsGetOperation<E>
+      readonly update: ExperimentalTaskProjectSettingsUpdateOperation<E>
+    }
+  }
+  readonly wiki: {
+    readonly settings: {
+      readonly get: ExperimentalWikiSettingsGetOperation<E>
+      readonly update: ExperimentalWikiSettingsUpdateOperation<E>
+    }
+    readonly page: {
+      readonly list: ExperimentalWikiPageListOperation<E>
+      readonly get: ExperimentalWikiPageGetOperation<E>
+      readonly create: ExperimentalWikiPageCreateOperation<E>
+      readonly update: ExperimentalWikiPageUpdateOperation<E>
+      readonly delete: ExperimentalWikiPageDeleteOperation<E>
+    }
+    readonly search: ExperimentalWikiSearchOperation<E>
+    readonly proposal: {
+      readonly list: ExperimentalWikiProposalListOperation<E>
+      readonly accept: ExperimentalWikiProposalAcceptOperation<E>
+      readonly reject: ExperimentalWikiProposalRejectOperation<E>
     }
   }
   readonly artifacts: {

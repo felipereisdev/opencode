@@ -4510,6 +4510,7 @@ declare module "opencode:plugin" {
     sizing?: TaskSizing
     plan?: string
     subtasks: TaskSubtask[]
+    report?: string
     comments: number
     attachments: number
     time: {
@@ -4520,12 +4521,23 @@ declare module "opencode:plugin" {
 
   export type TaskMode = "direct" | "split"
 
+  export type TaskProjectSettings = {
+    projectID: ProjectID
+    orchestratorModel?: ModelRef
+    planModel?: ModelRef
+    implementModel?: ModelRef
+    reviewModel?: ModelRef
+    qaModel?: ModelRef
+    describeModel?: ModelRef
+  }
+
   export type TaskPullRequest = {
     url: string
     number?: number
   }
 
   export type TaskSettings = {
+    orchestratorModel?: ModelRef
     planModel?: ModelRef
     implementModel?: ModelRef
     reviewModel?: ModelRef
@@ -4760,6 +4772,83 @@ declare module "opencode:plugin" {
   }
 
   export type WebsearchUpdated = _Event1<"websearch.updated", unknown>
+
+  export type WikiAuthor = "agent" | "user"
+
+  export type WikiDecision = {
+    by: "user" | "jev"
+    detail?: string
+  }
+
+  export type WikiPage = {
+    id: WikiPageID
+    projectID: ProjectID
+    slug: string
+    title: string
+    summary: string
+    version: number
+    time: {
+      created: number
+      updated: number
+    }
+    content: string
+  }
+
+  export type WikiPageID = string
+
+  export type WikiPageSummary = {
+    id: WikiPageID
+    projectID: ProjectID
+    slug: string
+    title: string
+    summary: string
+    version: number
+    time: {
+      created: number
+      updated: number
+    }
+  }
+
+  export type WikiProposal = {
+    id: WikiProposalID
+    projectID: ProjectID
+    kind: WikiProposalKind
+    pageID?: WikiPageID
+    slug: string
+    title: string
+    summary: string
+    content: string
+    baseVersion?: number
+    rationale: string
+    status: WikiProposalStatus
+    author: WikiAuthor
+    sessionID?: SessionID
+    taskID?: string
+    decision?: WikiDecision
+    time: {
+      created: number
+      updated: number
+    }
+  }
+
+  export type WikiProposalID = string
+
+  export type WikiProposalKind = "create" | "update" | "delete"
+
+  export type WikiProposalStatus = "pending" | "accepted" | "rejected"
+
+  export type WikiSearchHit = {
+    slug: string
+    title: string
+    summary: string
+    section?: string
+    snippet: string
+    score: number | "Infinity" | "-Infinity" | "NaN"
+  }
+
+  export type WikiSettings = {
+    autoCurate: boolean
+  }
 
   export type WorkspaceID = string
 
@@ -5734,9 +5823,24 @@ declare module "opencode:plugin" {
         list: (input?: {
           directory?: string
         }) => Promise<TaskInfo[]>
+        projectSettings: {
+          get: (input: {
+            projectID: string
+          }) => Promise<TaskProjectSettings>
+          update: (input: {
+            projectID: string
+            orchestratorModel?: ModelRef | null
+            planModel?: ModelRef | null
+            implementModel?: ModelRef | null
+            reviewModel?: ModelRef | null
+            qaModel?: ModelRef | null
+            describeModel?: ModelRef | null
+          }) => Promise<TaskProjectSettings>
+        }
         settings: {
           get: (input?: {}) => Promise<TaskSettings>
           update: (input?: {
+            orchestratorModel?: ModelRef | null
             planModel?: ModelRef | null
             implementModel?: ModelRef | null
             reviewModel?: ModelRef | null
@@ -5782,6 +5886,62 @@ declare module "opencode:plugin" {
         }) => Promise<{
           transport: VoiceTransport
         }>
+      }
+      wiki: {
+        page: {
+          create: (input: {
+            projectID: string
+            slug?: string
+            title: string
+            summary: string
+            content: string
+          }) => Promise<WikiPage>
+          delete: (input: {
+            projectID: string
+            slug: string
+          }) => Promise<void>
+          get: (input: {
+            projectID: string
+            slug: string
+          }) => Promise<WikiPage>
+          list: (input: {
+            projectID: string
+          }) => Promise<WikiPageSummary[]>
+          update: (input: {
+            projectID: string
+            slug: string
+            title?: string
+            summary?: string
+            content?: string
+            baseVersion: number
+          }) => Promise<WikiPage>
+        }
+        proposal: {
+          accept: (input: {
+            projectID: string
+            proposalID: string
+          }) => Promise<WikiProposal>
+          list: (input: {
+            projectID: string
+            status?: "pending" | "accepted" | "rejected"
+          }) => Promise<WikiProposal[]>
+          reject: (input: {
+            projectID: string
+            proposalID: string
+            reason?: string
+          }) => Promise<WikiProposal>
+        }
+        search: (input: {
+          projectID: string
+          query: string
+          limit?: number
+        }) => Promise<WikiSearchHit[]>
+        settings: {
+          get: (input?: {}) => Promise<WikiSettings>
+          update: (input?: {
+            autoCurate?: boolean
+          }) => Promise<WikiSettings>
+        }
       }
     }
     file: {

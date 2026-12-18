@@ -64,6 +64,7 @@ import { Ripgrep } from "../ripgrep.js"
 import { RipgrepBinary } from "../ripgrep/binary.js"
 import { Automation } from "../automation.js"
 import { Task } from "../task.js"
+import { Wiki } from "../wiki.js"
 import { Session } from "../session.js"
 import { SessionCompaction } from "../session/compaction.js"
 import { SessionContext } from "../session/context.js"
@@ -97,6 +98,8 @@ import { ReadTool } from "../tool/plugin/read.js"
 import { ArtifactTools } from "../tool/plugin/artifact.js"
 import { AutomationTools } from "../tool/plugin/automation.js"
 import { BoardTools } from "../tool/plugin/board.js"
+import { BoardOrchestratorTools } from "../tool/plugin/board-orchestrator.js"
+import { WikiTools } from "../tool/plugin/wiki.js"
 import { CrossSessionTools } from "../tool/plugin/cross-session.js"
 import { SessionInterruptTool } from "../tool/plugin/session-interrupt.js"
 import { CancelTool } from "../tool/plugin/cancel.js"
@@ -124,6 +127,7 @@ import { IdentityPlugin } from "./identity.js"
 import { ForkNoticePlugin } from "./fork-notice.js"
 import { HomeMemoryPlugin } from "./home-memory.js"
 import { PlanPlugin } from "./plan.js"
+import { BoardAgentsPlugin } from "./board.js"
 import { GoalPlugin } from "./goal.js"
 import { ModelsDevPlugin } from "./models-dev.js"
 import { McpCodeModeDefaultsPlugin } from "./mcp-codemode-defaults.js"
@@ -196,6 +200,7 @@ const nodes = [
   RipgrepBinary.node,
   Automation.node,
   Task.node,
+  Wiki.node,
   Session.node,
   SessionCompaction.node,
   SessionContext.node,
@@ -237,6 +242,7 @@ const pre = [
   ForkNoticePlugin.Plugin,
   HomeMemoryPlugin.Plugin,
   PlanPlugin.Plugin,
+  BoardAgentsPlugin.Plugin,
   CommandPlugin.Plugin,
   GoalPlugin.Plugin,
   SkillPlugin.Plugin,
@@ -263,6 +269,8 @@ const pre = [
   ArtifactTools.Plugin,
   AutomationTools.Plugin,
   BoardTools.Plugin,
+  BoardOrchestratorTools.Plugin,
+  WikiTools.Plugin,
   CancelTool.Plugin,
   WaitTool.Plugin,
   CdTool.Plugin,

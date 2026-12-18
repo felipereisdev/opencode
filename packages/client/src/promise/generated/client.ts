@@ -327,6 +327,31 @@ import type {
   ExperimentalTaskSettingsGetOutput,
   ExperimentalTaskSettingsUpdateInput,
   ExperimentalTaskSettingsUpdateOutput,
+  ExperimentalTaskProjectSettingsGetInput,
+  ExperimentalTaskProjectSettingsGetOutput,
+  ExperimentalTaskProjectSettingsUpdateInput,
+  ExperimentalTaskProjectSettingsUpdateOutput,
+  ExperimentalWikiSettingsGetOutput,
+  ExperimentalWikiSettingsUpdateInput,
+  ExperimentalWikiSettingsUpdateOutput,
+  ExperimentalWikiPageListInput,
+  ExperimentalWikiPageListOutput,
+  ExperimentalWikiSearchInput,
+  ExperimentalWikiSearchOutput,
+  ExperimentalWikiPageGetInput,
+  ExperimentalWikiPageGetOutput,
+  ExperimentalWikiPageCreateInput,
+  ExperimentalWikiPageCreateOutput,
+  ExperimentalWikiPageUpdateInput,
+  ExperimentalWikiPageUpdateOutput,
+  ExperimentalWikiPageDeleteInput,
+  ExperimentalWikiPageDeleteOutput,
+  ExperimentalWikiProposalListInput,
+  ExperimentalWikiProposalListOutput,
+  ExperimentalWikiProposalAcceptInput,
+  ExperimentalWikiProposalAcceptOutput,
+  ExperimentalWikiProposalRejectInput,
+  ExperimentalWikiProposalRejectOutput,
   ExperimentalArtifactsProvidersInput,
   ExperimentalArtifactsProvidersOutput,
   ExperimentalArtifactsListInput,
@@ -2207,6 +2232,7 @@ export function make(options: ClientOptions) {
                 method: "PATCH",
                 path: `/api/experimental/board/settings`,
                 body: {
+                  orchestratorModel: input?.["orchestratorModel"],
                   planModel: input?.["planModel"],
                   implementModel: input?.["implementModel"],
                   reviewModel: input?.["reviewModel"],
@@ -2217,6 +2243,183 @@ export function make(options: ClientOptions) {
                   autoPublish: input?.["autoPublish"],
                   jevKey: input?.["jevKey"],
                 },
+                successStatus: 200,
+                declaredStatuses: [400, 401, 404],
+                empty: false,
+              },
+              requestOptions,
+            ).then((value) => value.data),
+        },
+        projectSettings: {
+          get: (input: ExperimentalTaskProjectSettingsGetInput, requestOptions?: RequestOptions) =>
+            request<{ readonly data: ExperimentalTaskProjectSettingsGetOutput }>(
+              {
+                method: "GET",
+                path: `/api/experimental/board/project/${encodeURIComponent(input.projectID)}/settings`,
+                successStatus: 200,
+                declaredStatuses: [400, 401, 404],
+                empty: false,
+              },
+              requestOptions,
+            ).then((value) => value.data),
+          update: (input: ExperimentalTaskProjectSettingsUpdateInput, requestOptions?: RequestOptions) =>
+            request<{ readonly data: ExperimentalTaskProjectSettingsUpdateOutput }>(
+              {
+                method: "PATCH",
+                path: `/api/experimental/board/project/${encodeURIComponent(input.projectID)}/settings`,
+                body: {
+                  orchestratorModel: input["orchestratorModel"],
+                  planModel: input["planModel"],
+                  implementModel: input["implementModel"],
+                  reviewModel: input["reviewModel"],
+                  qaModel: input["qaModel"],
+                  describeModel: input["describeModel"],
+                },
+                successStatus: 200,
+                declaredStatuses: [400, 401, 404],
+                empty: false,
+              },
+              requestOptions,
+            ).then((value) => value.data),
+        },
+      },
+      wiki: {
+        settings: {
+          get: (requestOptions?: RequestOptions) =>
+            request<{ readonly data: ExperimentalWikiSettingsGetOutput }>(
+              {
+                method: "GET",
+                path: `/api/experimental/wiki/settings`,
+                successStatus: 200,
+                declaredStatuses: [400, 401, 404],
+                empty: false,
+              },
+              requestOptions,
+            ).then((value) => value.data),
+          update: (input?: ExperimentalWikiSettingsUpdateInput, requestOptions?: RequestOptions) =>
+            request<{ readonly data: ExperimentalWikiSettingsUpdateOutput }>(
+              {
+                method: "PATCH",
+                path: `/api/experimental/wiki/settings`,
+                body: { autoCurate: input?.["autoCurate"] },
+                successStatus: 200,
+                declaredStatuses: [400, 401, 404],
+                empty: false,
+              },
+              requestOptions,
+            ).then((value) => value.data),
+        },
+        page: {
+          list: (input: ExperimentalWikiPageListInput, requestOptions?: RequestOptions) =>
+            request<{ readonly data: ExperimentalWikiPageListOutput }>(
+              {
+                method: "GET",
+                path: `/api/experimental/wiki/${encodeURIComponent(input.projectID)}/page`,
+                successStatus: 200,
+                declaredStatuses: [400, 401, 404],
+                empty: false,
+              },
+              requestOptions,
+            ).then((value) => value.data),
+          get: (input: ExperimentalWikiPageGetInput, requestOptions?: RequestOptions) =>
+            request<{ readonly data: ExperimentalWikiPageGetOutput }>(
+              {
+                method: "GET",
+                path: `/api/experimental/wiki/${encodeURIComponent(input.projectID)}/page/${encodeURIComponent(input.slug)}`,
+                successStatus: 200,
+                declaredStatuses: [400, 401, 404],
+                empty: false,
+              },
+              requestOptions,
+            ).then((value) => value.data),
+          create: (input: ExperimentalWikiPageCreateInput, requestOptions?: RequestOptions) =>
+            request<{ readonly data: ExperimentalWikiPageCreateOutput }>(
+              {
+                method: "POST",
+                path: `/api/experimental/wiki/${encodeURIComponent(input.projectID)}/page`,
+                body: {
+                  slug: input["slug"],
+                  title: input["title"],
+                  summary: input["summary"],
+                  content: input["content"],
+                },
+                successStatus: 200,
+                declaredStatuses: [400, 401, 404],
+                empty: false,
+              },
+              requestOptions,
+            ).then((value) => value.data),
+          update: (input: ExperimentalWikiPageUpdateInput, requestOptions?: RequestOptions) =>
+            request<{ readonly data: ExperimentalWikiPageUpdateOutput }>(
+              {
+                method: "PATCH",
+                path: `/api/experimental/wiki/${encodeURIComponent(input.projectID)}/page/${encodeURIComponent(input.slug)}`,
+                body: {
+                  title: input["title"],
+                  summary: input["summary"],
+                  content: input["content"],
+                  baseVersion: input["baseVersion"],
+                },
+                successStatus: 200,
+                declaredStatuses: [400, 401, 404],
+                empty: false,
+              },
+              requestOptions,
+            ).then((value) => value.data),
+          delete: (input: ExperimentalWikiPageDeleteInput, requestOptions?: RequestOptions) =>
+            request<ExperimentalWikiPageDeleteOutput>(
+              {
+                method: "DELETE",
+                path: `/api/experimental/wiki/${encodeURIComponent(input.projectID)}/page/${encodeURIComponent(input.slug)}`,
+                successStatus: 204,
+                declaredStatuses: [400, 401, 404],
+                empty: true,
+              },
+              requestOptions,
+            ),
+        },
+        search: (input: ExperimentalWikiSearchInput, requestOptions?: RequestOptions) =>
+          request<{ readonly data: ExperimentalWikiSearchOutput }>(
+            {
+              method: "GET",
+              path: `/api/experimental/wiki/${encodeURIComponent(input.projectID)}/search`,
+              query: { query: input["query"], limit: input["limit"] },
+              successStatus: 200,
+              declaredStatuses: [400, 401, 404],
+              empty: false,
+            },
+            requestOptions,
+          ).then((value) => value.data),
+        proposal: {
+          list: (input: ExperimentalWikiProposalListInput, requestOptions?: RequestOptions) =>
+            request<{ readonly data: ExperimentalWikiProposalListOutput }>(
+              {
+                method: "GET",
+                path: `/api/experimental/wiki/${encodeURIComponent(input.projectID)}/proposal`,
+                query: { status: input["status"] },
+                successStatus: 200,
+                declaredStatuses: [400, 401, 404],
+                empty: false,
+              },
+              requestOptions,
+            ).then((value) => value.data),
+          accept: (input: ExperimentalWikiProposalAcceptInput, requestOptions?: RequestOptions) =>
+            request<{ readonly data: ExperimentalWikiProposalAcceptOutput }>(
+              {
+                method: "POST",
+                path: `/api/experimental/wiki/${encodeURIComponent(input.projectID)}/proposal/${encodeURIComponent(input.proposalID)}/accept`,
+                successStatus: 200,
+                declaredStatuses: [400, 401, 404],
+                empty: false,
+              },
+              requestOptions,
+            ).then((value) => value.data),
+          reject: (input: ExperimentalWikiProposalRejectInput, requestOptions?: RequestOptions) =>
+            request<{ readonly data: ExperimentalWikiProposalRejectOutput }>(
+              {
+                method: "POST",
+                path: `/api/experimental/wiki/${encodeURIComponent(input.projectID)}/proposal/${encodeURIComponent(input.proposalID)}/reject`,
+                body: { reason: input["reason"] },
                 successStatus: 200,
                 declaredStatuses: [400, 401, 404],
                 empty: false,

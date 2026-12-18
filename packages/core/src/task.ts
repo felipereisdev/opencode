@@ -1,7 +1,7 @@
 export * as Task from "./task.js"
 
 import { asc, count, eq, inArray } from "drizzle-orm"
-import { Clock, Context, DateTime, Effect, FiberMap, Layer, Result, Schema, Semaphore, Stream } from "effect"
+import { Clock, Context, DateTime, Effect, FiberMap, Layer, Option, Result, Schema, Semaphore, Stream } from "effect"
 import { HttpClient } from "effect/http"
 import { ChildProcess } from "effect/process"
 import { Node, makeGlobalNode } from "@opencode/util/effect/app-node"
@@ -9,8 +9,8 @@ import { httpClient } from "@opencode/util/effect/app-node-platform"
 import { LayerNode } from "@opencode/util/effect/layer-node"
 import { AppProcess } from "@opencode/util/process"
 import { Agent } from "@opencode/schema/agent"
-import { Integration } from "@opencode/schema/integration"
 import type { Model } from "@opencode/schema/model"
+import type { ProjectID } from "@opencode/schema/project-id"
 import {
   Attachment,
   AttachmentID,
@@ -23,7 +23,10 @@ import {
   CreateInput,
   ID,
   Info,
+  Mode,
   pendingStages,
+  ProjectSettings,
+  ProjectSettingsInput,
   PullRequest,
   Settings,
   SettingsInput,
@@ -37,13 +40,17 @@ import {
 import { BlobStore } from "./blob-store.js"
 import { Credential } from "./credential.js"
 import { Database } from "./database/database.js"
+import { Job } from "./job.js"
 import { KV } from "./kv.js"
 import { Project } from "./project.js"
 import { AbsolutePath } from "./schema.js"
 import { Session } from "./session.js"
+import { SessionBackground } from "./session/background.js"
 import { SessionMessage } from "./session/message.js"
 import { SessionSchema } from "./session/schema.js"
+import { SessionStopTree } from "./session/stop-tree.js"
 import { Jev } from "./task/jev.js"
+import { TaskOrchestration } from "./task/orchestration.js"
 import * as Prompts from "./task/prompts.js"
 import { TaskAttachmentTable, TaskCommentTable, TaskTable } from "./task/sql.js"
 import { Worktree } from "./worktree.js"
@@ -60,6 +67,9 @@ export {
   CreateInput,
   ID,
   Info,
+  Mode,
+  ProjectSettings,
+  ProjectSettingsInput,
   PullRequest,
   Settings,
   SettingsInput,
@@ -98,7 +108,7 @@ export interface Interface {
   readonly start: (id: ID) => Effect.Effect<Info, NotFoundError | InvalidError>
   /** Approves the plan, which queues the remaining stages, or the result, which publishes the pull request. */
   readonly approve: (id: ID) => Effect.Effect<Info, NotFoundError | InvalidError>
-  /** Interrupts a running task and marks it failed, so it can be retried. */
+  /** Stops a running task's orchestrator Session and its subagents and marks it failed, so it can be retried. */
   readonly stop: (id: ID) => Effect.Effect<Info, NotFoundError | InvalidError>
   /** Has an agent rewrite the description as a functional description, in the background. */
   readonly describe: (id: ID) => Effect.Effect<Info, NotFoundError | InvalidError>
@@ -112,8 +122,69 @@ export interface Interface {
   readonly settings: Effect.Effect<Settings>
   /** Saves board settings. A new Jev key is tested first and rejected if Jev refuses it. */
   readonly configure: (input: SettingsInput) => Effect.Effect<Settings, InvalidError>
+  /** A project's own models, which override the board's role by role. */
+  readonly projectSettings: (projectID: ProjectID) => Effect.Effect<ProjectSettings, InvalidError>
+  /** Saves a project's models; null clears an override. */
+  readonly configureProject: (
+    projectID: ProjectID,
+    input: ProjectSettingsInput,
+  ) => Effect.Effect<ProjectSettings, InvalidError>
   /** Runs queued tasks until the server stops. */
   readonly run: Effect.Effect<void>
+  readonly orchestration: Orchestration
+}
+
+/** What the orchestrator submits as the plan. */
+export interface PlanSubmit {
+  /** The plan's text, unless `plannerSessionID` names the planner whose last message is the plan. */
+  readonly plan?: string
+  readonly plannerSessionID?: SessionSchema.ID
+  readonly mode: Mode
+  readonly subtasks: ReadonlyArray<{ readonly id: string; readonly title: string }>
+}
+
+/**
+ * What a task's orchestrator Session does to its task, through its board tools. Each operation acts only on the
+ * running task whose orchestrator Session `sessionID` is, and fails with the reason the orchestrator reads otherwise.
+ */
+export interface Orchestration {
+  /** The task whose orchestrator Session this is, whatever its status. */
+  readonly bySession: (sessionID: SessionSchema.ID) => Effect.Effect<Info | undefined>
+  /** A role's model for the task: the task's, the project's, the board's, then the fallbacks. */
+  readonly modelFor: (task: Info, role: Role) => Effect.Effect<Model.Ref | undefined>
+  /** Stores the plan and runs the plan gate; not approved, the task waits for the person. */
+  readonly submitPlan: (
+    sessionID: SessionSchema.ID,
+    input: PlanSubmit,
+  ) => Effect.Effect<{ readonly task: Info; readonly approved: boolean }, InvalidError>
+  readonly updateSubtask: (
+    sessionID: SessionSchema.ID,
+    input: { readonly id: string; readonly state: TaskOrchestration.SubtaskState; readonly note?: string },
+  ) => Effect.Effect<Info, InvalidError>
+  /** Commits the worktree as the subtask, with its title as the subject. */
+  readonly commitSubtask: (
+    sessionID: SessionSchema.ID,
+    id: string,
+  ) => Effect.Effect<{ readonly task: Info; readonly commit?: string }, InvalidError>
+  readonly stage: (
+    sessionID: SessionSchema.ID,
+    stage: TaskOrchestration.StageInput,
+  ) => Effect.Effect<Info, InvalidError>
+  /** Stores QA's report and runs the publish gate. */
+  readonly finish: (
+    sessionID: SessionSchema.ID,
+    input: { readonly status: "ready" | "blocked"; readonly report: string },
+  ) => Effect.Effect<{ readonly task: Info; readonly publishing: boolean; readonly blocked: boolean }, InvalidError>
+  readonly fail: (sessionID: SessionSchema.ID, reason: string) => Effect.Effect<Info, InvalidError>
+  /** Whether Jev is enabled: a key is saved and the board's autonomy is not "off". */
+  readonly jevEnabled: Effect.Effect<boolean>
+  /**
+   * Asks Jev a board Session's single-choice question: the orchestrator's or a role's. Each call becomes a comment
+   * by Jev on the task. Fails when Jev is disabled or the Session runs no task.
+   */
+  readonly ask: (sessionID: SessionSchema.ID, inquiry: Jev.Inquiry) => Effect.Effect<Jev.Answer, InvalidError>
+  /** Records a role's subagent Session on the subtask it works on. */
+  readonly recordChild: (sessionID: SessionSchema.ID, agent: string, childID: SessionSchema.ID) => Effect.Effect<void>
 }
 
 /** Who wrote a comment or added an attachment. Defaults to the person. */
@@ -129,10 +200,8 @@ const CONCURRENCY = 2
 const POLL = "2 seconds"
 
 const PLAN = Agent.ID.make("plan")
-const BUILD = Agent.ID.make("build")
-
-/** Review rounds a subtask gets before the task fails and waits for the person. */
-const REVIEW_ROUNDS = 3
+/** How long the orchestrator's Session must stay quiet between checks before the run reads the task. */
+const SETTLE = "1 second"
 
 type Row = typeof TaskTable.$inferSelect
 
@@ -159,6 +228,7 @@ const toInfo = (row: Row, counts: Counts = { comments: 0, attachments: 0 }): Inf
   sizing: row.sizing ?? undefined,
   plan: row.plan ?? undefined,
   subtasks: row.subtasks ?? [],
+  report: row.report ?? undefined,
   comments: counts.comments,
   attachments: counts.attachments,
   time: { created: DateTime.makeUnsafe(row.time_created), updated: DateTime.makeUnsafe(row.time_updated) },
@@ -184,14 +254,15 @@ const toAttachment = (row: typeof TaskAttachmentTable.$inferSelect): Attachment 
   time: { created: DateTime.makeUnsafe(row.time_created) },
 })
 
-const SETTINGS_KEY = "board:settings"
-const JEV = Integration.ID.make("board.jev")
+const SETTINGS_KEY = Jev.SETTINGS_KEY
+const JEV = Jev.INTEGRATION
 /** Attachments larger than this, together, stay out of the plan prompt; the agent still sees their names. */
 const PROMPT_FILES_LIMIT = 15 * 1024 * 1024
 
 const StoredSettings = Schema.Struct({
   /** Before models were set per stage: the one model every stage ran with. */
   model: Settings.fields.planModel,
+  orchestratorModel: Settings.fields.orchestratorModel,
   planModel: Settings.fields.planModel,
   implementModel: Settings.fields.implementModel,
   reviewModel: Settings.fields.reviewModel,
@@ -204,6 +275,76 @@ const StoredSettings = Schema.Struct({
 type StoredSettings = typeof StoredSettings.Type
 const isStoredSettings = Schema.is(StoredSettings)
 const defaultSettings: StoredSettings = { autonomy: "off", autoApprovePlan: false, autoPublish: false }
+
+const projectKey = (projectID: ProjectID) => `board:project:${projectID}`
+const StoredProjectModels = Schema.Struct({
+  orchestratorModel: Settings.fields.orchestratorModel,
+  planModel: Settings.fields.planModel,
+  implementModel: Settings.fields.implementModel,
+  reviewModel: Settings.fields.reviewModel,
+  qaModel: Settings.fields.qaModel,
+  describeModel: Settings.fields.describeModel,
+})
+const isStoredProjectModels = Schema.is(StoredProjectModels)
+
+/** The model of each role: the orchestrator, the board's stages and the description writer. */
+export type RoleModels = typeof StoredProjectModels.Type
+
+/** Each role's model is the project's override, else the board's. */
+export const mergeModels = (board: RoleModels, project: RoleModels): RoleModels => ({
+  orchestratorModel: project.orchestratorModel ?? board.orchestratorModel,
+  planModel: project.planModel ?? board.planModel,
+  implementModel: project.implementModel ?? board.implementModel,
+  reviewModel: project.reviewModel ?? board.reviewModel,
+  qaModel: project.qaModel ?? board.qaModel,
+  describeModel: project.describeModel ?? board.describeModel,
+})
+
+/**
+ * The model `stage` runs with: the task's own, else the stage's, else the nearest earlier stage's. Undefined only
+ * when no stage up to this one names a model, so the Session still has the server's default.
+ */
+export const stageModel = (models: RoleModels, stage: Stage, task?: Model.Ref): Model.Ref | undefined => {
+  if (task) return task
+  const byStage = {
+    plan: models.planModel,
+    implement: models.implementModel,
+    review: models.reviewModel,
+    qa: models.qaModel,
+  }
+  const upTo = STAGES.slice(0, STAGES.indexOf(stage) + 1).reverse()
+  return upTo.map((s) => byStage[s]).find((ref) => ref !== undefined)
+}
+
+/** The description writer's model: its own, else the plan's. */
+export const describeModel = (models: RoleModels, task?: Model.Ref): Model.Ref | undefined =>
+  models.describeModel ?? stageModel(models, "plan", task)
+
+/**
+ * The orchestrator's model: its own, else the plan's (which the task's own model overrides). It never feeds the
+ * stages' fallback, so a cheap coordinator does not make the roles cheap.
+ */
+export const orchestratorModel = (models: RoleModels, task?: Model.Ref): Model.Ref | undefined =>
+  models.orchestratorModel ?? stageModel(models, "plan", task)
+
+/** The roles of a task: the orchestrator, which runs the task's Session, and each stage's subagent. */
+export type Role = "orchestrator" | Stage
+
+/** A role's model; see `orchestratorModel` and `stageModel`. */
+export const roleModel = (models: RoleModels, role: Role, task?: Model.Ref): Model.Ref | undefined =>
+  role === "orchestrator" ? orchestratorModel(models, task) : stageModel(models, role, task)
+
+/** The primary agent of a task's Session, and the subagent of each stage. */
+export const ORCHESTRATOR = Agent.ID.make("board-orchestrator")
+export const ROLE_AGENTS = {
+  plan: Agent.ID.make("board-planner"),
+  implement: Agent.ID.make("board-implementer"),
+  review: Agent.ID.make("board-reviewer"),
+  qa: Agent.ID.make("board-qa"),
+} as const satisfies Record<Stage, Agent.ID>
+
+/** The stage a board role agent works on, if the agent is one. */
+export const roleOf = (agent: string): Stage | undefined => STAGES.find((stage) => ROLE_AGENTS[stage] === agent)
 
 const branchName = (task: Info) => {
   const slug = task.title
@@ -232,6 +373,10 @@ const layer = Layer.effect(
     const runs = yield* FiberMap.make<ID>()
     const writing = yield* FiberMap.make<ID>()
     const writes = yield* Semaphore.make(1)
+    const jobs = yield* Job.Service
+    const { stopTree } = SessionStopTree.make(sessions, jobs)
+    /** Why a failed task was started again, for the orchestrator's resume message. Lost on restart, which says so. */
+    const reasons = new Map<ID, string>()
 
     const row = (id: ID) => db.select().from(TaskTable).where(eq(TaskTable.id, id)).get().pipe(Effect.orDie)
 
@@ -307,6 +452,8 @@ const layer = Layer.effect(
       Effect.map((list) => list.find((entry) => entry.value.type === "key")),
       Effect.map((entry) => (entry?.value.type === "key" ? entry.value.key : undefined)),
     )
+    /** Jev's key while Jev is enabled; see `Jev.enabledKey`. Every Jev decision checks it. */
+    const jevEnabled = Jev.enabledKey(kv, credentials)
     const settings = Effect.gen(function* () {
       return { ...(yield* stored), jevKey: (yield* jevKey) !== undefined } satisfies Settings
     })
@@ -325,6 +472,8 @@ const layer = Layer.effect(
       if (input.jevKey === null) for (const entry of yield* credentials.list(JEV)) yield* credentials.remove(entry.id)
       const current = yield* stored
       const next: StoredSettings = {
+        orchestratorModel:
+          input.orchestratorModel === null ? undefined : (input.orchestratorModel ?? current.orchestratorModel),
         planModel: input.planModel === null ? undefined : (input.planModel ?? current.planModel),
         implementModel: input.implementModel === null ? undefined : (input.implementModel ?? current.implementModel),
         reviewModel: input.reviewModel === null ? undefined : (input.reviewModel ?? current.reviewModel),
@@ -336,6 +485,44 @@ const layer = Layer.effect(
       }
       yield* kv.set(SETTINGS_KEY, next)
       return yield* settings
+    })
+
+    const projectModels = (projectID: ProjectID) =>
+      kv.get(projectKey(projectID)).pipe(Effect.map((value): RoleModels => (isStoredProjectModels(value) ? value : {})))
+
+    /** Every role's model for a project's tasks, before the stage fallback. */
+    const modelsFor = (projectID: ProjectID) =>
+      Effect.gen(function* () {
+        return mergeModels(yield* stored, yield* projectModels(projectID))
+      })
+
+    const knownProject = Effect.fn("Task.knownProject")(function* (projectID: ProjectID) {
+      const found = (yield* projects.list({ archived: true })).some((project) => project.id === projectID)
+      if (!found) return yield* new InvalidError({ reason: `Project not found: ${projectID}` })
+    })
+
+    const projectSettings = Effect.fn("Task.projectSettings")(function* (projectID: ProjectID) {
+      yield* knownProject(projectID)
+      return { projectID, ...(yield* projectModels(projectID)) } satisfies ProjectSettings
+    })
+
+    const configureProject = Effect.fn("Task.configureProject")(function* (
+      projectID: ProjectID,
+      input: ProjectSettingsInput,
+    ) {
+      yield* knownProject(projectID)
+      const current = yield* projectModels(projectID)
+      const next: RoleModels = {
+        orchestratorModel:
+          input.orchestratorModel === null ? undefined : (input.orchestratorModel ?? current.orchestratorModel),
+        planModel: input.planModel === null ? undefined : (input.planModel ?? current.planModel),
+        implementModel: input.implementModel === null ? undefined : (input.implementModel ?? current.implementModel),
+        reviewModel: input.reviewModel === null ? undefined : (input.reviewModel ?? current.reviewModel),
+        qaModel: input.qaModel === null ? undefined : (input.qaModel ?? current.qaModel),
+        describeModel: input.describeModel === null ? undefined : (input.describeModel ?? current.describeModel),
+      }
+      yield* kv.set(projectKey(projectID), next)
+      return { projectID, ...next } satisfies ProjectSettings
     })
 
     // Comments and attachments -----------------------------------------------------------------------------
@@ -483,26 +670,13 @@ const layer = Layer.effect(
         Effect.orElseSucceed(() => ""),
       )
 
-    /**
-     * The model `stage` runs with: the task's own, else the stage's, else the nearest earlier stage's. Undefined
-     * only when no stage up to this one names a model, so the Session still has the server's default.
-     */
-    const modelFor = (task: Info, stage: Stage = "plan") =>
-      Effect.map(stored, (current): Model.Ref | undefined => {
-        if (task.model) return task.model
-        const byStage = {
-          plan: current.planModel,
-          implement: current.implementModel,
-          review: current.reviewModel,
-          qa: current.qaModel,
-        }
-        const upTo = STAGES.slice(0, STAGES.indexOf(stage) + 1).reverse()
-        return upTo.map((s) => byStage[s]).find((ref) => ref !== undefined)
-      })
+    /** The model a role runs with, from the task, its project's models and the board's (see `roleModel`). */
+    const modelFor = (task: Info, role: Role = "plan") =>
+      Effect.map(modelsFor(task.projectID), (models) => roleModel(models, role, task.model))
 
     // Running ----------------------------------------------------------------------------------------------
 
-    /** Creates the task's worktree on a new branch and its Session there, once. */
+    /** Creates the task's worktree on a new branch and its orchestrator Session there, once. */
     const workspace = Effect.fn("Task.workspace")(function* (task: Info) {
       if (task.sessionID && task.worktree) return task
       const base = yield* exec(task.directory, "git", ["rev-parse", "--abbrev-ref", "HEAD"])
@@ -514,8 +688,8 @@ const layer = Layer.effect(
       const session = yield* sessions
         .create({
           title: task.title,
-          agent: PLAN,
-          model: yield* modelFor(task),
+          agent: ORCHESTRATOR,
+          model: yield* modelFor(task, "orchestrator"),
           metadata: { task: task.id },
           location: { directory: AbsolutePath.make(created.directory) },
         })
@@ -527,6 +701,18 @@ const layer = Layer.effect(
         base: base === "HEAD" ? undefined : base,
       })).pipe(Effect.orDie)
     })
+
+    /** Why the Session's last turn failed or was interrupted, if it did. */
+    const outcome = (sessionID: SessionSchema.ID) =>
+      Effect.gen(function* () {
+        const session = yield* sessions.get(sessionID).pipe(Effect.orDie)
+        if (session.outcome !== "failed" && session.outcome !== "interrupted") return undefined
+        const [last] = yield* sessions
+          .messages({ sessionID, type: "idle", order: "desc", limit: 1 })
+          .pipe(Effect.orElseSucceed((): SessionMessage.Info[] => []))
+        const detail = last && "error" in last && last.error ? `: ${last.error.message}` : ""
+        return `${session.outcome}${detail}`
+      })
 
     /** Sends one prompt and waits for the Session to finish it, failing with the Session's own error. */
     const turn = Effect.fn("Task.turn")(function* (
@@ -543,58 +729,41 @@ const layer = Layer.effect(
         })
         .pipe(Effect.mapError((error) => new InvalidError({ reason: `Prompt: ${String(error)}` })))
       yield* sessions.wait(sessionID).pipe(Effect.orDie)
-      const session = yield* sessions.get(sessionID).pipe(Effect.orDie)
-      if (session.outcome === "failed" || session.outcome === "interrupted") {
-        const [last] = yield* sessions
-          .messages({ sessionID, type: "idle", order: "desc", limit: 1 })
-          .pipe(Effect.orElseSucceed((): SessionMessage.Info[] => []))
-        const detail = last && "error" in last && last.error ? `: ${last.error.message}` : ""
-        return yield* new InvalidError({ reason: `${label} ${session.outcome}${detail}` })
+      const ended = yield* outcome(sessionID)
+      if (ended) return yield* new InvalidError({ reason: `${label} ${ended}` })
+    })
+
+    const lookup = {
+      get: (sessionID: SessionSchema.ID) =>
+        sessions.get(sessionID).pipe(Effect.option, Effect.map(Option.getOrUndefined)),
+    }
+
+    /**
+     * Whether the orchestrator still has work coming: a turn running, a message queued, or a subagent under it that is
+     * working or whose report will start another turn.
+     */
+    const busy = (sessionID: SessionSchema.ID) =>
+      Effect.gen(function* () {
+        const active = yield* sessions.active
+        if (active.has(sessionID)) return true
+        if ((yield* sessions.inbox(sessionID).pipe(Effect.orElseSucceed(() => []))).length > 0) return true
+        const running = yield* SessionBackground.outstanding(jobs, lookup, sessionID, active)
+        return running.some((item) => item.kind === "subagent")
+      })
+
+    /**
+     * Waits until the orchestrator's Session is done for now. Its turn ends each time it delegates to a subagent, and
+     * the subagent's report starts the next one, so idle alone is not done: it must be idle with nothing coming, twice
+     * in a row, so a report on its way between the two is not missed.
+     */
+    const settle = Effect.fn("Task.settle")(function* (sessionID: SessionSchema.ID) {
+      let quiet = 0
+      while (quiet < 2) {
+        yield* sessions.wait(sessionID).pipe(Effect.orDie)
+        quiet = (yield* busy(sessionID)) ? 0 : quiet + 1
+        yield* Effect.sleep(SETTLE)
       }
     })
-
-    /** Sends a stage's prompt in `sessionID` with the stage's agent and model, and waits for it. */
-    const prompt = Effect.fn("Task.prompt")(function* (
-      task: Info,
-      current: Stage,
-      sessionID: SessionSchema.ID,
-      text: string,
-      options: {
-        readonly agent?: Agent.ID
-        readonly files?: ReadonlyArray<{ uri: string; name: string }>
-        readonly label?: string
-        readonly subtask?: string
-      } = {},
-    ) {
-      yield* sessions
-        .switchAgent({ sessionID, agent: options.agent ?? (current === "plan" ? PLAN : BUILD) })
-        .pipe(Effect.orDie)
-      const model = yield* modelFor(task, current)
-      if (model) yield* sessions.switchModel({ sessionID, model }).pipe(Effect.orDie)
-      yield* turn(sessionID, options.label ?? `The ${current} stage`, {
-        text,
-        files: options.files,
-        metadata: {
-          source: "task",
-          task: { id: task.id, stage: current, ...(options.subtask ? { subtask: options.subtask } : {}) },
-        },
-      })
-    })
-
-    /** A Session of the task's own in its worktree, for one subtask's implementation or review. */
-    const openSession = (task: Info, title: string, agent: Agent.ID, current: Stage, subtask: string) =>
-      Effect.gen(function* () {
-        const session = yield* sessions
-          .create({
-            title,
-            agent,
-            model: yield* modelFor(task, current),
-            metadata: { task: task.id, subtask },
-            location: { directory: AbsolutePath.make(task.worktree ?? task.directory) },
-          })
-          .pipe(Effect.mapError((error) => new InvalidError({ reason: `Session: ${error.message}` })))
-        return session.id
-      })
 
     const agentNote = (id: ID, body: string, sessionID?: SessionSchema.ID) =>
       comment(id, { body }, { author: "agent", sessionID }).pipe(Effect.ignore)
@@ -603,7 +772,7 @@ const layer = Layer.effect(
     const size = (task: Info) =>
       Effect.gen(function* () {
         if (task.sizing?.by === "jev") return task.sizing
-        const key = yield* jevKey
+        const key = yield* jevEnabled
         if (!key) return undefined
         const ctx = yield* context(task)
         const judged = yield* Jev.judgeSize(key, {
@@ -625,143 +794,14 @@ const layer = Layer.effect(
           task.id,
           judged.mode === "split"
             ? `Jev sized the task as large: it is split into subtasks, each reviewed and committed on its own (${judged.detail}).`
-            : `Jev sized the task as small: it runs directly, in one Session and one commit (${judged.detail}).`,
+            : `Jev sized the task as small: it runs directly, in one implementation and one commit (${judged.detail}).`,
         )
         return { mode: judged.mode, by: "jev" as const, detail: judged.detail }
       })
 
-    /** Sizes the task, plans it and keeps the plan, its mode and its subtasks. */
-    const planStage = Effect.fn("Task.planStage")(function* (task: Info, sessionID: SessionSchema.ID) {
-      const sizing = yield* size(task)
-      const ctx = yield* context(task)
-      yield* prompt(task, "plan", sessionID, Prompts.plan(ctx, sizing?.mode ?? "decide"), {
-        files: yield* promptFiles(ctx.attachments),
-      })
-      const text = yield* lastText(sessionID)
-      if (!text) return yield* new InvalidError({ reason: "The planner wrote no plan" })
-      const parsed = Prompts.parsePlan(text)
-      const mode = sizing?.mode ?? parsed.mode ?? (parsed.subtasks.length > 1 ? "split" : "direct")
-      if (mode === "split" && parsed.subtasks.length === 0)
-        return yield* new InvalidError({ reason: "The plan was to be split but lists no subtask (## S1 · <title>)" })
-      if (!sizing)
-        yield* agentNote(
-          task.id,
-          mode === "split"
-            ? `The planner split the task into ${parsed.subtasks.length} subtasks, each reviewed and committed on its own.`
-            : "The planner chose to run the task directly, in one Session and one commit.",
-          sessionID,
-        )
-      return yield* patch(task.id, () => ({
-        plan: text,
-        sizing: sizing ?? { mode, by: "planner" as const },
-        subtasks: mode === "split" ? parsed.subtasks.map((entry): Subtask => ({ ...entry, state: "pending" })) : [],
-      }))
-    })
-
-    const setSubtask = (id: ID, subtaskID: string, change: Partial<Subtask>) =>
-      patch(id, (now) => ({
-        subtasks: now.subtasks.map((entry) => (entry.id === subtaskID ? { ...entry, ...change } : entry)),
-      }))
-
-    /**
-     * Implements, reviews and commits each subtask in order, each in Sessions of its own. A rejected review goes back
-     * to the implementer, up to `REVIEW_ROUNDS` reviews; a blocked review, or one still rejecting, fails the task.
-     */
-    const runSubtasks = Effect.fn("Task.runSubtasks")(function* (id: ID) {
-      for (const pending of (yield* get(id)).subtasks) {
-        if (pending.state === "succeeded") continue
-        let task = yield* get(id)
-        const worktree = task.worktree ?? task.directory
-        const from = yield* exec(worktree, "git", ["rev-parse", "HEAD"])
-        const label = `${pending.id} · ${pending.title}`
-        const implementer =
-          pending.sessionID ??
-          (yield* openSession(task, `${task.title} · ${pending.id}`, BUILD, "implement", pending.id))
-        task = yield* setSubtask(id, pending.id, { state: "implementing", sessionID: implementer, rounds: 0 })
-        const sub = () => task.subtasks.find((entry) => entry.id === pending.id) ?? pending
-        yield* prompt(task, "implement", implementer, Prompts.subtask(yield* context(task), sub()), {
-          files: yield* promptFiles((yield* context(task)).attachments),
-          label: `Implementing ${pending.id}`,
-          subtask: pending.id,
-        })
-        let previous: string | undefined
-        for (let round = 1; ; round++) {
-          const reviewer = yield* openSession(
-            task,
-            `${task.title} · ${pending.id} review ${round}`,
-            PLAN,
-            "review",
-            pending.id,
-          )
-          task = yield* setSubtask(id, pending.id, { state: "reviewing", reviewSessionID: reviewer, rounds: round })
-          yield* prompt(
-            task,
-            "review",
-            reviewer,
-            Prompts.subtaskReview(yield* context(task), sub(), from, round, previous),
-            {
-              agent: PLAN,
-              label: `Reviewing ${pending.id}`,
-              subtask: pending.id,
-            },
-          )
-          const report = yield* lastText(reviewer)
-          const verdict = Prompts.verdict(report)
-          const reason = report.match(/^\s*Reason:\s*(.+)$/im)?.[1]?.trim()
-          yield* agentNote(
-            id,
-            `Review of ${label}, round ${round}: ${verdict ? verdict.toUpperCase() : "no verdict"}${reason ? `. ${reason}` : ""}`,
-            reviewer,
-          )
-          if (verdict === "approved") break
-          if (verdict === "blocked" || verdict === undefined)
-            return yield* new InvalidError({
-              reason: `The review of ${pending.id} ${verdict ? `is blocked${reason ? `: ${reason}` : ""}` : "ended without a verdict"}`,
-            })
-          if (round >= REVIEW_ROUNDS)
-            return yield* new InvalidError({
-              reason: `The review rejected ${pending.id} ${round} times${reason ? `: ${reason}` : ""}`,
-            })
-          previous = report
-          task = yield* setSubtask(id, pending.id, { state: "implementing" })
-          yield* prompt(task, "implement", implementer, Prompts.subtaskFix(sub(), report), {
-            label: `Fixing ${pending.id}`,
-            subtask: pending.id,
-          })
-        }
-        yield* exec(worktree, "git", ["add", "-A"])
-        const changed = yield* exec(worktree, "git", ["status", "--porcelain"])
-        if (changed)
-          yield* exec(worktree, "git", ["commit", "-m", pending.title, "-m", `${pending.id} of ${task.title}`])
-        const head = yield* exec(worktree, "git", ["rev-parse", "HEAD"])
-        const commit = head === from ? undefined : yield* exec(worktree, "git", ["rev-parse", "--short", "HEAD"])
-        yield* setSubtask(id, pending.id, { state: "succeeded", commit })
-      }
-    })
-
-    /** Runs one stage to completion. A split task's implementation and review happen per subtask. */
-    const stage = Effect.fn("Task.stage")(function* (task: Info, current: Stage, sessionID: SessionSchema.ID) {
-      const split = task.sizing?.mode === "split"
-      switch (current) {
-        case "plan":
-          return yield* planStage(task, sessionID)
-        case "implement":
-          if (split) return yield* runSubtasks(task.id)
-          return yield* prompt(task, current, sessionID, Prompts.implement())
-        case "review":
-          if (split) return
-          return yield* prompt(task, current, sessionID, Prompts.review())
-        case "qa":
-          return yield* prompt(task, current, sessionID, Prompts.qa(yield* context(task), split))
-      }
-    })
-
-    const fail = (id: ID, reason: string, stage?: Stage) =>
-      patch(id, (task) => ({
-        status: "failed",
-        error: reason,
-        stages: stage ? { ...task.stages, [stage]: "failed" } : task.stages,
-      })).pipe(Effect.ignore)
+    /** The task failed: its running stage and subtask in progress fail with it. */
+    const fail = (id: ID, reason: string) =>
+      patch(id, (task) => ({ status: "failed", error: reason, ...TaskOrchestration.failed(task) })).pipe(Effect.ignore)
 
     const jevNote = (id: ID, body: string) => comment(id, { body }, { author: "jev" }).pipe(Effect.ignore)
 
@@ -785,28 +825,27 @@ const layer = Layer.effect(
 
     /**
      * Asks Jev whether the gate can open without the person, when the settings allow it. Every answer Jev gives
-     * is kept as a comment; on any doubt or error the task waits for the person as before.
+     * is kept as a comment; on any doubt or error the task waits for the person as before. The plan gate reads the
+     * stored plan, the publish gate QA's stored report; a blocked QA never publishes on its own.
      */
-    const gate = (task: Info, kind: "plan" | "publish") =>
+    const gate = (task: Info, kind: "plan" | "publish", blocked = false) =>
       Effect.gen(function* () {
         const current = yield* stored
         const level = current.autonomy
         if (level === "off") return false
         if (kind === "plan" && !current.autoApprovePlan) return false
         if (kind === "publish" && (!current.autoPublish || level === "cautious")) return false
-        const key = yield* jevKey
-        if (!key || !task.sessionID) return false
-        const text =
-          kind === "plan" ? (task.plan ?? (yield* lastText(task.sessionID))) : yield* lastText(task.sessionID)
-        if (kind === "publish" && Prompts.verdict(text) === "blocked") {
+        const key = yield* jevEnabled
+        if (!key) return false
+        if (kind === "publish" && blocked) {
           yield* jevNote(task.id, "QA reported a blocker, so publishing the pull request is left to you.")
           return false
         }
         const verdict = yield* (
           kind === "plan"
-            ? Jev.judgePlan(key, level, { task, plan: text })
+            ? Jev.judgePlan(key, level, { task, plan: task.plan ?? "" })
             : Effect.flatMap(diffSummary(task.worktree ?? task.directory, task.base), (diff) =>
-                Jev.judgePublish(key, { task, qa: text, diff }),
+                Jev.judgePublish(key, { task, qa: task.report ?? "", diff }),
               )
         ).pipe(
           Effect.provideService(HttpClient.HttpClient, http),
@@ -822,38 +861,64 @@ const layer = Layer.effect(
         return verdict.approve
       })
 
-    /** Runs the queued task's stages until it needs approval, finishes, or fails. */
+    /**
+     * Opens or resumes the task's orchestrator Session with the message its state calls for, waits until the Session
+     * has nothing more coming, then follows the status its tools left: waiting for the person, publishing, failed, or
+     * still running, which means the orchestrator stopped before finishing.
+     */
     const advance = Effect.fn("Task.advance")(function* (id: ID) {
       let task = yield* workspace(yield* get(id))
       const sessionID = task.sessionID
       if (!sessionID) return
-      for (const current of STAGES.slice(STAGES.indexOf(task.stage ?? "plan"))) {
-        task = yield* patch(id, (now) => ({
+      const reason = reasons.get(id)
+      reasons.delete(id)
+      const fresh =
+        (yield* sessions.messages({ sessionID, limit: 1 }).pipe(Effect.orElseSucceed(() => []))).length === 0
+      const opening = TaskOrchestration.opening(task, fresh, reason)
+      const sizing = opening.kind === "kickoff" ? yield* size(task) : task.sizing
+      task = yield* patch(id, (now) => {
+        const stage = now.stage ?? "plan"
+        return {
           status: "running",
-          stage: current,
           error: null,
-          stages: { ...now.stages, [current]: "running" },
-        }))
-        const result = yield* stage(task, current, sessionID).pipe(Effect.result)
-        if (Result.isFailure(result)) {
-          const failed = (yield* get(id)).subtasks.find(
-            (entry) => entry.state === "implementing" || entry.state === "reviewing",
-          )
-          if (failed) yield* setSubtask(id, failed.id, { state: "failed" })
-          return yield* fail(id, result.failure.message, current)
+          stage,
+          stages: { ...now.stages, [stage]: "running" },
+          ...(sizing?.by === "jev" && now.sizing?.by !== "jev" ? { sizing } : {}),
         }
-        const next = STAGES[STAGES.indexOf(current) + 1]
-        task = yield* patch(id, (now) => ({
-          stage: next ?? null,
-          stages: { ...now.stages, [current]: "succeeded" },
-        }))
-        if (current === "plan" && !(yield* gate(task, "plan"))) {
-          yield* patch(id, () => ({ status: "awaiting_plan" }))
+      })
+      const ctx = yield* context(task)
+      const text =
+        opening.kind === "kickoff"
+          ? Prompts.kickoff(ctx, sizing?.mode ?? "decide")
+          : opening.kind === "approved"
+            ? Prompts.approved()
+            : Prompts.resume(opening.reason, task.base)
+      yield* sessions.switchAgent({ sessionID, agent: ORCHESTRATOR }).pipe(Effect.orDie)
+      const model = yield* modelFor(task, "orchestrator")
+      if (model) yield* sessions.switchModel({ sessionID, model }).pipe(Effect.orDie)
+      const files = opening.kind === "kickoff" ? yield* promptFiles(ctx.attachments) : []
+      yield* sessions
+        .prompt({
+          sessionID,
+          text,
+          files: files.length ? files : undefined,
+          metadata: { source: "task", task: { id, role: "orchestrator", opening: opening.kind } },
+        })
+        .pipe(Effect.mapError((error) => new InvalidError({ reason: `Prompt: ${String(error)}` })))
+      yield* settle(sessionID)
+      switch (TaskOrchestration.afterTurn((yield* get(id)).status)) {
+        case "publish":
+          return yield* publish(id)
+        case "done":
           return
+        case "stopped": {
+          const ended = yield* outcome(sessionID)
+          return yield* fail(
+            id,
+            `The orchestrator stopped before finishing the task${ended ? ` (its Session ${ended})` : ""}`,
+          )
         }
       }
-      if (yield* gate(task, "publish")) return yield* publish(id)
-      yield* patch(id, () => ({ status: "awaiting_publish" }))
     })
 
     /** Commits the worktree, pushes the branch and opens the pull request with `gh`. */
@@ -869,9 +934,8 @@ const layer = Layer.effect(
       if (staged)
         yield* exec(task.worktree, "git", ["commit", "-m", split ? `${task.title}: fixes from QA` : task.title])
       yield* exec(task.worktree, "git", ["push", "-u", "origin", task.branch])
-      const report = task.sessionID ? Prompts.withoutStatus(yield* lastText(task.sessionID)) : ""
       const body = [
-        report || task.title,
+        task.report || task.title,
         split
           ? [
               "## Subtasks",
@@ -909,6 +973,209 @@ const layer = Layer.effect(
         Effect.catchTag("Task.NotFoundError", () => Effect.void),
       )
 
+    // Orchestrator tools -----------------------------------------------------------------------------------
+
+    /** The task whose orchestrator Session this is, if any. */
+    const bySession = (sessionID: SessionSchema.ID) =>
+      db
+        .select({ id: TaskTable.id })
+        .from(TaskTable)
+        .where(eq(TaskTable.session_id, sessionID))
+        .get()
+        .pipe(
+          Effect.orDie,
+          Effect.flatMap((found) =>
+            found ? get(found.id).pipe(Effect.orElseSucceed(() => undefined)) : Effect.succeed(undefined),
+          ),
+        )
+
+    /** The running task this orchestrator Session drives: its tools act on nothing else. */
+    const own = (sessionID: SessionSchema.ID) =>
+      Effect.gen(function* () {
+        const task = yield* bySession(sessionID)
+        if (!task)
+          return yield* new InvalidError({ reason: "Only a board task's orchestrator Session can use this tool." })
+        if (task.status !== "running")
+          return yield* new InvalidError({ reason: `The task is ${task.status}, not running: end your turn now.` })
+        return task
+      })
+
+    /**
+     * Applies what `decide` makes of the task as it is now, under the write lock, so a tool and a hook never
+     * interleave. A refusal changes nothing and becomes the tool's error.
+     */
+    const apply = (id: ID, decide: (task: Info) => Result.Result<Partial<Row>, string>) =>
+      writes
+        .withPermit(
+          Effect.gen(function* () {
+            const task = yield* get(id)
+            if (task.status !== "running")
+              return yield* new InvalidError({ reason: `The task is ${task.status}, not running: end your turn now.` })
+            const decided = decide(task)
+            if (Result.isFailure(decided)) return yield* new InvalidError({ reason: decided.failure })
+            yield* db
+              .update(TaskTable)
+              .set({ ...decided.success, time_updated: yield* Clock.currentTimeMillis })
+              .where(eq(TaskTable.id, id))
+              .run()
+              .pipe(Effect.orDie)
+            return yield* get(id)
+          }),
+        )
+        .pipe(
+          Effect.catchTag("Task.NotFoundError", (error) => Effect.fail(new InvalidError({ reason: error.message }))),
+        )
+
+    const submitPlan = Effect.fn("Task.submitPlan")(function* (sessionID: SessionSchema.ID, input: PlanSubmit) {
+      const task = yield* own(sessionID)
+      let plan = input.plan ?? ""
+      if (input.plannerSessionID) {
+        const planner = yield* sessions
+          .get(input.plannerSessionID)
+          .pipe(Effect.mapError(() => new InvalidError({ reason: `No Session ${input.plannerSessionID}` })))
+        if (planner.parentID !== sessionID)
+          return yield* new InvalidError({ reason: `${planner.id} is not a subagent of this Session.` })
+        plan = yield* lastText(planner.id)
+      }
+      const next = yield* apply(task.id, (now) =>
+        TaskOrchestration.submitPlan(now, { plan, mode: input.mode, subtasks: input.subtasks }),
+      )
+      if (next.sizing?.by === "planner")
+        yield* agentNote(
+          task.id,
+          next.sizing.mode === "split"
+            ? `The planner split the task into ${next.subtasks.length} subtasks, each reviewed and committed on its own.`
+            : "The planner chose to run the task directly, with one implementation and one commit.",
+          sessionID,
+        )
+      if (yield* gate(next, "plan")) return { task: next, approved: true }
+      return { task: yield* patch(task.id, () => ({ status: "awaiting_plan" })).pipe(Effect.orDie), approved: false }
+    })
+
+    const updateSubtask = Effect.fn("Task.updateSubtask")(function* (
+      sessionID: SessionSchema.ID,
+      input: { readonly id: string; readonly state: TaskOrchestration.SubtaskState; readonly note?: string },
+    ) {
+      const task = yield* own(sessionID)
+      const next = yield* apply(task.id, (now) => TaskOrchestration.updateSubtask(now, input.id, input.state))
+      const sub = next.subtasks.find((entry) => entry.id === input.id.trim().toUpperCase())
+      const note = input.note?.trim()
+      if (sub && note) yield* agentNote(task.id, `${sub.id} · ${sub.title}: ${note}`, sessionID)
+      return next
+    })
+
+    const commitSubtask = Effect.fn("Task.commitSubtask")(function* (sessionID: SessionSchema.ID, id: string) {
+      const task = yield* own(sessionID)
+      const checked = TaskOrchestration.canCommit(task, id)
+      if (Result.isFailure(checked)) return yield* new InvalidError({ reason: checked.failure })
+      const sub = checked.success
+      const worktree = task.worktree ?? task.directory
+      const from = yield* exec(worktree, "git", ["rev-parse", "HEAD"])
+      yield* exec(worktree, "git", ["add", "-A"])
+      if (yield* exec(worktree, "git", ["status", "--porcelain"]))
+        yield* exec(worktree, "git", ["commit", "-m", sub.title, "-m", `${sub.id} of ${task.title}`])
+      const head = yield* exec(worktree, "git", ["rev-parse", "HEAD"])
+      const commit = head === from ? undefined : yield* exec(worktree, "git", ["rev-parse", "--short", "HEAD"])
+      const next = yield* apply(task.id, (now) =>
+        Result.succeed(TaskOrchestration.afterCommit(now, sub.id, commit) as Partial<Row>),
+      )
+      return { task: next, commit }
+    })
+
+    const toStage = Effect.fn("Task.toStage")(function* (
+      sessionID: SessionSchema.ID,
+      stage: TaskOrchestration.StageInput,
+    ) {
+      const task = yield* own(sessionID)
+      return yield* apply(task.id, (now) => TaskOrchestration.toStage(now, stage))
+    })
+
+    const finish = Effect.fn("Task.finish")(function* (
+      sessionID: SessionSchema.ID,
+      input: { readonly status: "ready" | "blocked"; readonly report: string },
+    ) {
+      const task = yield* own(sessionID)
+      // The report's own status line counts too: a report that says BLOCKED never publishes on its own.
+      const blocked = input.status === "blocked" || Prompts.verdict(input.report) === "blocked"
+      const report = Prompts.withoutStatus(input.report)
+      if (!report) return yield* new InvalidError({ reason: "The report is empty: pass QA's report unchanged." })
+      const next = yield* apply(task.id, (now) => {
+        const ready = TaskOrchestration.canFinish(now)
+        if (Result.isFailure(ready)) return Result.fail(ready.failure)
+        return Result.succeed({ ...TaskOrchestration.afterFinish(now), report })
+      })
+      const publishing = yield* gate(next, "publish", blocked)
+      const final = yield* patch(task.id, () => ({ status: publishing ? "publishing" : "awaiting_publish" })).pipe(
+        Effect.orDie,
+      )
+      return { task: final, publishing, blocked }
+    })
+
+    const giveUp = Effect.fn("Task.giveUp")(function* (sessionID: SessionSchema.ID, reason: string) {
+      const task = yield* own(sessionID)
+      const why = reason.trim() || "The orchestrator gave up"
+      return yield* apply(task.id, (now) =>
+        Result.succeed({ status: "failed" as const, error: why, ...TaskOrchestration.failed(now) }),
+      )
+    })
+
+    /** The task a board Session works on: its orchestrator's, or the one above a role's subagent Session. */
+    const taskOf = (sessionID: SessionSchema.ID) =>
+      Effect.gen(function* () {
+        let current: SessionSchema.ID | undefined = sessionID
+        for (let depth = 0; current && depth < 8; depth++) {
+          const task = yield* bySession(current)
+          if (task) return task
+          current = (yield* lookup.get(current))?.parentID
+        }
+        return undefined
+      })
+
+    const askJev = Effect.fn("Task.askJev")(function* (sessionID: SessionSchema.ID, inquiry: Jev.Inquiry) {
+      const task = yield* taskOf(sessionID)
+      if (!task) return yield* new InvalidError({ reason: "Only a board task's Sessions can ask Jev." })
+      const key = yield* jevEnabled
+      const level = (yield* stored).autonomy
+      if (!key || level === "off")
+        return yield* new InvalidError({ reason: "Jev is disabled: ask the person with the question tool." })
+      const role = (yield* lookup.get(sessionID))?.agent ?? "agent"
+      const answer = yield* Jev.judgeInquiry(key, level, { ...inquiry, task, role }).pipe(
+        Effect.provideService(HttpClient.HttpClient, http),
+        Effect.catchTag("Task.JevError", (error) =>
+          Effect.succeed<Jev.Answer>({ answered: false, detail: error.message }),
+        ),
+      )
+      yield* jevNote(
+        task.id,
+        [
+          `**${role} asked:** ${inquiry.question}`,
+          inquiry.options
+            .map((option, index) => `${index + 1}. ${option.label}${option.recommended ? " (recommended)" : ""}`)
+            .join("\n"),
+          answer.answered
+            ? `Jev answered **${answer.label}** (${Jev.percent(answer.confidence)} sure).`
+            : `Jev was not sure, so it is left to the person: ${answer.detail}.`,
+        ].join("\n\n"),
+      )
+      return answer
+    })
+
+    /** Keeps the subagent Session of a subtask's implementation or review on the subtask in progress. */
+    const recordChild = (sessionID: SessionSchema.ID, agent: string, childID: SessionSchema.ID) =>
+      Effect.gen(function* () {
+        const role = roleOf(agent)
+        if (role !== "implement" && role !== "review") return
+        const task = yield* bySession(sessionID)
+        if (!task) return
+        const state = role === "implement" ? "implementing" : "reviewing"
+        yield* patch(task.id, (now) => {
+          const sub = now.subtasks.find((entry) => entry.state === state)
+          if (!sub) return undefined
+          const key = role === "implement" ? "sessionID" : "reviewSessionID"
+          return { subtasks: now.subtasks.map((entry) => (entry.id === sub.id ? { ...entry, [key]: childID } : entry)) }
+        })
+      }).pipe(Effect.ignore)
+
     /** Starts queued and publishing tasks while run slots are free. */
     const tick = Effect.gen(function* () {
       const rows = yield* db
@@ -933,13 +1200,13 @@ const layer = Layer.effect(
     const writeDescription = (id: ID) =>
       Effect.gen(function* () {
         const task = yield* get(id)
-        const current = yield* stored
+        const models = yield* modelsFor(task.projectID)
         const ctx = yield* context(task)
         const session = yield* sessions
           .create({
             title: `Description: ${task.title}`,
             agent: PLAN,
-            model: current.describeModel ?? (yield* modelFor(task)),
+            model: describeModel(models, task.model),
             metadata: { task: task.id, purpose: "describe" },
             location: { directory: AbsolutePath.make(task.directory) },
           })
@@ -1062,15 +1329,19 @@ const layer = Layer.effect(
         for (const file of files) yield* releaseBlob(file.blobID)
       }),
       start: (id) =>
-        transition(
-          id,
-          ["todo", "failed"],
-          (task) =>
-            task.stage === undefined && task.stages.qa === "succeeded"
-              ? { status: "publishing", error: null }
-              : { status: "queued", error: null },
-          "start",
-        ),
+        Effect.gen(function* () {
+          const task = yield* get(id)
+          if (task.status === "failed") reasons.set(id, task.error ?? "the last run failed")
+          return yield* transition(
+            id,
+            ["todo", "failed"],
+            (now) =>
+              now.stage === undefined && now.stages.qa === "succeeded"
+                ? { status: "publishing", error: null }
+                : { status: "queued", error: null },
+            "start",
+          )
+        }),
       approve: (id) =>
         Effect.gen(function* () {
           const task = yield* get(id)
@@ -1083,16 +1354,14 @@ const layer = Layer.effect(
         if (task.status !== "running" && task.status !== "queued")
           return yield* new InvalidError({ reason: `Cannot stop a task that is ${task.status}` })
         yield* FiberMap.remove(runs, id)
-        if (task.sessionID) yield* sessions.interrupt(task.sessionID)
-        for (const entry of task.subtasks)
-          if (entry.state === "implementing" || entry.state === "reviewing")
-            for (const session of [entry.sessionID, entry.reviewSessionID])
-              if (session) yield* sessions.interrupt(session)
-        return yield* patch(id, (now) => ({
+        // Failed first, so a tool call still in flight is refused; then the Session and every subagent under it stop.
+        const stopped = yield* patch(id, (now) => ({
           status: "failed",
           error: "Stopped",
-          stages: now.stage ? { ...now.stages, [now.stage]: "failed" } : now.stages,
+          ...TaskOrchestration.failed(now),
         }))
+        if (task.sessionID) yield* stopTree(task.sessionID)
+        return stopped
       }),
       describe,
       comments: listComments,
@@ -1118,7 +1387,22 @@ const layer = Layer.effect(
       detach,
       settings,
       configure,
+      projectSettings,
+      configureProject,
       run,
+      orchestration: {
+        bySession,
+        modelFor,
+        submitPlan,
+        updateSubtask,
+        commitSubtask,
+        stage: toStage,
+        finish,
+        fail: giveUp,
+        recordChild,
+        jevEnabled: Effect.map(jevEnabled, (key) => key !== undefined),
+        ask: askJev,
+      },
     })
   }),
 )
@@ -1130,6 +1414,7 @@ export const node: LayerNode.Provider<Service, never, typeof Node.tags.values.gl
     Database.node,
     Project.node,
     Session.node,
+    Job.node,
     Worktree.node,
     AppProcess.node,
     KV.node,

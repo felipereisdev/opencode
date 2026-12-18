@@ -2,7 +2,10 @@ export * as Jev from "./jev.js"
 
 import { Duration, Effect, Schema } from "effect"
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
+import { Integration } from "@opencode/schema/integration"
 import type { Task } from "@opencode/schema/task"
+import type { Credential } from "../credential.js"
+import type { KV } from "../kv.js"
 
 /**
  * TypeSafe's Jev, a decision model: it takes a `state` and typed questions and answers each with probabilities,
@@ -12,7 +15,7 @@ import type { Task } from "@opencode/schema/task"
  */
 export const ENDPOINT = "https://api.typesafe.ai/v1/systemone"
 export const MODEL = "jev-latest"
-const JUDGE_TIMEOUT = Duration.seconds(15)
+export const JUDGE_TIMEOUT = Duration.seconds(15)
 const TEST_TIMEOUT = Duration.seconds(10)
 
 /** The least confidence that the plan is ready, per level. */
@@ -29,12 +32,32 @@ const SIZE_DIRECT = 0.3
 
 const TEXT_LIMIT = 12_000
 
-type Question =
+export type Question =
   | { readonly type: "noul"; readonly instructions: string }
   | { readonly type: "score"; readonly instructions: string; readonly criteria: ReadonlyArray<string> }
+  | { readonly type: "choice"; readonly instructions: string; readonly criteria: Readonly<Record<string, string>> }
+
+/** Where the board keeps its settings and the Jev key. */
+export const SETTINGS_KEY = "board:settings"
+export const INTEGRATION = Integration.ID.make("board.jev")
+
+/**
+ * Jev's key when Jev is enabled: a key is saved and the board's autonomy is not "off". Disabled, everything Jev
+ * would decide (sizing, the plan and publish gates, wiki curation, `jev_ask`) is left to the person.
+ */
+export const enabledKey = (kv: KV.Interface, credentials: Credential.Interface) =>
+  Effect.gen(function* () {
+    const settings = yield* kv.get(SETTINGS_KEY)
+    const autonomy =
+      typeof settings === "object" && settings !== null && "autonomy" in settings ? settings.autonomy : "off"
+    if (autonomy === undefined || autonomy === "off") return undefined
+    const entry = (yield* credentials.list(INTEGRATION)).find((item) => item.value.type === "key")
+    return entry?.value.type === "key" ? entry.value.key : undefined
+  })
 
 const Answer = Schema.Struct({
   type: Schema.String,
+  choice: Schema.String.pipe(Schema.optionalKey),
   noul: Schema.Number.pipe(Schema.optionalKey),
   score: Schema.Number.pipe(Schema.optionalKey),
   confidence: Schema.Number.pipe(Schema.optionalKey),
@@ -48,7 +71,8 @@ export class JevError extends Schema.TaggedError<JevError>()("Task.JevError", { 
   }
 }
 
-const noul = (response: Response, name: string) => {
+/** A `noul` answer's probability, from 0 to 1, or undefined when Jev left it out. */
+export const noul = (response: Response, name: string) => {
   const value = response.answers[name]?.noul
   return value !== undefined && value >= 0 && value <= 1 ? value : undefined
 }
@@ -59,7 +83,8 @@ const readiness = (response: Response, name: string) => {
   return value !== undefined && value >= 0 && value <= 4 ? value + 1 : undefined
 }
 
-const ask = (key: string, state: unknown, questions: Record<string, Question>, timeout: Duration.Input) =>
+/** Asks Jev the typed `questions` about `state`. */
+export const ask = (key: string, state: unknown, questions: Record<string, Question>, timeout: Duration.Input) =>
   Effect.gen(function* () {
     const http = yield* HttpClient.HttpClient
     const request = HttpClientRequest.post(ENDPOINT).pipe(
@@ -114,7 +139,7 @@ export type Verdict =
   | { readonly approve: true; readonly detail: string }
   | { readonly approve: false; readonly detail: string }
 
-const percent = (value: number) => `${Math.round(value * 100)}%`
+export const percent = (value: number) => `${Math.round(value * 100)}%`
 
 /** Whether the plan can go to implementation without the person. */
 export const judgePlan = (
@@ -246,3 +271,130 @@ export const judgePublish = (key: string, input: Finished) =>
       return { approve: true, detail: scores }
     }),
   )
+
+/** The least confidence in its choice Jev needs to answer an agent's question, per level. */
+export const ASK_MIN_CONFIDENCE: Record<Exclude<Task.Autonomy, "off">, number> = {
+  cautious: 0.95,
+  balanced: 0.9,
+  high: 0.85,
+}
+/** The most probability that only the person can make the decision. */
+export const ASK_MAX_HUMAN = 0.2
+const ASK_TEXT_LIMIT = 4_000
+
+export interface Inquiry {
+  readonly question: string
+  readonly options: ReadonlyArray<{
+    readonly label: string
+    readonly description?: string
+    readonly recommended?: boolean
+  }>
+  /** Why the question matters, in the agent's words. */
+  readonly context: string
+}
+
+export type Answer =
+  | { readonly answered: true; readonly label: string; readonly confidence: number }
+  | { readonly answered: false; readonly detail: string; readonly confidence?: number }
+
+/** Jev chooses among `option_1`, `option_2`..., never the labels, so a label redaction changed still maps back. */
+export const optionName = (index: number) => `option_${index + 1}`
+export const optionIndex = (name: string) => {
+  const match = /^option_([1-9]\d*)$/.exec(name)
+  return match ? Number(match[1]) - 1 : undefined
+}
+
+/**
+ * Below `high`, Jev only confirms the option the agent recommends: a question without one stays with the person,
+ * and so does a choice that is not it.
+ */
+export const askEligible = (level: Exclude<Task.Autonomy, "off">, inquiry: Inquiry) =>
+  level === "high" || inquiry.options.some((option) => option.recommended)
+
+/** Jev's answers to an agent's question, as the answer or the doubt that sends it to the person. */
+export const inquiryVerdict = (
+  level: Exclude<Task.Autonomy, "off">,
+  inquiry: Inquiry,
+  answers: { readonly choice?: string; readonly confidence?: number; readonly human?: number },
+): Answer => {
+  const index = answers.choice === undefined ? undefined : optionIndex(answers.choice)
+  const option = index === undefined ? undefined : inquiry.options[index]
+  if (
+    !option ||
+    answers.confidence === undefined ||
+    answers.confidence < 0 ||
+    answers.confidence > 1 ||
+    answers.human === undefined
+  )
+    return { answered: false, detail: "Jev sent an incomplete answer" }
+  const confidence = answers.confidence
+  const scores = `${percent(confidence)} sure, needs a person ${percent(answers.human)}`
+  if (answers.human > ASK_MAX_HUMAN)
+    return { answered: false, detail: `a decision only the person can make (${scores})`, confidence }
+  if (level !== "high" && !option.recommended)
+    return {
+      answered: false,
+      detail: `Jev would choose "${option.label}", not the option you recommend (${scores})`,
+      confidence,
+    }
+  if (confidence < ASK_MIN_CONFIDENCE[level])
+    return { answered: false, detail: `not confident enough (${scores})`, confidence }
+  return { answered: true, label: option.label, confidence }
+}
+
+/** Asks Jev which option the person would choose for a coding agent's single-choice question. */
+export const judgeInquiry = (
+  key: string,
+  level: Exclude<Task.Autonomy, "off">,
+  input: Inquiry & {
+    readonly task: { readonly title: string; readonly description?: string }
+    readonly role: string
+  },
+) =>
+  askEligible(level, input)
+    ? ask(
+        key,
+        {
+          task: { title: redact(input.task.title), description: redact(input.task.description ?? "") },
+          inquiry: {
+            kind: "question",
+            agent_role: input.role,
+            question: redact(input.question, ASK_TEXT_LIMIT),
+            context: redact(input.context, ASK_TEXT_LIMIT),
+            options: input.options.map((option, index) => ({
+              name: optionName(index),
+              label: redact(option.label, 500),
+              ...(option.description ? { description: redact(option.description, 1_000) } : {}),
+              ...(option.recommended ? { recommended: true } : {}),
+            })),
+          },
+        },
+        {
+          answer: {
+            type: "choice",
+            instructions:
+              "A coding agent working on `task` asks the person the question in `inquiry`. Which option would the person most likely choose?",
+            criteria: Object.fromEntries(
+              input.options.map((option, index) => [optionName(index), redact(option.label, 500)]),
+            ),
+          },
+          human_decision: {
+            type: "noul",
+            instructions:
+              "Does this ask for a product, cost, credentials or irreversible decision that only the person can make?",
+          },
+        },
+        JUDGE_TIMEOUT,
+      ).pipe(
+        Effect.map((response) =>
+          inquiryVerdict(level, input, {
+            choice: response.answers.answer?.choice,
+            confidence: response.answers.answer?.confidence,
+            human: noul(response, "human_decision"),
+          }),
+        ),
+      )
+    : Effect.succeed<Answer>({
+        answered: false,
+        detail: "at this autonomy level Jev only confirms the option you recommend, and none is marked recommended",
+      })

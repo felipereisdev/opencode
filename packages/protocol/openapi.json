@@ -15929,6 +15929,982 @@
         }
       }
     },
+    "/api/experimental/board/project/{projectID}/settings": {
+      "get": {
+        "tags": ["experimental"],
+        "operationId": "experimental.task.projectSettings.get",
+        "parameters": [
+          {
+            "name": "projectID",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/Project.ID"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Task.ProjectSettings"
+                    }
+                  },
+                  "required": ["data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "TaskNotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskNotFoundErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Read a project's own models. A role without one uses the board's model. Experimental: may change without compatibility guarantees.",
+        "summary": "Project board settings"
+      },
+      "patch": {
+        "tags": ["experimental"],
+        "operationId": "experimental.task.projectSettings.update",
+        "parameters": [
+          {
+            "name": "projectID",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/Project.ID"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Task.ProjectSettings"
+                    }
+                  },
+                  "required": ["data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "TaskNotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskNotFoundErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Change a project's own models, which override the board's role by role. Null clears an override. Experimental: may change without compatibility guarantees.",
+        "summary": "Update project board settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Task.ProjectSettingsPayload"
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
+    "/api/experimental/wiki/settings": {
+      "get": {
+        "tags": ["experimental"],
+        "operationId": "experimental.wiki.settings.get",
+        "parameters": [],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Wiki.Settings"
+                    }
+                  },
+                  "required": ["data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "WikiNotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WikiNotFoundErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Read whether Jev curates wiki proposals. Experimental: may change without compatibility guarantees.",
+        "summary": "Wiki settings"
+      },
+      "patch": {
+        "tags": ["experimental"],
+        "operationId": "experimental.wiki.settings.update",
+        "parameters": [],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Wiki.Settings"
+                    }
+                  },
+                  "required": ["data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "WikiNotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WikiNotFoundErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Let Jev judge new wiki proposals. It needs the board's Jev key. Experimental: may change without compatibility guarantees.",
+        "summary": "Update wiki settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Wiki.SettingsPayload"
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
+    "/api/experimental/wiki/{projectID}/page": {
+      "get": {
+        "tags": ["experimental"],
+        "operationId": "experimental.wiki.page.list",
+        "parameters": [
+          {
+            "name": "projectID",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/Project.ID"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Wiki.PageSummary"
+                      }
+                    }
+                  },
+                  "required": ["data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "WikiNotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WikiNotFoundErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "List a project's wiki pages by title, without content. Experimental: may change without compatibility guarantees.",
+        "summary": "List wiki pages"
+      },
+      "post": {
+        "tags": ["experimental"],
+        "operationId": "experimental.wiki.page.create",
+        "parameters": [
+          {
+            "name": "projectID",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/Project.ID"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Wiki.Page"
+                    }
+                  },
+                  "required": ["data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "WikiNotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WikiNotFoundErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Create a wiki page. Without a slug, it is made from the title. Experimental: may change without compatibility guarantees.",
+        "summary": "Create wiki page",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Wiki.PageCreatePayload"
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
+    "/api/experimental/wiki/{projectID}/search": {
+      "get": {
+        "tags": ["experimental"],
+        "operationId": "experimental.wiki.search",
+        "parameters": [
+          {
+            "name": "projectID",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/Project.ID"
+            },
+            "required": true
+          },
+          {
+            "name": "query",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "description": "Key terms. Accents and case are ignored."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                }
+              ]
+            },
+            "required": false,
+            "description": "Most hits to return. Defaults to 5, at most 10."
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Wiki.SearchHit"
+                      }
+                    }
+                  },
+                  "required": ["data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "WikiNotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WikiNotFoundErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Rank a project's wiki pages with BM25, best first. Each hit has the best-matching section and a snippet. Experimental: may change without compatibility guarantees.",
+        "summary": "Search the wiki"
+      }
+    },
+    "/api/experimental/wiki/{projectID}/page/{slug}": {
+      "get": {
+        "tags": ["experimental"],
+        "operationId": "experimental.wiki.page.get",
+        "parameters": [
+          {
+            "name": "projectID",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/Project.ID"
+            },
+            "required": true
+          },
+          {
+            "name": "slug",
+            "in": "path",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Wiki.Page"
+                    }
+                  },
+                  "required": ["data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "WikiNotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WikiNotFoundErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Read one wiki page with its Markdown content. Experimental: may change without compatibility guarantees.",
+        "summary": "Get wiki page"
+      },
+      "patch": {
+        "tags": ["experimental"],
+        "operationId": "experimental.wiki.page.update",
+        "parameters": [
+          {
+            "name": "projectID",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/Project.ID"
+            },
+            "required": true
+          },
+          {
+            "name": "slug",
+            "in": "path",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Wiki.Page"
+                    }
+                  },
+                  "required": ["data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "WikiNotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WikiNotFoundErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Change a wiki page. A baseVersion other than the page's version is refused: the page changed meanwhile. Experimental: may change without compatibility guarantees.",
+        "summary": "Update wiki page",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Wiki.PageUpdatePayload"
+              }
+            }
+          },
+          "required": true
+        }
+      },
+      "delete": {
+        "tags": ["experimental"],
+        "operationId": "experimental.wiki.page.delete",
+        "parameters": [
+          {
+            "name": "projectID",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/Project.ID"
+            },
+            "required": true
+          },
+          {
+            "name": "slug",
+            "in": "path",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "204": {
+            "description": "<No Content>"
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "WikiNotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WikiNotFoundErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Delete a wiki page. Its proposals stay. Experimental: may change without compatibility guarantees.",
+        "summary": "Delete wiki page"
+      }
+    },
+    "/api/experimental/wiki/{projectID}/proposal": {
+      "get": {
+        "tags": ["experimental"],
+        "operationId": "experimental.wiki.proposal.list",
+        "parameters": [
+          {
+            "name": "projectID",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/Project.ID"
+            },
+            "required": true
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Wiki.ProposalStatus"
+                }
+              ]
+            },
+            "required": false,
+            "description": "Defaults to pending."
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Wiki.Proposal"
+                      }
+                    }
+                  },
+                  "required": ["data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "WikiNotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WikiNotFoundErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "List a project's wiki proposals with a status, newest first. Experimental: may change without compatibility guarantees.",
+        "summary": "List wiki proposals"
+      }
+    },
+    "/api/experimental/wiki/{projectID}/proposal/{proposalID}/accept": {
+      "post": {
+        "tags": ["experimental"],
+        "operationId": "experimental.wiki.proposal.accept",
+        "parameters": [
+          {
+            "name": "projectID",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/Project.ID"
+            },
+            "required": true
+          },
+          {
+            "name": "proposalID",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/Wiki.ProposalID"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Wiki.Proposal"
+                    }
+                  },
+                  "required": ["data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "WikiNotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WikiNotFoundErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Apply a pending proposal to its page. One written against a page that changed since is refused. Experimental: may change without compatibility guarantees.",
+        "summary": "Accept wiki proposal"
+      }
+    },
+    "/api/experimental/wiki/{projectID}/proposal/{proposalID}/reject": {
+      "post": {
+        "tags": ["experimental"],
+        "operationId": "experimental.wiki.proposal.reject",
+        "parameters": [
+          {
+            "name": "projectID",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/Project.ID"
+            },
+            "required": true
+          },
+          {
+            "name": "proposalID",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/Wiki.ProposalID"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Wiki.Proposal"
+                    }
+                  },
+                  "required": ["data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "WikiNotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WikiNotFoundErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Reject a pending proposal, with a reason. Experimental: may change without compatibility guarantees.",
+        "summary": "Reject wiki proposal",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Wiki.RejectPayload"
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
     "/api/experimental/artifacts/providers": {
       "get": {
         "tags": ["experimental"],
@@ -33623,6 +34599,9 @@
               "$ref": "#/components/schemas/Task.Subtask"
             }
           },
+          "report": {
+            "type": "string"
+          },
           "comments": {
             "type": "integer",
             "minimum": 0,
@@ -33666,6 +34645,100 @@
         "type": "string",
         "enum": ["direct", "split"]
       },
+      "Task.ProjectSettings": {
+        "type": "object",
+        "properties": {
+          "projectID": {
+            "$ref": "#/components/schemas/Project.ID"
+          },
+          "orchestratorModel": {
+            "$ref": "#/components/schemas/Model.Ref"
+          },
+          "planModel": {
+            "$ref": "#/components/schemas/Model.Ref"
+          },
+          "implementModel": {
+            "$ref": "#/components/schemas/Model.Ref"
+          },
+          "reviewModel": {
+            "$ref": "#/components/schemas/Model.Ref"
+          },
+          "qaModel": {
+            "$ref": "#/components/schemas/Model.Ref"
+          },
+          "describeModel": {
+            "$ref": "#/components/schemas/Model.Ref"
+          }
+        },
+        "required": ["projectID"],
+        "additionalProperties": false
+      },
+      "Task.ProjectSettingsPayload": {
+        "type": "object",
+        "properties": {
+          "orchestratorModel": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Model.Ref"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "planModel": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Model.Ref"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "implementModel": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Model.Ref"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reviewModel": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Model.Ref"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "qaModel": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Model.Ref"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "describeModel": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Model.Ref"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
       "Task.PullRequest": {
         "type": "object",
         "properties": {
@@ -33684,6 +34757,9 @@
       "Task.Settings": {
         "type": "object",
         "properties": {
+          "orchestratorModel": {
+            "$ref": "#/components/schemas/Model.Ref"
+          },
           "planModel": {
             "$ref": "#/components/schemas/Model.Ref"
           },
@@ -33718,6 +34794,16 @@
       "Task.SettingsPayload": {
         "type": "object",
         "properties": {
+          "orchestratorModel": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Model.Ref"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "planModel": {
             "anyOf": [
               {
@@ -34987,6 +36073,319 @@
           }
         },
         "required": ["url", "time"],
+        "additionalProperties": false
+      },
+      "Wiki.Author": {
+        "type": "string",
+        "enum": ["agent", "user"]
+      },
+      "Wiki.Decision": {
+        "type": "object",
+        "properties": {
+          "by": {
+            "type": "string",
+            "enum": ["user", "jev"]
+          },
+          "detail": {
+            "type": "string"
+          }
+        },
+        "required": ["by"],
+        "additionalProperties": false
+      },
+      "Wiki.Page": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Wiki.PageID"
+          },
+          "projectID": {
+            "$ref": "#/components/schemas/Project.ID"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "maximum": 9007199254740991,
+            "exclusiveMinimum": 0
+          },
+          "time": {
+            "type": "object",
+            "properties": {
+              "created": {
+                "type": "number"
+              },
+              "updated": {
+                "type": "number"
+              }
+            },
+            "required": ["created", "updated"],
+            "additionalProperties": false
+          },
+          "content": {
+            "type": "string"
+          }
+        },
+        "required": ["id", "projectID", "slug", "title", "summary", "version", "time", "content"],
+        "additionalProperties": false
+      },
+      "Wiki.PageCreatePayload": {
+        "type": "object",
+        "properties": {
+          "slug": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "summary": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string"
+          }
+        },
+        "required": ["title", "summary", "content"],
+        "additionalProperties": false
+      },
+      "Wiki.PageID": {
+        "type": "string",
+        "pattern": "^wpg_"
+      },
+      "Wiki.PageSummary": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Wiki.PageID"
+          },
+          "projectID": {
+            "$ref": "#/components/schemas/Project.ID"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "maximum": 9007199254740991,
+            "exclusiveMinimum": 0
+          },
+          "time": {
+            "type": "object",
+            "properties": {
+              "created": {
+                "type": "number"
+              },
+              "updated": {
+                "type": "number"
+              }
+            },
+            "required": ["created", "updated"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["id", "projectID", "slug", "title", "summary", "version", "time"],
+        "additionalProperties": false
+      },
+      "Wiki.PageUpdatePayload": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "summary": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string"
+          },
+          "baseVersion": {
+            "type": "integer",
+            "maximum": 9007199254740991,
+            "exclusiveMinimum": 0
+          }
+        },
+        "required": ["baseVersion"],
+        "additionalProperties": false
+      },
+      "Wiki.Proposal": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Wiki.ProposalID"
+          },
+          "projectID": {
+            "$ref": "#/components/schemas/Project.ID"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/Wiki.ProposalKind"
+          },
+          "pageID": {
+            "$ref": "#/components/schemas/Wiki.PageID"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string"
+          },
+          "baseVersion": {
+            "type": "integer",
+            "maximum": 9007199254740991,
+            "exclusiveMinimum": 0
+          },
+          "rationale": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/Wiki.ProposalStatus"
+          },
+          "author": {
+            "$ref": "#/components/schemas/Wiki.Author"
+          },
+          "sessionID": {
+            "$ref": "#/components/schemas/Session.ID"
+          },
+          "taskID": {
+            "type": "string"
+          },
+          "decision": {
+            "$ref": "#/components/schemas/Wiki.Decision"
+          },
+          "time": {
+            "type": "object",
+            "properties": {
+              "created": {
+                "type": "number"
+              },
+              "updated": {
+                "type": "number"
+              }
+            },
+            "required": ["created", "updated"],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "projectID",
+          "kind",
+          "slug",
+          "title",
+          "summary",
+          "content",
+          "rationale",
+          "status",
+          "author",
+          "time"
+        ],
+        "additionalProperties": false
+      },
+      "Wiki.ProposalID": {
+        "type": "string",
+        "pattern": "^wpr_"
+      },
+      "Wiki.ProposalKind": {
+        "type": "string",
+        "enum": ["create", "update", "delete"]
+      },
+      "Wiki.ProposalStatus": {
+        "type": "string",
+        "enum": ["pending", "accepted", "rejected"]
+      },
+      "Wiki.RejectPayload": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Wiki.SearchHit": {
+        "type": "object",
+        "properties": {
+          "slug": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "section": {
+            "type": "string"
+          },
+          "snippet": {
+            "type": "string"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "enum": ["Infinity", "-Infinity", "NaN"]
+              }
+            ]
+          }
+        },
+        "required": ["slug", "title", "summary", "snippet", "score"],
+        "additionalProperties": false
+      },
+      "Wiki.Settings": {
+        "type": "object",
+        "properties": {
+          "autoCurate": {
+            "type": "boolean"
+          }
+        },
+        "required": ["autoCurate"],
+        "additionalProperties": false
+      },
+      "Wiki.SettingsPayload": {
+        "type": "object",
+        "properties": {
+          "autoCurate": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "WikiNotFoundErrorEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["WikiNotFoundError"]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": ["_tag", "message"],
         "additionalProperties": false
       },
       "Workspace.ID": {

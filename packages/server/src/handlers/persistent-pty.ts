@@ -31,6 +31,7 @@ import { makeBlob } from "./blob"
 import { makeBrowserTunnel } from "./experimental/browser-tunnel"
 import { makeAutomation } from "./automation"
 import { makeTask } from "./task"
+import { makeWiki } from "./wiki"
 import { makeEnvSecret } from "./env-secret"
 import { makeJob } from "./job"
 import { makeScratch } from "./location"
@@ -72,6 +73,7 @@ export const PersistentPtyHandler = HttpApiBuilder.group(Api, "server.experiment
     const blob = yield* makeBlob
     const automation = yield* makeAutomation
     const task = yield* makeTask
+    const wiki = yield* makeWiki
     const machine = yield* makeMachine
     const machineLink = yield* makeMachineLink
     const browserTunnel = yield* makeBrowserTunnel
@@ -150,6 +152,21 @@ export const PersistentPtyHandler = HttpApiBuilder.group(Api, "server.experiment
       .handle("task.attachment.delete", (ctx) => task.detach(ctx.params.taskID, ctx.params.attachmentID))
       .handle("task.settings.get", () => task.settings())
       .handle("task.settings.update", (ctx) => task.configure(ctx.payload))
+      .handle("wiki.settings.get", () => wiki.settings())
+      .handle("wiki.settings.update", (ctx) => wiki.configure(ctx.payload))
+      .handle("wiki.page.list", (ctx) => wiki.list(ctx.params.projectID))
+      .handle("wiki.search", (ctx) => wiki.search(ctx.params.projectID, ctx.query))
+      .handle("wiki.page.get", (ctx) => wiki.get(ctx.params.projectID, ctx.params.slug))
+      .handle("wiki.page.create", (ctx) => wiki.create(ctx.params.projectID, ctx.payload))
+      .handle("wiki.page.update", (ctx) => wiki.update(ctx.params.projectID, ctx.params.slug, ctx.payload))
+      .handle("wiki.page.delete", (ctx) => wiki.remove(ctx.params.projectID, ctx.params.slug))
+      .handle("wiki.proposal.list", (ctx) => wiki.proposals(ctx.params.projectID, ctx.query))
+      .handle("wiki.proposal.accept", (ctx) => wiki.accept(ctx.params.projectID, ctx.params.proposalID))
+      .handle("wiki.proposal.reject", (ctx) =>
+        wiki.reject(ctx.params.projectID, ctx.params.proposalID, ctx.payload),
+      )
+      .handle("task.projectSettings.get", (ctx) => task.projectSettings(ctx.params.projectID))
+      .handle("task.projectSettings.update", (ctx) => task.configureProject(ctx.params.projectID, ctx.payload))
       .handle(
         "persistentPty.read",
         Effect.fnUntraced(function* (ctx) {

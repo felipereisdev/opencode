@@ -2070,6 +2070,9 @@ pub fn experimental_task_settings_update(
     let mut call =
         Call::new("PATCH", "/api/experimental/board/settings".to_owned(), Reply::Data, 200, &[400, 401, 404]);
     call.object();
+    if let Some(value) = &input.orchestrator_model {
+        call.field("orchestratorModel", value);
+    }
     if let Some(value) = &input.plan_model {
         call.field("planModel", value);
     }
@@ -2096,6 +2099,170 @@ pub fn experimental_task_settings_update(
     }
     if let Some(value) = &input.jev_key {
         call.field("jevKey", value);
+    }
+    call
+}
+
+/// `GET /api/experimental/board/project/:projectID/settings` (`task.projectSettings.get`)
+pub fn experimental_task_project_settings_get(
+    input: &ExperimentalTaskProjectSettingsGetInput,
+) -> Call<ExperimentalTaskProjectSettingsGetOutput> {
+    let mut call = Call::new("GET", String::new(), Reply::Data, 200, &[400, 401, 404]);
+    call.path = format!("/api/experimental/board/project/{}/settings", call.param(&input.project_id));
+    call
+}
+
+/// `PATCH /api/experimental/board/project/:projectID/settings` (`task.projectSettings.update`)
+pub fn experimental_task_project_settings_update(
+    input: &ExperimentalTaskProjectSettingsUpdateInput,
+) -> Call<ExperimentalTaskProjectSettingsUpdateOutput> {
+    let mut call = Call::new("PATCH", String::new(), Reply::Data, 200, &[400, 401, 404]);
+    call.path = format!("/api/experimental/board/project/{}/settings", call.param(&input.project_id));
+    call.object();
+    if let Some(value) = &input.orchestrator_model {
+        call.field("orchestratorModel", value);
+    }
+    if let Some(value) = &input.plan_model {
+        call.field("planModel", value);
+    }
+    if let Some(value) = &input.implement_model {
+        call.field("implementModel", value);
+    }
+    if let Some(value) = &input.review_model {
+        call.field("reviewModel", value);
+    }
+    if let Some(value) = &input.qa_model {
+        call.field("qaModel", value);
+    }
+    if let Some(value) = &input.describe_model {
+        call.field("describeModel", value);
+    }
+    call
+}
+
+/// `GET /api/experimental/wiki/settings` (`wiki.settings.get`)
+pub fn experimental_wiki_settings_get() -> Call<ExperimentalWikiSettingsGetOutput> {
+    Call::new("GET", "/api/experimental/wiki/settings".to_owned(), Reply::Data, 200, &[400, 401, 404])
+}
+
+/// `PATCH /api/experimental/wiki/settings` (`wiki.settings.update`)
+pub fn experimental_wiki_settings_update(
+    input: &ExperimentalWikiSettingsUpdateInput,
+) -> Call<ExperimentalWikiSettingsUpdateOutput> {
+    let mut call = Call::new("PATCH", "/api/experimental/wiki/settings".to_owned(), Reply::Data, 200, &[400, 401, 404]);
+    call.object();
+    if let Some(value) = &input.auto_curate {
+        call.field("autoCurate", value);
+    }
+    call
+}
+
+/// `GET /api/experimental/wiki/:projectID/page` (`wiki.page.list`)
+pub fn experimental_wiki_page_list(input: &ExperimentalWikiPageListInput) -> Call<ExperimentalWikiPageListOutput> {
+    let mut call = Call::new("GET", String::new(), Reply::Data, 200, &[400, 401, 404]);
+    call.path = format!("/api/experimental/wiki/{}/page", call.param(&input.project_id));
+    call
+}
+
+/// `GET /api/experimental/wiki/:projectID/search` (`wiki.search`)
+pub fn experimental_wiki_search(input: &ExperimentalWikiSearchInput) -> Call<ExperimentalWikiSearchOutput> {
+    let mut call = Call::new("GET", String::new(), Reply::Data, 200, &[400, 401, 404]);
+    call.path = format!("/api/experimental/wiki/{}/search", call.param(&input.project_id));
+    call.query("query", &input.query);
+    if let Some(value) = &input.limit {
+        call.query("limit", value);
+    }
+    call
+}
+
+/// `GET /api/experimental/wiki/:projectID/page/:slug` (`wiki.page.get`)
+pub fn experimental_wiki_page_get(input: &ExperimentalWikiPageGetInput) -> Call<ExperimentalWikiPageGetOutput> {
+    let mut call = Call::new("GET", String::new(), Reply::Data, 200, &[400, 401, 404]);
+    call.path = format!("/api/experimental/wiki/{}/page/{}", call.param(&input.project_id), call.param(&input.slug));
+    call
+}
+
+/// `POST /api/experimental/wiki/:projectID/page` (`wiki.page.create`)
+pub fn experimental_wiki_page_create(
+    input: &ExperimentalWikiPageCreateInput,
+) -> Call<ExperimentalWikiPageCreateOutput> {
+    let mut call = Call::new("POST", String::new(), Reply::Data, 200, &[400, 401, 404]);
+    call.path = format!("/api/experimental/wiki/{}/page", call.param(&input.project_id));
+    call.object();
+    if let Some(value) = &input.slug {
+        call.field("slug", value);
+    }
+    call.field("title", &input.title);
+    call.field("summary", &input.summary);
+    call.field("content", &input.content);
+    call
+}
+
+/// `PATCH /api/experimental/wiki/:projectID/page/:slug` (`wiki.page.update`)
+pub fn experimental_wiki_page_update(
+    input: &ExperimentalWikiPageUpdateInput,
+) -> Call<ExperimentalWikiPageUpdateOutput> {
+    let mut call = Call::new("PATCH", String::new(), Reply::Data, 200, &[400, 401, 404]);
+    call.path = format!("/api/experimental/wiki/{}/page/{}", call.param(&input.project_id), call.param(&input.slug));
+    call.object();
+    if let Some(value) = &input.title {
+        call.field("title", value);
+    }
+    if let Some(value) = &input.summary {
+        call.field("summary", value);
+    }
+    if let Some(value) = &input.content {
+        call.field("content", value);
+    }
+    call.field("baseVersion", &input.base_version);
+    call
+}
+
+/// `DELETE /api/experimental/wiki/:projectID/page/:slug` (`wiki.page.delete`)
+pub fn experimental_wiki_page_delete(input: &ExperimentalWikiPageDeleteInput) -> Call<()> {
+    let mut call = Call::new("DELETE", String::new(), Reply::Empty, 204, &[400, 401, 404]);
+    call.path = format!("/api/experimental/wiki/{}/page/{}", call.param(&input.project_id), call.param(&input.slug));
+    call
+}
+
+/// `GET /api/experimental/wiki/:projectID/proposal` (`wiki.proposal.list`)
+pub fn experimental_wiki_proposal_list(
+    input: &ExperimentalWikiProposalListInput,
+) -> Call<ExperimentalWikiProposalListOutput> {
+    let mut call = Call::new("GET", String::new(), Reply::Data, 200, &[400, 401, 404]);
+    call.path = format!("/api/experimental/wiki/{}/proposal", call.param(&input.project_id));
+    if let Some(value) = &input.status {
+        call.query("status", value);
+    }
+    call
+}
+
+/// `POST /api/experimental/wiki/:projectID/proposal/:proposalID/accept` (`wiki.proposal.accept`)
+pub fn experimental_wiki_proposal_accept(
+    input: &ExperimentalWikiProposalAcceptInput,
+) -> Call<ExperimentalWikiProposalAcceptOutput> {
+    let mut call = Call::new("POST", String::new(), Reply::Data, 200, &[400, 401, 404]);
+    call.path = format!(
+        "/api/experimental/wiki/{}/proposal/{}/accept",
+        call.param(&input.project_id),
+        call.param(&input.proposal_id)
+    );
+    call
+}
+
+/// `POST /api/experimental/wiki/:projectID/proposal/:proposalID/reject` (`wiki.proposal.reject`)
+pub fn experimental_wiki_proposal_reject(
+    input: &ExperimentalWikiProposalRejectInput,
+) -> Call<ExperimentalWikiProposalRejectOutput> {
+    let mut call = Call::new("POST", String::new(), Reply::Data, 200, &[400, 401, 404]);
+    call.path = format!(
+        "/api/experimental/wiki/{}/proposal/{}/reject",
+        call.param(&input.project_id),
+        call.param(&input.proposal_id)
+    );
+    call.object();
+    if let Some(value) = &input.reason {
+        call.field("reason", value);
     }
     call
 }
@@ -3865,6 +4032,7 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
         "experimental.task.settings.get" => Some((|| Ok(experimental_task_settings_get().cast()))()),
         "experimental.task.settings.update" => Some((|| {
             Ok(experimental_task_settings_update(&ExperimentalTaskSettingsUpdateInput {
+                orchestrator_model: field(input, "orchestratorModel")?,
                 plan_model: field(input, "planModel")?,
                 implement_model: field(input, "implementModel")?,
                 review_model: field(input, "reviewModel")?,
@@ -3874,6 +4042,100 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
                 auto_approve_plan: field(input, "autoApprovePlan")?,
                 auto_publish: field(input, "autoPublish")?,
                 jev_key: field(input, "jevKey")?,
+            })
+            .cast())
+        })()),
+        "experimental.task.projectSettings.get" => Some((|| {
+            Ok(experimental_task_project_settings_get(&ExperimentalTaskProjectSettingsGetInput {
+                project_id: field(input, "projectID")?,
+            })
+            .cast())
+        })()),
+        "experimental.task.projectSettings.update" => Some((|| {
+            Ok(experimental_task_project_settings_update(&ExperimentalTaskProjectSettingsUpdateInput {
+                project_id: field(input, "projectID")?,
+                orchestrator_model: field(input, "orchestratorModel")?,
+                plan_model: field(input, "planModel")?,
+                implement_model: field(input, "implementModel")?,
+                review_model: field(input, "reviewModel")?,
+                qa_model: field(input, "qaModel")?,
+                describe_model: field(input, "describeModel")?,
+            })
+            .cast())
+        })()),
+        "experimental.wiki.settings.get" => Some((|| Ok(experimental_wiki_settings_get().cast()))()),
+        "experimental.wiki.settings.update" => Some((|| {
+            Ok(experimental_wiki_settings_update(&ExperimentalWikiSettingsUpdateInput {
+                auto_curate: field(input, "autoCurate")?,
+            })
+            .cast())
+        })()),
+        "experimental.wiki.page.list" => Some((|| {
+            Ok(experimental_wiki_page_list(&ExperimentalWikiPageListInput { project_id: field(input, "projectID")? })
+                .cast())
+        })()),
+        "experimental.wiki.search" => Some((|| {
+            Ok(experimental_wiki_search(&ExperimentalWikiSearchInput {
+                project_id: field(input, "projectID")?,
+                query: field(input, "query")?,
+                limit: field(input, "limit")?,
+            })
+            .cast())
+        })()),
+        "experimental.wiki.page.get" => Some((|| {
+            Ok(experimental_wiki_page_get(&ExperimentalWikiPageGetInput {
+                project_id: field(input, "projectID")?,
+                slug: field(input, "slug")?,
+            })
+            .cast())
+        })()),
+        "experimental.wiki.page.create" => Some((|| {
+            Ok(experimental_wiki_page_create(&ExperimentalWikiPageCreateInput {
+                project_id: field(input, "projectID")?,
+                slug: field(input, "slug")?,
+                title: field(input, "title")?,
+                summary: field(input, "summary")?,
+                content: field(input, "content")?,
+            })
+            .cast())
+        })()),
+        "experimental.wiki.page.update" => Some((|| {
+            Ok(experimental_wiki_page_update(&ExperimentalWikiPageUpdateInput {
+                project_id: field(input, "projectID")?,
+                slug: field(input, "slug")?,
+                title: field(input, "title")?,
+                summary: field(input, "summary")?,
+                content: field(input, "content")?,
+                base_version: field(input, "baseVersion")?,
+            })
+            .cast())
+        })()),
+        "experimental.wiki.page.delete" => Some((|| {
+            Ok(experimental_wiki_page_delete(&ExperimentalWikiPageDeleteInput {
+                project_id: field(input, "projectID")?,
+                slug: field(input, "slug")?,
+            })
+            .cast())
+        })()),
+        "experimental.wiki.proposal.list" => Some((|| {
+            Ok(experimental_wiki_proposal_list(&ExperimentalWikiProposalListInput {
+                project_id: field(input, "projectID")?,
+                status: field(input, "status")?,
+            })
+            .cast())
+        })()),
+        "experimental.wiki.proposal.accept" => Some((|| {
+            Ok(experimental_wiki_proposal_accept(&ExperimentalWikiProposalAcceptInput {
+                project_id: field(input, "projectID")?,
+                proposal_id: field(input, "proposalID")?,
+            })
+            .cast())
+        })()),
+        "experimental.wiki.proposal.reject" => Some((|| {
+            Ok(experimental_wiki_proposal_reject(&ExperimentalWikiProposalRejectInput {
+                project_id: field(input, "projectID")?,
+                proposal_id: field(input, "proposalID")?,
+                reason: field(input, "reason")?,
             })
             .cast())
         })()),

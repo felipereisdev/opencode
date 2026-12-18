@@ -36,8 +36,9 @@ export const Stages = Schema.Struct({
 export interface Stages extends Schema.Schema.Type<typeof Stages> {}
 
 /**
- * How the task runs. `direct`: every stage in the task's one Session, one commit when it is published. `split`: the
- * plan lists subtasks; each is implemented and reviewed in Sessions of its own and committed alone, then QA runs once.
+ * How the task runs. Either way the task's one orchestrator Session delegates each role to a subagent. `direct`: one
+ * implementation and review, one commit when it is published. `split`: the plan lists subtasks; each is implemented,
+ * reviewed and committed alone, in order, then QA runs once over the whole branch.
  */
 export const Mode = Schema.Literals(["direct", "split"]).annotate({ identifier: "Task.Mode" })
 export type Mode = typeof Mode.Type
@@ -61,9 +62,9 @@ export const Subtask = Schema.Struct({
   /** Also the subject of the subtask's commit. */
   title: Schema.String,
   state: SubtaskState,
-  /** The Session that implements it. */
+  /** The subagent Session of its latest implementation, a child of the task's Session. */
   sessionID: SessionID.pipe(optional),
-  /** The Session of its latest review. */
+  /** The subagent Session of its latest review, a child of the task's Session. */
   reviewSessionID: SessionID.pipe(optional),
   /** Review rounds run so far. */
   rounds: NonNegativeInt.pipe(optional),
@@ -118,6 +119,7 @@ export const Info = Schema.Struct({
   stages: Stages,
   /** Order within its column, lowest first. */
   position: NonNegativeInt,
+  /** The task's orchestrator Session, which delegates every role to subagents. */
   sessionID: SessionID.pipe(optional),
   /** The task's own git worktree. */
   worktree: Schema.String.pipe(optional),
@@ -132,6 +134,8 @@ export const Info = Schema.Struct({
   plan: Schema.String.pipe(optional),
   /** The plan's subtasks, in order. Empty unless the task is split. */
   subtasks: Schema.Array(Subtask),
+  /** QA's report without its status line, once QA finished. It becomes the pull request's description. */
+  report: Schema.String.pipe(optional),
   comments: NonNegativeInt,
   attachments: NonNegativeInt,
   time: Schema.Struct({ created: DateTimeUtcFromMillis, updated: DateTimeUtcFromMillis }),
@@ -228,6 +232,8 @@ export const Autonomy = Schema.Literals(["off", "cautious", "balanced", "high"])
 export type Autonomy = typeof Autonomy.Type
 
 export const Settings = Schema.Struct({
+  /** The orchestrator's model, which runs the task's Session. Absent means the plan's. */
+  orchestratorModel: Model.Ref.pipe(optional),
   /** The plan stage's model, unless the task names its own. Absent means the server's default. */
   planModel: Model.Ref.pipe(optional),
   /** The implement stage's model. Absent keeps the previous stage's. */
@@ -249,6 +255,7 @@ export const Settings = Schema.Struct({
 export interface Settings extends Schema.Schema.Type<typeof Settings> {}
 
 export const SettingsInput = Schema.Struct({
+  orchestratorModel: Schema.NullOr(Model.Ref).pipe(optional),
   planModel: Schema.NullOr(Model.Ref).pipe(optional),
   implementModel: Schema.NullOr(Model.Ref).pipe(optional),
   reviewModel: Schema.NullOr(Model.Ref).pipe(optional),
@@ -261,3 +268,29 @@ export const SettingsInput = Schema.Struct({
   jevKey: Schema.NullOr(Schema.String).pipe(optional),
 }).annotate({ identifier: "Task.SettingsInput" })
 export interface SettingsInput extends Schema.Schema.Type<typeof SettingsInput> {}
+
+/**
+ * A project's own models, each overriding the board's for that role. A field is absent when the project keeps the
+ * board's model.
+ */
+export const ProjectSettings = Schema.Struct({
+  projectID: ProjectID,
+  orchestratorModel: Model.Ref.pipe(optional),
+  planModel: Model.Ref.pipe(optional),
+  implementModel: Model.Ref.pipe(optional),
+  reviewModel: Model.Ref.pipe(optional),
+  qaModel: Model.Ref.pipe(optional),
+  describeModel: Model.Ref.pipe(optional),
+}).annotate({ identifier: "Task.ProjectSettings" })
+export interface ProjectSettings extends Schema.Schema.Type<typeof ProjectSettings> {}
+
+/** Absent keeps a role's override; null clears it, so the role goes back to the board's model. */
+export const ProjectSettingsInput = Schema.Struct({
+  orchestratorModel: Schema.NullOr(Model.Ref).pipe(optional),
+  planModel: Schema.NullOr(Model.Ref).pipe(optional),
+  implementModel: Schema.NullOr(Model.Ref).pipe(optional),
+  reviewModel: Schema.NullOr(Model.Ref).pipe(optional),
+  qaModel: Schema.NullOr(Model.Ref).pipe(optional),
+  describeModel: Schema.NullOr(Model.Ref).pipe(optional),
+}).annotate({ identifier: "Task.ProjectSettingsInput" })
+export interface ProjectSettingsInput extends Schema.Schema.Type<typeof ProjectSettingsInput> {}

@@ -325,6 +325,31 @@ import type {
   ExperimentalTaskSettingsGetOutput,
   ExperimentalTaskSettingsUpdateInput,
   ExperimentalTaskSettingsUpdateOutput,
+  ExperimentalTaskProjectSettingsGetInput,
+  ExperimentalTaskProjectSettingsGetOutput,
+  ExperimentalTaskProjectSettingsUpdateInput,
+  ExperimentalTaskProjectSettingsUpdateOutput,
+  ExperimentalWikiSettingsGetOutput,
+  ExperimentalWikiSettingsUpdateInput,
+  ExperimentalWikiSettingsUpdateOutput,
+  ExperimentalWikiPageListInput,
+  ExperimentalWikiPageListOutput,
+  ExperimentalWikiSearchInput,
+  ExperimentalWikiSearchOutput,
+  ExperimentalWikiPageGetInput,
+  ExperimentalWikiPageGetOutput,
+  ExperimentalWikiPageCreateInput,
+  ExperimentalWikiPageCreateOutput,
+  ExperimentalWikiPageUpdateInput,
+  ExperimentalWikiPageUpdateOutput,
+  ExperimentalWikiPageDeleteInput,
+  ExperimentalWikiPageDeleteOutput,
+  ExperimentalWikiProposalListInput,
+  ExperimentalWikiProposalListOutput,
+  ExperimentalWikiProposalAcceptInput,
+  ExperimentalWikiProposalAcceptOutput,
+  ExperimentalWikiProposalRejectInput,
+  ExperimentalWikiProposalRejectOutput,
   ExperimentalArtifactsProvidersInput,
   ExperimentalArtifactsProvidersOutput,
   ExperimentalArtifactsListInput,
@@ -2159,6 +2184,7 @@ const EndpointExperimentalTaskSettingsUpdate =
     preserveEffect<ExperimentalTaskSettingsUpdateOutput>()(
       raw["task.settings.update"]({
         payload: {
+          orchestratorModel: input?.["orchestratorModel"],
           planModel: input?.["planModel"],
           implementModel: input?.["implementModel"],
           reviewModel: input?.["reviewModel"],
@@ -2169,6 +2195,148 @@ const EndpointExperimentalTaskSettingsUpdate =
           autoPublish: input?.["autoPublish"],
           jevKey: input?.["jevKey"],
         },
+      }).pipe(
+        Effect.mapError(mapClientError),
+        Effect.map((value) => value.data),
+      ),
+    )
+
+const EndpointExperimentalTaskProjectSettingsGet =
+  (raw: RawClient["server.experimental"]) => (input: ExperimentalTaskProjectSettingsGetInput) =>
+    preserveEffect<ExperimentalTaskProjectSettingsGetOutput>()(
+      raw["task.projectSettings.get"]({ params: { projectID: input["projectID"] } }).pipe(
+        Effect.mapError(mapClientError),
+        Effect.map((value) => value.data),
+      ),
+    )
+
+const EndpointExperimentalTaskProjectSettingsUpdate =
+  (raw: RawClient["server.experimental"]) => (input: ExperimentalTaskProjectSettingsUpdateInput) =>
+    preserveEffect<ExperimentalTaskProjectSettingsUpdateOutput>()(
+      raw["task.projectSettings.update"]({
+        params: { projectID: input["projectID"] },
+        payload: {
+          orchestratorModel: input["orchestratorModel"],
+          planModel: input["planModel"],
+          implementModel: input["implementModel"],
+          reviewModel: input["reviewModel"],
+          qaModel: input["qaModel"],
+          describeModel: input["describeModel"],
+        },
+      }).pipe(
+        Effect.mapError(mapClientError),
+        Effect.map((value) => value.data),
+      ),
+    )
+
+const EndpointExperimentalWikiSettingsGet = (raw: RawClient["server.experimental"]) => () =>
+  preserveEffect<ExperimentalWikiSettingsGetOutput>()(
+    raw["wiki.settings.get"]({}).pipe(
+      Effect.mapError(mapClientError),
+      Effect.map((value) => value.data),
+    ),
+  )
+
+const EndpointExperimentalWikiSettingsUpdate =
+  (raw: RawClient["server.experimental"]) => (input?: ExperimentalWikiSettingsUpdateInput) =>
+    preserveEffect<ExperimentalWikiSettingsUpdateOutput>()(
+      raw["wiki.settings.update"]({ payload: { autoCurate: input?.["autoCurate"] } }).pipe(
+        Effect.mapError(mapClientError),
+        Effect.map((value) => value.data),
+      ),
+    )
+
+const EndpointExperimentalWikiPageList =
+  (raw: RawClient["server.experimental"]) => (input: ExperimentalWikiPageListInput) =>
+    preserveEffect<ExperimentalWikiPageListOutput>()(
+      raw["wiki.page.list"]({ params: { projectID: input["projectID"] } }).pipe(
+        Effect.mapError(mapClientError),
+        Effect.map((value) => value.data),
+      ),
+    )
+
+const EndpointExperimentalWikiSearch =
+  (raw: RawClient["server.experimental"]) => (input: ExperimentalWikiSearchInput) =>
+    preserveEffect<ExperimentalWikiSearchOutput>()(
+      raw["wiki.search"]({
+        params: { projectID: input["projectID"] },
+        query: { query: input["query"], limit: input["limit"] },
+      }).pipe(
+        Effect.mapError(mapClientError),
+        Effect.map((value) => value.data),
+      ),
+    )
+
+const EndpointExperimentalWikiPageGet =
+  (raw: RawClient["server.experimental"]) => (input: ExperimentalWikiPageGetInput) =>
+    preserveEffect<ExperimentalWikiPageGetOutput>()(
+      raw["wiki.page.get"]({ params: { projectID: input["projectID"], slug: input["slug"] } }).pipe(
+        Effect.mapError(mapClientError),
+        Effect.map((value) => value.data),
+      ),
+    )
+
+const EndpointExperimentalWikiPageCreate =
+  (raw: RawClient["server.experimental"]) => (input: ExperimentalWikiPageCreateInput) =>
+    preserveEffect<ExperimentalWikiPageCreateOutput>()(
+      raw["wiki.page.create"]({
+        params: { projectID: input["projectID"] },
+        payload: { slug: input["slug"], title: input["title"], summary: input["summary"], content: input["content"] },
+      }).pipe(
+        Effect.mapError(mapClientError),
+        Effect.map((value) => value.data),
+      ),
+    )
+
+const EndpointExperimentalWikiPageUpdate =
+  (raw: RawClient["server.experimental"]) => (input: ExperimentalWikiPageUpdateInput) =>
+    preserveEffect<ExperimentalWikiPageUpdateOutput>()(
+      raw["wiki.page.update"]({
+        params: { projectID: input["projectID"], slug: input["slug"] },
+        payload: {
+          title: input["title"],
+          summary: input["summary"],
+          content: input["content"],
+          baseVersion: input["baseVersion"],
+        },
+      }).pipe(
+        Effect.mapError(mapClientError),
+        Effect.map((value) => value.data),
+      ),
+    )
+
+const EndpointExperimentalWikiPageDelete =
+  (raw: RawClient["server.experimental"]) => (input: ExperimentalWikiPageDeleteInput) =>
+    preserveEffect<ExperimentalWikiPageDeleteOutput>()(
+      raw["wiki.page.delete"]({ params: { projectID: input["projectID"], slug: input["slug"] } }).pipe(
+        Effect.mapError(mapClientError),
+      ),
+    )
+
+const EndpointExperimentalWikiProposalList =
+  (raw: RawClient["server.experimental"]) => (input: ExperimentalWikiProposalListInput) =>
+    preserveEffect<ExperimentalWikiProposalListOutput>()(
+      raw["wiki.proposal.list"]({ params: { projectID: input["projectID"] }, query: { status: input["status"] } }).pipe(
+        Effect.mapError(mapClientError),
+        Effect.map((value) => value.data),
+      ),
+    )
+
+const EndpointExperimentalWikiProposalAccept =
+  (raw: RawClient["server.experimental"]) => (input: ExperimentalWikiProposalAcceptInput) =>
+    preserveEffect<ExperimentalWikiProposalAcceptOutput>()(
+      raw["wiki.proposal.accept"]({ params: { projectID: input["projectID"], proposalID: input["proposalID"] } }).pipe(
+        Effect.mapError(mapClientError),
+        Effect.map((value) => value.data),
+      ),
+    )
+
+const EndpointExperimentalWikiProposalReject =
+  (raw: RawClient["server.experimental"]) => (input: ExperimentalWikiProposalRejectInput) =>
+    preserveEffect<ExperimentalWikiProposalRejectOutput>()(
+      raw["wiki.proposal.reject"]({
+        params: { projectID: input["projectID"], proposalID: input["proposalID"] },
+        payload: { reason: input["reason"] },
       }).pipe(
         Effect.mapError(mapClientError),
         Effect.map((value) => value.data),
@@ -2522,6 +2690,26 @@ const adaptGroupExperimental = (raw: RawClient["server.experimental"]) => ({
       delete: EndpointExperimentalTaskAttachmentDelete(raw),
     },
     settings: { get: EndpointExperimentalTaskSettingsGet(raw), update: EndpointExperimentalTaskSettingsUpdate(raw) },
+    projectSettings: {
+      get: EndpointExperimentalTaskProjectSettingsGet(raw),
+      update: EndpointExperimentalTaskProjectSettingsUpdate(raw),
+    },
+  },
+  wiki: {
+    settings: { get: EndpointExperimentalWikiSettingsGet(raw), update: EndpointExperimentalWikiSettingsUpdate(raw) },
+    page: {
+      list: EndpointExperimentalWikiPageList(raw),
+      get: EndpointExperimentalWikiPageGet(raw),
+      create: EndpointExperimentalWikiPageCreate(raw),
+      update: EndpointExperimentalWikiPageUpdate(raw),
+      delete: EndpointExperimentalWikiPageDelete(raw),
+    },
+    search: EndpointExperimentalWikiSearch(raw),
+    proposal: {
+      list: EndpointExperimentalWikiProposalList(raw),
+      accept: EndpointExperimentalWikiProposalAccept(raw),
+      reject: EndpointExperimentalWikiProposalReject(raw),
+    },
   },
   artifacts: {
     providers: EndpointExperimentalArtifactsProviders(raw),
