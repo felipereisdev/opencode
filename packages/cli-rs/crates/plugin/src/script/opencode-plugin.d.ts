@@ -1506,6 +1506,7 @@ declare module "opencode:plugin" {
       no_project?: boolean
       sidebar_multi_select?: boolean
       wiki_proactive?: boolean
+      task_pr_watch?: boolean
       env_secrets?: boolean
       video_generate?: boolean | {
         model?: ConfigModelShort | {
@@ -4559,7 +4560,16 @@ declare module "opencode:plugin" {
     number?: number
     draft?: boolean
     host?: TaskHost
+    state?: TaskPullRequestState
+    checks?: TaskPullRequestChecks
+    changesRequested?: boolean
+    checkedAt?: number
+    needsAttention?: boolean
   }
+
+  export type TaskPullRequestChecks = "none" | "pending" | "passing" | "failing"
+
+  export type TaskPullRequestState = "open" | "merged" | "closed"
 
   export type TaskRun = "orchestrated" | "direct"
 

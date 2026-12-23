@@ -12516,6 +12516,25 @@ TaskHost {
 }
 }
 
+literal_enum! {
+/// `Task.PullRequestState`
+TaskPullRequestState {
+    Open => "open",
+    Merged => "merged",
+    Closed => "closed",
+}
+}
+
+literal_enum! {
+/// `Task.PullRequestChecks`
+TaskPullRequestChecks {
+    None => "none",
+    Pending => "pending",
+    Passing => "passing",
+    Failing => "failing",
+}
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct TaskPullRequest {
     pub url: String,
@@ -12525,6 +12544,21 @@ pub struct TaskPullRequest {
     pub draft: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host: Option<TaskHost>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<TaskPullRequestState>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checks: Option<TaskPullRequestChecks>,
+    #[serde(rename = "changesRequested", default, skip_serializing_if = "Option::is_none")]
+    pub changes_requested: Option<bool>,
+    #[serde(
+        rename = "checkedAt",
+        default,
+        serialize_with = "crate::ser::option_number",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub checked_at: Option<f64>,
+    #[serde(rename = "needsAttention", default, skip_serializing_if = "Option::is_none")]
+    pub needs_attention: Option<bool>,
 }
 
 literal_enum! {
@@ -15857,6 +15891,8 @@ pub struct ConfigEntryDocumentInfoExperimental {
     pub sidebar_multi_select: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wiki_proactive: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task_pr_watch: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub env_secrets: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

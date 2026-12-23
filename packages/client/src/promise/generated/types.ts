@@ -478,6 +478,10 @@ export type TaskStageState = "pending" | "running" | "succeeded" | "failed"
 
 export type TaskHost = "github" | "gitlab"
 
+export type TaskPullRequestState = "open" | "merged" | "closed"
+
+export type TaskPullRequestChecks = "none" | "pending" | "passing" | "failing"
+
 export type TaskDescribe = { state: "running" | "failed"; error?: string }
 
 export type TaskMode = "direct" | "split"
@@ -1379,7 +1383,17 @@ export type AutomationTriggerEvery = { type: "every"; every: AutomationDuration;
 
 export type TaskStages = { plan: TaskStageState; implement: TaskStageState; review: TaskStageState; qa: TaskStageState }
 
-export type TaskPullRequest = { url: string; number?: number; draft?: boolean; host?: TaskHost }
+export type TaskPullRequest = {
+  url: string
+  number?: number
+  draft?: boolean
+  host?: TaskHost
+  state?: TaskPullRequestState
+  checks?: TaskPullRequestChecks
+  changesRequested?: boolean
+  checkedAt?: number
+  needsAttention?: boolean
+}
 
 export type TaskSizing = { mode: TaskMode; by: "jev" | "planner"; detail?: string }
 
@@ -3425,6 +3439,7 @@ export type ConfigEntry =
           no_project?: boolean
           sidebar_multi_select?: boolean
           wiki_proactive?: boolean
+          task_pr_watch?: boolean
           env_secrets?: boolean
           video_generate?:
             | boolean

@@ -14,6 +14,7 @@ mod kind;
 mod modal;
 mod models;
 mod plan;
+mod pr;
 pub mod screen;
 pub mod settings;
 pub mod source;
@@ -56,9 +57,13 @@ pub enum Column {
 pub const COLUMNS: [Column; 4] = [Column::Todo, Column::Progress, Column::Review, Column::Done];
 
 impl Column {
-    /// Where `task` sits: stages before review are "in progress", review and QA "in review".
+    /// Where `task` sits: a task with an open watched PR always stays in review until it merges
+    /// or closes; stages before review are "in progress", review and QA "in review".
     /// A direct run has no stages: it stays in progress until it is ready to publish.
     pub fn of(task: &TaskInfo) -> Self {
+        if task.pr_open() {
+            return Self::Review;
+        }
         if task.run == Some(opencode_kit::model::TaskRun::Direct) {
             return match task.status {
                 TaskStatus::Todo | TaskStatus::Queued => Self::Todo,
@@ -121,11 +126,13 @@ pub enum Need {
 
 impl Need {
     pub fn of(task: &TaskInfo) -> Option<Self> {
-        match task.status {
-            TaskStatus::Failed => Some(Self::Failed),
-            status if status.awaits_approval() => Some(Self::Approval),
-            _ => None,
+        if task.status == TaskStatus::Failed {
+            return Some(Self::Failed);
         }
+        if task.status.awaits_approval() || (task.pr_open() && task.pull_needs_attention) {
+            return Some(Self::Approval);
+        }
+        None
     }
 }
 

@@ -1,0 +1,1828 @@
+import { execFile } from "child_process"
+import fs from "fs/promises"
+import path from "path"
+import { promisify } from "util"
+import { describe, expect } from "bun:test"
+import { eq } from "drizzle-orm"
+import { Effect, Fiber, Layer } from "effect"
+import { AppNodeBuilder } from "@opencode/core/effect/app-node-builder"
+import { Database } from "@opencode/core/database/database"
+import { Flag } from "@opencode/core/flag"
+import { GitHost } from "@opencode/core/git-host"
+import { GitHub } from "@opencode/core/git-host/github"
+import { Job } from "@opencode/core/job"
+import { LocationServiceMap } from "@opencode/core/location-service-map"
+import { Session } from "@opencode/core/session"
+import { SessionSchema } from "@opencode/core/session/schema"
+import { Task } from "@opencode/core/task"
+import { TaskTable } from "@opencode/core/task/sql"
+import { Wiki } from "@opencode/core/wiki"
+import { Worktree } from "@opencode/core/worktree"
+import { AbsolutePath } from "@opencode/core/schema"
+import { LayerNode } from "@opencode/util/effect/layer-node"
+import { Global } from "@opencode/util/global"
+import { AppProcess } from "@opencode/util/process"
+import { withEnv } from "./fixture/env"
+import { git, gitRemote } from "./fixture/git"
+import { tmpdirScoped } from "./fixture/tmpdir"
+import { it } from "./lib/effect"
+
+const exec = promisify(execFile)
+
+const gitOut = async (cwd: string, ...args: string[]) => (await exec("git", args, { cwd })).stdout.trim()
+
+const waitFor = async <A>(check: () => Promise<A | undefined | false>, timeoutMs = 15_000, label = "condition") => {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    const value = await check()
+    if (value) return value
+    await Bun.sleep(25)
+  }
+  throw new Error(`Timed out after ${timeoutMs}ms waiting for ${label}`)
+}
+
+interface FakeGhView {
+  readonly state: "OPEN" | "MERGED" | "CLOSED"
+  readonly isDraft?: boolean
+  readonly headRefOid: string
+  readonly baseRefName?: string
+  readonly statusCheckRollup?: ReadonlyArray<Record<string, unknown>>
+  readonly reviews?: ReadonlyArray<Record<string, unknown>>
+}
+
+interface FakeGhState {
+  createUrl?: string
+  viewError?: string
+  defaultView?: FakeGhView
+  views?: Record<string, FakeGhView>
+  logs?: Record<string, string>
+  api?: Record<string, unknown>
+}
+
+interface FakeGhCall {
+  readonly cwd: string
+  readonly args: ReadonlyArray<string>
+}
+
+const FAKE_GH_SCRIPT = `#!/usr/bin/env bun
+import fs from "fs"
+
+const stateFile = process.env.FAKE_GH_STATE
+const logFile = process.env.FAKE_GH_LOG
+const args = process.argv.slice(2)
+
+if (logFile) {
+  fs.appendFileSync(logFile, JSON.stringify({ cwd: process.cwd(), args }) + "\\n")
+}
+
+const state = stateFile && fs.existsSync(stateFile) ? JSON.parse(fs.readFileSync(stateFile, "utf8")) : {}
+
+if (args[0] === "pr" && args[1] === "create") {
+  const headIdx = args.indexOf("--head")
+  const branch = headIdx !== -1 ? args[headIdx + 1] : "default"
+  let hash = 0
+  for (let i = 0; i < branch.length; i++) hash = (hash * 31 + branch.charCodeAt(i)) % 100000
+  const num = Math.max(1, hash)
+  const url = state.createUrl ?? ("https://github.com/acme/widget/pull/" + num)
+  console.log(url)
+  process.exit(0)
+}
+
+if (args[0] === "pr" && args[1] === "view") {
+  if (state.viewError) {
+    console.error(state.viewError)
+    process.exit(1)
+  }
+  const url = args[2]
+  const view = (state.views && state.views[url]) || state.defaultView || {
+    state: "OPEN",
+    isDraft: false,
+    headRefOid: "0000000",
+    baseRefName: "main",
+    statusCheckRollup: [],
+    reviews: [],
+  }
+  const jqIndex = args.indexOf("--jq")
+  if (jqIndex !== -1 && args[jqIndex + 1] === ".state") {
+    console.log(view.state)
+    process.exit(0)
+  }
+  console.log(JSON.stringify(view))
+  process.exit(0)
+}
+
+if (args[0] === "run" && args[1] === "view") {
+  const jobIdx = args.indexOf("--job")
+  const id = jobIdx !== -1 ? args[jobIdx + 1] : args[2]
+  const log = state.logs && state.logs[id]
+  if (log === undefined) {
+    console.error("log not found for " + id)
+    process.exit(1)
+  }
+  console.log(log)
+  process.exit(0)
+}
+
+if (args[0] === "api") {
+  const endpoint = args[1]
+  const payload = state.api && state.api[endpoint]
+  console.log(JSON.stringify(payload ?? { check_runs: [] }))
+  process.exit(0)
+}
+
+console.error("unsupported fake gh args: " + args.join(" "))
+process.exit(1)
+`
+
+interface PromptEvent {
+  readonly sessionID: SessionSchema.ID
+  readonly directory: string
+  readonly text: string
+  readonly metadata: Record<string, unknown> | undefined
+  readonly setAssistantText: (text: string) => void
+  readonly setOutcome: (outcome: "failed" | "interrupted" | undefined, errorMessage?: string) => void
+}
+
+const makeFakeSessionService = (
+  onPrompt: (event: PromptEvent) => Promise<void>,
+) => {
+  const records = new Map<
+    SessionSchema.ID,
+    {
+      readonly id: SessionSchema.ID
+      readonly directory: string
+      agent: string
+      outcome?: "failed" | "interrupted"
+      errorMessage?: string
+      messages: Array<{ readonly type: "user" | "assistant" | "idle"; readonly text?: string; readonly error?: string }>
+      pending?: Promise<void>
+      onInterrupt?: () => void
+    }
+  >()
+  const prompts: Array<{
+    readonly sessionID: SessionSchema.ID
+    readonly text: string
+    readonly metadata: Record<string, unknown> | undefined
+  }> = []
+  const activeSet = new Set<SessionSchema.ID>()
+
+  const service = {
+    create: (input: { readonly location: { readonly directory: string }; readonly agent?: string }) =>
+      Effect.sync(() => {
+        const id = SessionSchema.ID.create()
+        records.set(id, {
+          id,
+          directory: input.location.directory,
+          agent: input.agent ?? "board-direct",
+          messages: [],
+        })
+        return { id, location: input.location }
+      }),
+    get: (id: SessionSchema.ID) =>
+      Effect.sync(() => {
+        const found = records.get(id)
+        if (!found) throw new Error(`Missing fake session: ${id}`)
+        return {
+          id: found.id,
+          agent: found.agent,
+          outcome: found.outcome,
+          parentID: undefined,
+        }
+      }),
+    messages: (input: { readonly sessionID: SessionSchema.ID; readonly type?: string; readonly limit?: number }) =>
+      Effect.sync(() => {
+        const found = records.get(input.sessionID)
+        if (!found) return []
+        const filtered = input.type ? found.messages.filter((m) => m.type === input.type) : found.messages
+        const sliced = input.limit ? filtered.slice(-input.limit) : filtered
+        return sliced.map((entry) => {
+          if (entry.type === "assistant") {
+            return { type: "assistant", content: [{ type: "text", text: entry.text ?? "" }] }
+          }
+          if (entry.type === "idle") {
+            return { type: "idle", error: entry.error ? { message: entry.error } : undefined }
+          }
+          return { type: "user", content: [{ type: "text", text: entry.text ?? "" }] }
+        })
+      }),
+    switchAgent: (input: { readonly sessionID: SessionSchema.ID; readonly agent: string }) =>
+      Effect.sync(() => {
+        const found = records.get(input.sessionID)
+        if (found) found.agent = input.agent
+      }),
+    switchModel: () => Effect.void,
+    prompt: (input: {
+      readonly sessionID: SessionSchema.ID
+      readonly text: string
+      readonly metadata?: Record<string, unknown>
+    }) =>
+      Effect.sync(() => {
+        const found = records.get(input.sessionID)
+        if (!found) throw new Error(`Missing fake session on prompt: ${input.sessionID}`)
+        found.outcome = undefined
+        found.errorMessage = undefined
+        found.messages.push({ type: "user", text: input.text })
+        prompts.push({ sessionID: input.sessionID, text: input.text, metadata: input.metadata })
+        activeSet.add(input.sessionID)
+        const pending = onPrompt({
+          sessionID: input.sessionID,
+          directory: found.directory,
+          text: input.text,
+          metadata: input.metadata,
+          setAssistantText: (text) => {
+            found.messages.push({ type: "assistant", text })
+          },
+          setOutcome: (outcome, errorMessage) => {
+            found.outcome = outcome
+            found.errorMessage = errorMessage
+            if (outcome) found.messages.push({ type: "idle", error: errorMessage })
+          },
+        }).finally(() => {
+          activeSet.delete(input.sessionID)
+        })
+        found.pending = pending
+      }),
+    wait: (id: SessionSchema.ID) =>
+      Effect.callback<void>((resume) => {
+        const found = records.get(id)
+        if (!found?.pending) {
+          resume(Effect.void)
+          return
+        }
+        let done = false
+        const finish = () => {
+          if (done) return
+          done = true
+          resume(Effect.void)
+        }
+        found.onInterrupt = finish
+        void found.pending.finally(finish)
+        return Effect.sync(() => {
+          done = true
+        })
+      }),
+    active: Effect.sync(() => new Set(activeSet)),
+    inbox: () => Effect.succeed([]),
+    cancelInbox: () => Effect.void,
+    list: () => Effect.succeed({ data: [] }),
+    interrupt: (id: SessionSchema.ID) =>
+      Effect.sync(() => {
+        const found = records.get(id)
+        if (!found) return
+        found.outcome = "interrupted"
+        found.pending = undefined
+        activeSet.delete(id)
+        found.onInterrupt?.()
+        found.onInterrupt = undefined
+      }),
+  } as unknown as Session.Interface
+
+  return { service, prompts, records }
+}
+
+const makeFakeJobs = () =>
+  ({
+    list: () => Effect.succeed([]),
+    runningBackground: Effect.succeed([]),
+    unacknowledgedBackground: Effect.succeed([]),
+    backgroundJobs: Effect.succeed([]),
+    get: () => Effect.succeed(undefined),
+    cancelSession: () => Effect.void,
+  }) as unknown as Job.Interface
+
+const makeFakeWiki = () =>
+  ({
+    proposals: () => Effect.succeed([]),
+    proposedBy: () => Effect.succeed([]),
+  }) as unknown as Wiki.Interface
+
+const makeTestWorktrees = (worktreesRoot: string) =>
+  ({
+    create: (input: { readonly from?: string; readonly name?: string }) =>
+      Effect.promise(async () => {
+        const dir = path.join(worktreesRoot, `${input.name ?? "wt"}-${Math.random().toString(36).slice(2, 8)}`)
+        await fs.mkdir(worktreesRoot, { recursive: true })
+        await git(input.from!, "worktree", "add", "--detach", dir, "HEAD")
+        return { directory: AbsolutePath.make(dir) }
+      }),
+  }) as unknown as Worktree.Interface
+
+const makeFlagLocationMap = (overrides: string) => {
+  const flagLayer = Flag.testLayer([], { overrides })
+  return {
+    get: () => flagLayer,
+  } as unknown as LocationServiceMap.Interface
+}
+
+const makeGlobalLayer = (root: string) => {
+  const data = path.join(root, "data")
+  const cache = path.join(root, "cache")
+  return Global.layerWith({
+    data,
+    cache,
+    config: path.join(root, "config"),
+    state: path.join(root, "state"),
+    tmp: path.join(root, "tmp"),
+    bin: path.join(cache, "bin"),
+    log: path.join(data, "log"),
+    repos: path.join(data, "repos"),
+  })
+}
+
+const setupFakeGh = async (root: string, initial: FakeGhState = {}) => {
+  const binDir = path.join(root, "bin")
+  await fs.mkdir(binDir, { recursive: true })
+  const ghPath = path.join(binDir, "gh")
+  await fs.writeFile(ghPath, FAKE_GH_SCRIPT, { mode: 0o755 })
+  const statePath = path.join(root, "fake-gh-state.json")
+  const logPath = path.join(root, "fake-gh-calls.jsonl")
+  await fs.writeFile(statePath, JSON.stringify(initial))
+
+  const setState = async (next: FakeGhState) => {
+    await fs.writeFile(statePath, JSON.stringify(next))
+  }
+  const readCalls = async (): Promise<ReadonlyArray<FakeGhCall>> => {
+    const exists = await Bun.file(logPath).exists()
+    if (!exists) return []
+    const text = await fs.readFile(logPath, "utf8")
+    return text
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as FakeGhCall)
+  }
+  const clearCalls = async () => {
+    if (await Bun.file(logPath).exists()) await fs.writeFile(logPath, "")
+  }
+  return { binDir, statePath, logPath, setState, readCalls, clearCalls }
+}
+
+const makeTestGitHostLayer = () =>
+  Layer.effect(
+    GitHost.Service,
+    Effect.gen(function* () {
+      const processes = yield* AppProcess.Service
+      return GitHost.Service.of({
+        resolve: () => Effect.succeed({ host: "github" as const, hostname: "github.com" }),
+        publish: (_target, input) =>
+          GitHub.publish(processes, input).pipe(
+            Effect.mapError((error) => new GitHost.Error({ reason: error.message })),
+          ),
+        merged: (dep) =>
+          dep.pullRequest ? GitHub.merged(processes, dep.directory, dep.pullRequest.url) : Effect.succeed(false),
+        gitlab: {
+          list: Effect.succeed([]),
+          create: () => Effect.fail(new GitHost.Error({ reason: "not implemented in test" })),
+          update: () => Effect.fail(new GitHost.Error({ reason: "not implemented in test" })),
+          remove: () => Effect.void,
+        },
+      })
+    }),
+  )
+
+const buildTaskLayer = (options: {
+  readonly globalRoot: string
+  readonly flagOverrides: string
+  readonly sessionService: Session.Interface
+  readonly dbPath?: string
+}) => {
+  const globalLayer = makeGlobalLayer(options.globalRoot)
+  return AppNodeBuilder.build(LayerNode.group([Task.node, Database.node]), [
+    Global.node.replace(globalLayer),
+    ...(options.dbPath
+      ? [Database.node.replace(Database.layer({ path: options.dbPath }).pipe(Layer.provide(globalLayer)))]
+      : []),
+    GitHost.node.replace(makeTestGitHostLayer().pipe(Layer.provide(AppNodeBuilder.build(AppProcess.node)))),
+    Session.node.replace(Layer.succeed(Session.Service, options.sessionService)),
+    Job.node.replace(Layer.succeed(Job.Service, makeFakeJobs())),
+    Wiki.node.replace(Layer.succeed(Wiki.Service, makeFakeWiki())),
+    Worktree.node.replace(Layer.succeed(Worktree.Service, makeTestWorktrees(path.join(options.globalRoot, "worktrees")))),
+    LocationServiceMap.node.replace(Layer.succeed(LocationServiceMap.Service, makeFlagLocationMap(options.flagOverrides))),
+  ])
+}
+
+const setupHarness = (options: {
+  readonly flagOverrides?: string
+  readonly ghState?: FakeGhState
+  readonly onPrompt: (event: PromptEvent, getTasks: () => Task.Interface) => Promise<void>
+}) =>
+  Effect.gen(function* () {
+    const tmp = yield* tmpdirScoped("opencode-pr-watch-")
+    const globalRoot = path.join(tmp.path, "global")
+    const repoRoot = path.join(tmp.path, "git")
+    yield* Effect.promise(() => fs.mkdir(globalRoot, { recursive: true }))
+    yield* Effect.promise(() => fs.mkdir(repoRoot, { recursive: true }))
+    const repo = yield* Effect.promise(() => gitRemote(repoRoot))
+    const gh = yield* Effect.promise(() => setupFakeGh(tmp.path, options.ghState))
+    let tasksRef: Task.Interface | undefined
+    const fakeSessions = makeFakeSessionService((event) => options.onPrompt(event, () => tasksRef!))
+    const layer = buildTaskLayer({
+      globalRoot,
+      flagOverrides: options.flagOverrides ?? "task_pr_watch,-wiki_proactive",
+      sessionService: fakeSessions.service,
+    })
+    return {
+      tmp: tmp.path,
+      globalRoot,
+      repo,
+      gh,
+      fakeSessions,
+      layer,
+      bindTasks: (tasks: Task.Interface) => {
+        tasksRef = tasks
+      },
+    }
+  })
+
+const withFakeGhEnv = <A, E, R>(
+  gh: { readonly binDir: string; readonly statePath: string; readonly logPath: string },
+  body: () => Effect.Effect<A, E, R>,
+) =>
+  withEnv(
+    {
+      PATH: `${gh.binDir}${path.delimiter}${process.env.PATH ?? ""}`,
+      FAKE_GH_STATE: gh.statePath,
+      FAKE_GH_LOG: gh.logPath,
+    },
+    body,
+  )
+
+describe("task PR watch integration", () => {
+  it.live("1. passing PR stays open in watch with no fix triggered", () =>
+    Effect.gen(function* () {
+      let promptCount = 0
+      const harness = yield* setupHarness({
+        onPrompt: async (event) => {
+          promptCount++
+          await fs.writeFile(path.join(event.directory, "feature.txt"), `v${promptCount}\n`)
+          event.setAssistantText("Implemented feature.")
+        },
+      })
+
+      yield* withFakeGhEnv(harness.gh, () =>
+        Effect.gen(function* () {
+          const tasks = yield* Task.Service
+          harness.bindTasks(tasks)
+          yield* tasks.configure({ autoPublish: true })
+          const created = yield* tasks.create({ directory: harness.repo.source, title: "Add feature" })
+          const runner = yield* Effect.forkScoped(tasks.run)
+          yield* tasks.start(created.id, { run: "direct" })
+
+          const published = yield* Effect.promise(() =>
+            waitFor(async () => {
+              const current = await Effect.runPromise(tasks.get(created.id))
+              return current.status === "done" && current.pullRequest ? current : undefined
+            }),
+          )
+          expect(published.pullRequest?.state).toBe("open")
+          const headSha = yield* Effect.promise(() => gitOut(published.worktree!, "rev-parse", "HEAD"))
+          yield* Effect.promise(() =>
+            harness.gh.setState({
+              defaultView: {
+                state: "OPEN",
+                isDraft: false,
+                headRefOid: headSha,
+                baseRefName: "main",
+                statusCheckRollup: [{ __typename: "CheckRun", databaseId: 1, name: "test", status: "COMPLETED", conclusion: "SUCCESS" }],
+                reviews: [],
+              },
+            }),
+          )
+
+          yield* tasks.watchOnce({ force: true })
+          const after = yield* tasks.get(created.id)
+          expect(after.status).toBe("done")
+          expect(after.pullRequest?.state).toBe("open")
+          expect(after.pullRequest?.checks).toBe("passing")
+          expect(after.pullRequest?.needsAttention).toBe(false)
+          expect(after.pullRequest?.checkedAt).toBeDefined()
+          expect(promptCount).toBe(1)
+
+          yield* Fiber.interrupt(runner)
+        }).pipe(Effect.provide(harness.layer)),
+      )
+    }),
+  )
+
+  it.live("2a. direct task: pending -> failing -> fixed on same branch without force push or second PR", () =>
+    Effect.gen(function* () {
+      let promptCount = 0
+      const harness = yield* setupHarness({
+        onPrompt: async (event) => {
+          promptCount++
+          await fs.writeFile(path.join(event.directory, "feature.txt"), `v${promptCount}\n`)
+          event.setAssistantText(`Done pass ${promptCount}`)
+        },
+      })
+
+      yield* withFakeGhEnv(harness.gh, () =>
+        Effect.gen(function* () {
+          const tasks = yield* Task.Service
+          harness.bindTasks(tasks)
+          yield* tasks.configure({ autoPublish: true })
+          const created = yield* tasks.create({ directory: harness.repo.source, title: "Direct fixable task" })
+          const runner = yield* Effect.forkScoped(tasks.run)
+          yield* tasks.start(created.id, { run: "direct" })
+
+          const published = yield* Effect.promise(() =>
+            waitFor(async () => {
+              const current = await Effect.runPromise(tasks.get(created.id))
+              return current.status === "done" && current.pullRequest ? current : undefined
+            }),
+          )
+          const sha1 = yield* Effect.promise(() => gitOut(published.worktree!, "rev-parse", "HEAD"))
+
+          // Pending check does not trigger a fix.
+          yield* Effect.promise(() =>
+            harness.gh.setState({
+              defaultView: {
+                state: "OPEN",
+                isDraft: false,
+                headRefOid: sha1,
+                baseRefName: "main",
+                statusCheckRollup: [{ __typename: "CheckRun", databaseId: 10, name: "unit", status: "IN_PROGRESS", conclusion: null }],
+                reviews: [],
+              },
+            }),
+          )
+          yield* tasks.watchOnce({ force: true })
+          expect((yield* tasks.get(created.id)).pullRequest?.checks).toBe("pending")
+          expect(promptCount).toBe(1)
+
+          // Failing check triggers a direct PR fix with delimited failure log.
+          yield* Effect.promise(() =>
+            harness.gh.setState({
+              defaultView: {
+                state: "OPEN",
+                isDraft: false,
+                headRefOid: sha1,
+                baseRefName: "main",
+                statusCheckRollup: [
+                  {
+                    __typename: "CheckRun",
+                    databaseId: 10,
+                    name: "unit",
+                    status: "COMPLETED",
+                    conclusion: "FAILURE",
+                    detailsUrl: "https://github.com/acme/widget/actions/runs/50/job/10",
+                  },
+                ],
+                reviews: [],
+              },
+              logs: { "10": "FAIL src/app.test.ts: expected 2 got 1" },
+            }),
+          )
+          yield* tasks.watchOnce({ force: true })
+
+          const fixed = yield* Effect.promise(() =>
+            waitFor(async () => {
+              const current = await Effect.runPromise(tasks.get(created.id))
+              return promptCount >= 2 && current.status === "done" ? current : undefined
+            }),
+          )
+          const sha2 = yield* Effect.promise(() => gitOut(fixed.worktree!, "rev-parse", "HEAD"))
+          expect(sha2).not.toBe(sha1)
+          // Verify remote branch has sha2 with sha1 as parent (fast-forward push, not force).
+          const remoteSha = yield* Effect.promise(() =>
+            gitOut(path.join(harness.repo.root, "origin.git"), "rev-parse", `refs/heads/${fixed.branch}`),
+          )
+          const remoteParent = yield* Effect.promise(() =>
+            gitOut(path.join(harness.repo.root, "origin.git"), "rev-parse", `refs/heads/${fixed.branch}^`),
+          )
+          expect(remoteSha).toBe(sha2)
+          expect(remoteParent).toBe(sha1)
+          expect(fixed.pullRequest?.checks).toBe("pending")
+
+          // Verify fix prompt had untrusted delimiter + failure log.
+          expect(harness.fakeSessions.prompts.length).toBe(2)
+          expect(harness.fakeSessions.prompts[1]!.text).toContain('<untrusted-check-log name="unit">')
+          expect(harness.fakeSessions.prompts[1]!.text).toContain("expected 2 got 1")
+
+          // Verify gh pr create was called only once.
+          const calls = yield* Effect.promise(() => harness.gh.readCalls())
+          const creates = calls.filter((call) => call.args[0] === "pr" && call.args[1] === "create")
+          expect(creates.length).toBe(1)
+
+          yield* Fiber.interrupt(runner)
+        }).pipe(Effect.provide(harness.layer)),
+      )
+    }),
+  )
+
+  it.live("2b. orchestrated task: failing check resumes orchestrator in qa stage and pushes fix", () =>
+    Effect.gen(function* () {
+      let promptCount = 0
+      const harness = yield* setupHarness({
+        onPrompt: async (event, getTasks) => {
+          promptCount++
+          const tasks = getTasks()
+          if (promptCount === 1) {
+            await fs.writeFile(path.join(event.directory, "orch.txt"), "initial\n")
+            await Effect.runPromise(
+              tasks.orchestration.submitPlan(event.sessionID, { plan: "The plan", mode: "direct", subtasks: [] }),
+            )
+            await Effect.runPromise(tasks.orchestration.stage(event.sessionID, "implement"))
+            await Effect.runPromise(tasks.orchestration.stage(event.sessionID, "review"))
+            await Effect.runPromise(tasks.orchestration.stage(event.sessionID, "qa"))
+            await Effect.runPromise(
+              tasks.orchestration.finish(event.sessionID, { status: "ready", report: "STATUS: READY\nAll green" }),
+            )
+            return
+          }
+          // PR fix round: orchestrator is resumed in QA stage and calls task_finish.
+          await fs.writeFile(path.join(event.directory, "orch.txt"), "fixed\n")
+          await Effect.runPromise(
+            tasks.orchestration.finish(event.sessionID, { status: "ready", report: "STATUS: READY\nFixed CI" }),
+          )
+        },
+      })
+
+      yield* withFakeGhEnv(harness.gh, () =>
+        Effect.gen(function* () {
+          const tasks = yield* Task.Service
+          harness.bindTasks(tasks)
+          yield* tasks.configure({ autoApprovePlan: true, autoPublish: true })
+          const created = yield* tasks.create({ directory: harness.repo.source, title: "Orchestrated PR fix" })
+          const runner = yield* Effect.forkScoped(tasks.run)
+          yield* tasks.start(created.id, { run: "orchestrated" })
+
+          const published = yield* Effect.promise(() =>
+            waitFor(async () => {
+              const current = await Effect.runPromise(tasks.get(created.id))
+              return current.status === "done" && current.pullRequest ? current : undefined
+            }),
+          )
+          const sha1 = yield* Effect.promise(() => gitOut(published.worktree!, "rev-parse", "HEAD"))
+
+          yield* Effect.promise(() =>
+            harness.gh.setState({
+              defaultView: {
+                state: "OPEN",
+                isDraft: false,
+                headRefOid: sha1,
+                baseRefName: "main",
+                statusCheckRollup: [
+                  {
+                    __typename: "CheckRun",
+                    databaseId: 20,
+                    name: "typecheck",
+                    status: "COMPLETED",
+                    conclusion: "FAILURE",
+                    detailsUrl: "https://github.com/acme/widget/actions/runs/77/job/20",
+                  },
+                ],
+                reviews: [],
+              },
+              logs: { "20": "TS2322: type mismatch" },
+            }),
+          )
+          yield* tasks.watchOnce({ force: true })
+
+          const fixed = yield* Effect.promise(() =>
+            waitFor(async () => {
+              const current = await Effect.runPromise(tasks.get(created.id))
+              return promptCount >= 2 && current.status === "done" ? current : undefined
+            }),
+          )
+          const sha2 = yield* Effect.promise(() => gitOut(fixed.worktree!, "rev-parse", "HEAD"))
+          expect(sha2).not.toBe(sha1)
+          expect(fixed.stages.qa).toBe("succeeded")
+          expect(harness.fakeSessions.prompts[1]!.text).toContain("board-implementer")
+          expect(harness.fakeSessions.prompts[1]!.text).toContain("board-qa")
+          expect(harness.fakeSessions.prompts[1]!.text).toContain("TS2322: type mismatch")
+
+          const calls = yield* Effect.promise(() => harness.gh.readCalls())
+          expect(calls.filter((call) => call.args[0] === "pr" && call.args[1] === "create").length).toBe(1)
+
+          yield* Fiber.interrupt(runner)
+        }).pipe(Effect.provide(harness.layer)),
+      )
+    }),
+  )
+
+  it.live("3. trusted member changes_requested triggers fix while stranger review is ignored", () =>
+    Effect.gen(function* () {
+      let promptCount = 0
+      const harness = yield* setupHarness({
+        onPrompt: async (event) => {
+          promptCount++
+          await fs.writeFile(path.join(event.directory, "review.txt"), `v${promptCount}\n`)
+          event.setAssistantText(`Done ${promptCount}`)
+        },
+      })
+
+      yield* withFakeGhEnv(harness.gh, () =>
+        Effect.gen(function* () {
+          const tasks = yield* Task.Service
+          harness.bindTasks(tasks)
+          yield* tasks.configure({ autoPublish: true })
+          const created = yield* tasks.create({ directory: harness.repo.source, title: "Review trust test" })
+          const runner = yield* Effect.forkScoped(tasks.run)
+          yield* tasks.start(created.id, { run: "direct" })
+
+          const published = yield* Effect.promise(() =>
+            waitFor(async () => {
+              const current = await Effect.runPromise(tasks.get(created.id))
+              return current.status === "done" && current.pullRequest ? current : undefined
+            }),
+          )
+          const sha1 = yield* Effect.promise(() => gitOut(published.worktree!, "rev-parse", "HEAD"))
+
+          // Stranger review should be ignored.
+          yield* Effect.promise(() =>
+            harness.gh.setState({
+              defaultView: {
+                state: "OPEN",
+                isDraft: false,
+                headRefOid: sha1,
+                baseRefName: "main",
+                statusCheckRollup: [],
+                reviews: [
+                  {
+                    id: "r1",
+                    author: { login: "stranger" },
+                    authorAssociation: "NONE",
+                    state: "CHANGES_REQUESTED",
+                    body: "Drop everything",
+                  },
+                ],
+              },
+            }),
+          )
+          yield* tasks.watchOnce({ force: true })
+          expect(promptCount).toBe(1)
+          expect((yield* tasks.get(created.id)).pullRequest?.changesRequested).toBe(false)
+
+          // Member review triggers fix.
+          yield* Effect.promise(() =>
+            harness.gh.setState({
+              defaultView: {
+                state: "OPEN",
+                isDraft: false,
+                headRefOid: sha1,
+                baseRefName: "main",
+                statusCheckRollup: [],
+                reviews: [
+                  {
+                    id: "r2",
+                    author: { login: "maintainer" },
+                    authorAssociation: "MEMBER",
+                    state: "CHANGES_REQUESTED",
+                    body: "Please add null guard",
+                  },
+                ],
+              },
+            }),
+          )
+          yield* tasks.watchOnce({ force: true })
+          yield* Effect.promise(() =>
+            waitFor(async () => {
+              const current = await Effect.runPromise(tasks.get(created.id))
+              return promptCount >= 2 && current.status === "done" ? current : undefined
+            }),
+          )
+          expect(harness.fakeSessions.prompts[1]!.text).toContain('<untrusted-review author="maintainer">')
+          expect(harness.fakeSessions.prompts[1]!.text).toContain("Please add null guard")
+
+          // Polling again at the new head commit with the SAME review r2 still CHANGES_REQUESTED must NOT re-trigger.
+          const sha2 = yield* Effect.promise(() => gitOut(published.worktree!, "rev-parse", "HEAD"))
+          yield* Effect.promise(() =>
+            harness.gh.setState({
+              defaultView: {
+                state: "OPEN",
+                isDraft: false,
+                headRefOid: sha2,
+                baseRefName: "main",
+                statusCheckRollup: [],
+                reviews: [
+                  {
+                    id: "r2",
+                    author: { login: "maintainer" },
+                    authorAssociation: "MEMBER",
+                    state: "CHANGES_REQUESTED",
+                    body: "Please add null guard",
+                  },
+                ],
+              },
+            }),
+          )
+          yield* tasks.watchOnce({ force: true })
+          expect(promptCount).toBe(2)
+
+          // A NEW trusted review (r3) on sha2 DOES trigger a second fix round.
+          yield* Effect.promise(() =>
+            harness.gh.setState({
+              defaultView: {
+                state: "OPEN",
+                isDraft: false,
+                headRefOid: sha2,
+                baseRefName: "main",
+                statusCheckRollup: [],
+                reviews: [
+                  {
+                    id: "r2",
+                    author: { login: "maintainer" },
+                    authorAssociation: "MEMBER",
+                    state: "CHANGES_REQUESTED",
+                    body: "Please add null guard",
+                  },
+                  {
+                    id: "r3",
+                    author: { login: "owner" },
+                    authorAssociation: "OWNER",
+                    state: "CHANGES_REQUESTED",
+                    body: "Also handle undefined input",
+                  },
+                ],
+              },
+            }),
+          )
+          yield* tasks.watchOnce({ force: true })
+          yield* Effect.promise(() =>
+            waitFor(async () => {
+              const current = await Effect.runPromise(tasks.get(created.id))
+              return promptCount >= 3 && current.status === "done" ? current : undefined
+            }),
+          )
+          expect(harness.fakeSessions.prompts[2]!.text).toContain("Also handle undefined input")
+
+          yield* Fiber.interrupt(runner)
+        }).pipe(Effect.provide(harness.layer)),
+      )
+    }),
+  )
+
+  it.live("4. base branch failure is noted once in a comment and not fixed", () =>
+    Effect.gen(function* () {
+      let promptCount = 0
+      const harness = yield* setupHarness({
+        onPrompt: async (event) => {
+          promptCount++
+          await fs.writeFile(path.join(event.directory, "base.txt"), `v${promptCount}\n`)
+          event.setAssistantText("Done")
+        },
+      })
+
+      yield* withFakeGhEnv(harness.gh, () =>
+        Effect.gen(function* () {
+          const tasks = yield* Task.Service
+          harness.bindTasks(tasks)
+          yield* tasks.configure({ autoPublish: true })
+          const created = yield* tasks.create({ directory: harness.repo.source, title: "Base failure check" })
+          const runner = yield* Effect.forkScoped(tasks.run)
+          yield* tasks.start(created.id, { run: "direct" })
+
+          const published = yield* Effect.promise(() =>
+            waitFor(async () => {
+              const current = await Effect.runPromise(tasks.get(created.id))
+              return current.status === "done" && current.pullRequest ? current : undefined
+            }),
+          )
+          const sha1 = yield* Effect.promise(() => gitOut(published.worktree!, "rev-parse", "HEAD"))
+          yield* Effect.promise(() =>
+            harness.gh.setState({
+              defaultView: {
+                state: "OPEN",
+                isDraft: false,
+                headRefOid: sha1,
+                baseRefName: "main",
+                statusCheckRollup: [
+                  { __typename: "CheckRun", databaseId: 1, name: "nightly-flake", status: "COMPLETED", conclusion: "FAILURE" },
+                ],
+                reviews: [],
+              },
+              api: {
+                "repos/acme/widget/commits/main/check-runs?filter=latest&per_page=100": {
+                  check_runs: [{ name: "nightly-flake", status: "completed", conclusion: "failure" }],
+                },
+              },
+            }),
+          )
+
+          yield* tasks.watchOnce({ force: true })
+          yield* tasks.watchOnce({ force: true })
+          const comments = yield* tasks.comments(created.id)
+          const baseNotes = comments.filter((comment) => comment.body.includes("nightly-flake"))
+          expect(baseNotes.length).toBe(1)
+          expect(promptCount).toBe(1)
+
+          yield* Fiber.interrupt(runner)
+        }).pipe(Effect.provide(harness.layer)),
+      )
+    }),
+  )
+
+  it.live("5. stops after 3 automatic fix rounds with one comment and needsAttention true", () =>
+    Effect.gen(function* () {
+      let promptCount = 0
+      const harness = yield* setupHarness({
+        onPrompt: async (event) => {
+          promptCount++
+          await fs.writeFile(path.join(event.directory, "rounds.txt"), `v${promptCount}\n`)
+          event.setAssistantText(`Attempt ${promptCount}`)
+        },
+      })
+
+      yield* withFakeGhEnv(harness.gh, () =>
+        Effect.gen(function* () {
+          const tasks = yield* Task.Service
+          harness.bindTasks(tasks)
+          yield* tasks.configure({ autoPublish: true })
+          const created = yield* tasks.create({ directory: harness.repo.source, title: "Three rounds limit" })
+          const runner = yield* Effect.forkScoped(tasks.run)
+          yield* tasks.start(created.id, { run: "direct" })
+
+          const published = yield* Effect.promise(() =>
+            waitFor(async () => {
+              const current = await Effect.runPromise(tasks.get(created.id))
+              return current.status === "done" && current.pullRequest ? current : undefined
+            }),
+          )
+
+          for (let round = 1; round <= 3; round++) {
+            const sha = yield* Effect.promise(() => gitOut(published.worktree!, "rev-parse", "HEAD"))
+            yield* Effect.promise(() =>
+              harness.gh.setState({
+                defaultView: {
+                  state: "OPEN",
+                  isDraft: false,
+                  headRefOid: sha,
+                  baseRefName: "main",
+                  statusCheckRollup: [
+                    { __typename: "CheckRun", databaseId: round, name: "unit", status: "COMPLETED", conclusion: "FAILURE" },
+                  ],
+                  reviews: [],
+                },
+              }),
+            )
+            const expectedPrompts = round + 1
+            yield* tasks.watchOnce({ force: true })
+            yield* Effect.promise(() =>
+              waitFor(async () => {
+                const current = await Effect.runPromise(tasks.get(created.id))
+                return promptCount >= expectedPrompts && current.status === "done" ? current : undefined
+              }),
+            )
+          }
+
+          // 4th failure hits the cap.
+          const sha4 = yield* Effect.promise(() => gitOut(published.worktree!, "rev-parse", "HEAD"))
+          yield* Effect.promise(() =>
+            harness.gh.setState({
+              defaultView: {
+                state: "OPEN",
+                isDraft: false,
+                headRefOid: sha4,
+                baseRefName: "main",
+                statusCheckRollup: [
+                  { __typename: "CheckRun", databaseId: 4, name: "unit", status: "COMPLETED", conclusion: "FAILURE" },
+                ],
+                reviews: [],
+              },
+            }),
+          )
+          yield* tasks.watchOnce({ force: true })
+          yield* tasks.watchOnce({ force: true })
+
+          const stopped = yield* tasks.get(created.id)
+          expect(stopped.status).toBe("done")
+          expect(stopped.pullRequest?.needsAttention).toBe(true)
+          expect(promptCount).toBe(4) // 1 initial + 3 fix rounds, no 4th round
+          const comments = yield* tasks.comments(created.id)
+          const attentionComments = comments.filter((comment) => comment.body.includes("3 automatic"))
+          expect(attentionComments.length).toBe(1)
+          expect(attentionComments[0]!.body).toContain("unit")
+
+          yield* Fiber.interrupt(runner)
+        }).pipe(Effect.provide(harness.layer)),
+      )
+    }),
+  )
+
+  it.live("6. restart between reading and fixing picks up the fix once without reacting twice", () =>
+    Effect.gen(function* () {
+      const tmp = yield* tmpdirScoped("opencode-pr-watch-restart-")
+      const globalRoot = path.join(tmp.path, "global")
+      const repoRoot = path.join(tmp.path, "git")
+      yield* Effect.promise(() => fs.mkdir(globalRoot, { recursive: true }))
+      yield* Effect.promise(() => fs.mkdir(repoRoot, { recursive: true }))
+      const repo = yield* Effect.promise(() => gitRemote(repoRoot))
+      const gh = yield* Effect.promise(() => setupFakeGh(tmp.path))
+
+      yield* withFakeGhEnv(gh, () =>
+        Effect.gen(function* () {
+          // Instance A: publish the task, then enqueue a fix in DB (phase: fixing, status: queued) as watchOnce does.
+          let promptCountA = 0
+          const sessionsA = makeFakeSessionService(async (event) => {
+            promptCountA++
+            await fs.writeFile(path.join(event.directory, "restart.txt"), `A${promptCountA}\n`)
+            event.setAssistantText("Initial A")
+          })
+          const dbPath = path.join(globalRoot, "restart.sqlite")
+          const layerA = buildTaskLayer({
+            globalRoot,
+            flagOverrides: "task_pr_watch,-wiki_proactive",
+            sessionService: sessionsA.service,
+            dbPath,
+          })
+
+          const { taskId, worktree, sha1 } = yield* Effect.gen(function* () {
+            const tasks = yield* Task.Service
+            yield* tasks.configure({ autoPublish: true })
+            const created = yield* tasks.create({ directory: repo.source, title: "Restart recovery task" })
+            const runner = yield* Effect.forkScoped(tasks.run)
+            yield* tasks.start(created.id, { run: "direct" })
+            const published = yield* Effect.promise(() =>
+              waitFor(async () => {
+                const current = await Effect.runPromise(tasks.get(created.id))
+                return current.status === "done" && current.pullRequest ? current : undefined
+              }),
+            )
+            yield* Fiber.interrupt(runner)
+            const headSha = yield* Effect.promise(() => gitOut(published.worktree!, "rev-parse", "HEAD"))
+            yield* Effect.promise(() =>
+              gh.setState({
+                defaultView: {
+                  state: "OPEN",
+                  isDraft: false,
+                  headRefOid: headSha,
+                  baseRefName: "main",
+                  statusCheckRollup: [
+                    { __typename: "CheckRun", databaseId: 99, name: "unit", status: "COMPLETED", conclusion: "FAILURE" },
+                  ],
+                  reviews: [],
+                },
+              }),
+            )
+            // Instance A reads the failing PR via real watchOnce (persisting phase: "fixing" + status: "queued")
+            // while runner is already stopped, simulating a server crash right between reading and fixing.
+            yield* tasks.watchOnce({ force: true })
+            const queued = yield* tasks.get(created.id)
+            expect(queued.status).toBe("queued")
+            return { taskId: created.id, worktree: published.worktree!, sha1: headSha }
+          }).pipe(Effect.scoped, Effect.provide(layerA))
+
+          expect(promptCountA).toBe(1)
+
+          // Instance B: fresh Task.Service on the SAME SQLite DB picks up the queued fix and finishes it once.
+          let promptCountB = 0
+          const sessionsB = makeFakeSessionService(async (event) => {
+            promptCountB++
+            await fs.writeFile(path.join(event.directory, "restart.txt"), `B${promptCountB}\n`)
+            event.setAssistantText("Fixed in B")
+          })
+          // Pre-populate session record in B for the existing task's sessionID.
+          const layerB = buildTaskLayer({
+            globalRoot,
+            flagOverrides: "task_pr_watch,-wiki_proactive",
+            sessionService: sessionsB.service,
+            dbPath,
+          })
+
+          yield* Effect.gen(function* () {
+            const tasks = yield* Task.Service
+            const existing = yield* tasks.get(taskId)
+            sessionsB.records.set(existing.sessionID!, {
+              id: existing.sessionID!,
+              directory: worktree,
+              agent: "board-direct",
+              messages: [{ type: "user", text: "prior" }],
+            })
+            const runner = yield* Effect.forkScoped(tasks.run)
+            yield* Effect.promise(() =>
+              waitFor(async () => {
+                const current = await Effect.runPromise(tasks.get(taskId))
+                return promptCountB >= 1 && current.status === "done" ? current : undefined
+              }),
+            )
+            // Poll again with the old sha1: must NOT react a second time.
+            yield* tasks.watchOnce({ force: true })
+            expect(promptCountB).toBe(1)
+            const sha2 = yield* Effect.promise(() => gitOut(worktree, "rev-parse", "HEAD"))
+            expect(sha2).not.toBe(sha1)
+            yield* Fiber.interrupt(runner)
+          }).pipe(Effect.scoped, Effect.provide(layerB))
+        }),
+      )
+    }),
+  )
+
+  it.live("7 & 8. merged and closed PRs update state and stop watching (no further gh calls)", () =>
+    Effect.gen(function* () {
+      const harness = yield* setupHarness({
+        onPrompt: async (event) => {
+          await fs.writeFile(path.join(event.directory, "done.txt"), "ok\n")
+          event.setAssistantText("Done")
+        },
+      })
+
+      yield* withFakeGhEnv(harness.gh, () =>
+        Effect.gen(function* () {
+          const tasks = yield* Task.Service
+          harness.bindTasks(tasks)
+          yield* tasks.configure({ autoPublish: true })
+          const t1 = yield* tasks.create({ directory: harness.repo.source, title: "Merged PR task" })
+          const t2 = yield* tasks.create({ directory: harness.repo.source, title: "Closed PR task" })
+          const runner = yield* Effect.forkScoped(tasks.run)
+          yield* tasks.start(t1.id, { run: "direct" })
+          yield* tasks.start(t2.id, { run: "direct" })
+
+          const [p1, p2] = yield* Effect.promise(() =>
+            waitFor(async () => {
+              const a = await Effect.runPromise(tasks.get(t1.id))
+              const b = await Effect.runPromise(tasks.get(t2.id))
+              return a.status === "done" && a.pullRequest && b.status === "done" && b.pullRequest
+                ? ([a, b] as const)
+                : undefined
+            }),
+          )
+
+          yield* Effect.promise(() =>
+            harness.gh.setState({
+              views: {
+                [p1.pullRequest!.url]: { state: "MERGED", isDraft: false, headRefOid: "m1", baseRefName: "main" },
+                [p2.pullRequest!.url]: { state: "CLOSED", isDraft: false, headRefOid: "c1", baseRefName: "main" },
+              },
+            }),
+          )
+
+          yield* tasks.watchOnce({ force: true })
+          expect((yield* tasks.get(t1.id)).pullRequest?.state).toBe("merged")
+          expect((yield* tasks.get(t2.id)).pullRequest?.state).toBe("closed")
+
+          yield* Effect.promise(() => harness.gh.clearCalls())
+          yield* tasks.watchOnce({ force: true })
+          const callsAfter = yield* Effect.promise(() => harness.gh.readCalls())
+          expect(callsAfter).toEqual([])
+
+          yield* Fiber.interrupt(runner)
+        }).pipe(Effect.provide(harness.layer)),
+      )
+    }),
+  )
+
+  it.live("9a. fast-forwardable remote commit is pulled in before pushing fix without force", () =>
+    Effect.gen(function* () {
+      let promptCount = 0
+      const harness = yield* setupHarness({
+        onPrompt: async (event) => {
+          promptCount++
+          await fs.writeFile(path.join(event.directory, `work-${promptCount}.txt`), `v${promptCount}\n`)
+          event.setAssistantText(`Done ${promptCount}`)
+        },
+      })
+
+      yield* withFakeGhEnv(harness.gh, () =>
+        Effect.gen(function* () {
+          const tasks = yield* Task.Service
+          harness.bindTasks(tasks)
+          yield* tasks.configure({ autoPublish: true })
+          const created = yield* tasks.create({ directory: harness.repo.source, title: "FF remote commit" })
+          const runner = yield* Effect.forkScoped(tasks.run)
+          yield* tasks.start(created.id, { run: "direct" })
+
+          const published = yield* Effect.promise(() =>
+            waitFor(async () => {
+              const current = await Effect.runPromise(tasks.get(created.id))
+              return current.status === "done" && current.pullRequest ? current : undefined
+            }),
+          )
+
+          // Someone else clones the bare remote, checks out the PR branch, and pushes a new commit.
+          const other = path.join(harness.tmp, "other-clone")
+          yield* Effect.promise(async () => {
+            await git(harness.tmp, "clone", harness.repo.remote, other)
+            await fs.appendFile(
+              path.join(other, ".git", "config"),
+              "[user]\n\temail = collab@test.local\n\tname = Collab\n[commit]\n\tgpgsign = false\n",
+            )
+            await git(other, "checkout", published.branch!)
+            await fs.writeFile(path.join(other, "teammate.txt"), "from teammate\n")
+            await git(other, "add", "teammate.txt")
+            await git(other, "commit", "-m", "teammate commit")
+            await git(other, "push", "origin", published.branch!)
+          })
+          const teammateSha = yield* Effect.promise(() => gitOut(other, "rev-parse", "HEAD"))
+
+          yield* Effect.promise(() =>
+            harness.gh.setState({
+              defaultView: {
+                state: "OPEN",
+                isDraft: false,
+                headRefOid: teammateSha,
+                baseRefName: "main",
+                statusCheckRollup: [
+                  { __typename: "CheckRun", databaseId: 5, name: "unit", status: "COMPLETED", conclusion: "FAILURE" },
+                ],
+                reviews: [],
+              },
+            }),
+          )
+          yield* tasks.watchOnce({ force: true })
+
+          yield* Effect.promise(() =>
+            waitFor(async () => {
+              const current = await Effect.runPromise(tasks.get(created.id))
+              return promptCount >= 2 && current.status === "done" ? current : undefined
+            }),
+          )
+
+          const remoteParent = yield* Effect.promise(() =>
+            gitOut(path.join(harness.repo.root, "origin.git"), "rev-parse", `refs/heads/${published.branch}^`),
+          )
+          expect(remoteParent).toBe(teammateSha)
+          const teammateText = yield* Effect.promise(() =>
+            Bun.file(path.join(published.worktree!, "teammate.txt")).text(),
+          )
+          expect(teammateText).toBe("from teammate\n")
+
+          yield* Fiber.interrupt(runner)
+        }).pipe(Effect.provide(harness.layer)),
+      )
+    }),
+  )
+
+  it.live("9b. diverged remote branch stops fixing, posts comment, sets needsAttention and stays done", () =>
+    Effect.gen(function* () {
+      let promptCount = 0
+      const harness = yield* setupHarness({
+        onPrompt: async (event) => {
+          promptCount++
+          await fs.writeFile(path.join(event.directory, "div.txt"), `v${promptCount}\n`)
+          event.setAssistantText("Done")
+        },
+      })
+
+      yield* withFakeGhEnv(harness.gh, () =>
+        Effect.gen(function* () {
+          const tasks = yield* Task.Service
+          harness.bindTasks(tasks)
+          yield* tasks.configure({ autoPublish: true })
+          const created = yield* tasks.create({ directory: harness.repo.source, title: "Diverged branch" })
+          const runner = yield* Effect.forkScoped(tasks.run)
+          yield* tasks.start(created.id, { run: "direct" })
+
+          const published = yield* Effect.promise(() =>
+            waitFor(async () => {
+              const current = await Effect.runPromise(tasks.get(created.id))
+              return current.status === "done" && current.pullRequest ? current : undefined
+            }),
+          )
+
+          // Force-rewrite the remote branch from another clone so local and remote histories diverge.
+          const other = path.join(harness.tmp, "div-clone")
+          yield* Effect.promise(async () => {
+            await git(harness.tmp, "clone", harness.repo.remote, other)
+            await fs.appendFile(
+              path.join(other, ".git", "config"),
+              "[user]\n\temail = collab@test.local\n\tname = Collab\n[commit]\n\tgpgsign = false\n",
+            )
+            await git(other, "checkout", published.branch!)
+            await fs.writeFile(path.join(other, "div.txt"), "rewritten\n")
+            await git(other, "add", "div.txt")
+            await git(other, "commit", "--amend", "-m", "amended by human")
+            await git(other, "push", "--force", "origin", published.branch!)
+          })
+          const divergedSha = yield* Effect.promise(() => gitOut(other, "rev-parse", "HEAD"))
+
+          yield* Effect.promise(() =>
+            harness.gh.setState({
+              defaultView: {
+                state: "OPEN",
+                isDraft: false,
+                headRefOid: divergedSha,
+                baseRefName: "main",
+                statusCheckRollup: [
+                  { __typename: "CheckRun", databaseId: 6, name: "unit", status: "COMPLETED", conclusion: "FAILURE" },
+                ],
+                reviews: [],
+              },
+            }),
+          )
+          yield* tasks.watchOnce({ force: true })
+
+          const stopped = yield* Effect.promise(() =>
+            waitFor(async () => {
+              const current = await Effect.runPromise(tasks.get(created.id))
+              return current.status === "done" && current.pullRequest?.needsAttention ? current : undefined
+            }),
+          )
+          expect(stopped.status).toBe("done")
+          expect(stopped.pullRequest?.needsAttention).toBe(true)
+          expect(promptCount).toBe(1) // Never ran a second prompt once divergence was detected.
+          const comments = yield* tasks.comments(created.id)
+          expect(comments.some((comment) => comment.body.toLowerCase().includes("diverged"))).toBe(true)
+
+          yield* Fiber.interrupt(runner)
+        }).pipe(Effect.provide(harness.layer)),
+      )
+    }),
+  )
+
+  it.live("10. missing worktree stops fixing, posts comment, sets needsAttention and stays done", () =>
+    Effect.gen(function* () {
+      let promptCount = 0
+      const harness = yield* setupHarness({
+        onPrompt: async (event) => {
+          promptCount++
+          await fs.writeFile(path.join(event.directory, "gone.txt"), "v1\n")
+          event.setAssistantText("Done")
+        },
+      })
+
+      yield* withFakeGhEnv(harness.gh, () =>
+        Effect.gen(function* () {
+          const tasks = yield* Task.Service
+          harness.bindTasks(tasks)
+          yield* tasks.configure({ autoPublish: true })
+          const created = yield* tasks.create({ directory: harness.repo.source, title: "Worktree removed" })
+          const runner = yield* Effect.forkScoped(tasks.run)
+          yield* tasks.start(created.id, { run: "direct" })
+
+          const published = yield* Effect.promise(() =>
+            waitFor(async () => {
+              const current = await Effect.runPromise(tasks.get(created.id))
+              return current.status === "done" && current.pullRequest ? current : undefined
+            }),
+          )
+          const sha1 = yield* Effect.promise(() => gitOut(published.worktree!, "rev-parse", "HEAD"))
+          yield* Effect.promise(() => fs.rm(published.worktree!, { recursive: true, force: true }))
+
+          yield* Effect.promise(() =>
+            harness.gh.setState({
+              defaultView: {
+                state: "OPEN",
+                isDraft: false,
+                headRefOid: sha1,
+                baseRefName: "main",
+                statusCheckRollup: [
+                  { __typename: "CheckRun", databaseId: 7, name: "unit", status: "COMPLETED", conclusion: "FAILURE" },
+                ],
+                reviews: [],
+              },
+            }),
+          )
+          yield* tasks.watchOnce({ force: true })
+
+          const stopped = yield* Effect.promise(() =>
+            waitFor(async () => {
+              const current = await Effect.runPromise(tasks.get(created.id))
+              return current.status === "done" && current.pullRequest?.needsAttention ? current : undefined
+            }),
+          )
+          expect(stopped.status).toBe("done")
+          expect(stopped.pullRequest?.needsAttention).toBe(true)
+          expect(promptCount).toBe(1)
+          const comments = yield* tasks.comments(created.id)
+          expect(comments.some((comment) => comment.body.toLowerCase().includes("worktree"))).toBe(true)
+
+          yield* Fiber.interrupt(runner)
+        }).pipe(Effect.provide(harness.layer)),
+      )
+    }),
+  )
+
+  it.live("11. gh failure backs off nextPollAt and never fails the task", () =>
+    Effect.gen(function* () {
+      const harness = yield* setupHarness({
+        onPrompt: async (event) => {
+          await fs.writeFile(path.join(event.directory, "gherr.txt"), "v1\n")
+          event.setAssistantText("Done")
+        },
+      })
+
+      yield* withFakeGhEnv(harness.gh, () =>
+        Effect.gen(function* () {
+          const tasks = yield* Task.Service
+          const db = (yield* Database.Service).db
+          harness.bindTasks(tasks)
+          yield* tasks.configure({ autoPublish: true })
+          const created = yield* tasks.create({ directory: harness.repo.source, title: "gh signed out" })
+          const runner = yield* Effect.forkScoped(tasks.run)
+          yield* tasks.start(created.id, { run: "direct" })
+
+          yield* Effect.promise(() =>
+            waitFor(async () => {
+              const current = await Effect.runPromise(tasks.get(created.id))
+              return current.status === "done" && current.pullRequest ? current : undefined
+            }),
+          )
+
+          yield* Effect.promise(() => harness.gh.setState({ viewError: "not logged into any GitHub hosts" }))
+          yield* tasks.watchOnce({ force: true })
+          const row1 = yield* db.select().from(TaskTable).where(eq(TaskTable.id, created.id)).get().pipe(Effect.orDie)
+          expect(row1?.status).toBe("done")
+          expect(row1?.pr_watch?.phase).toBe("watching")
+          const errors1 = row1?.pr_watch?.phase === "watching" ? row1.pr_watch.errors : 0
+          const next1 = row1?.pr_watch?.phase === "watching" ? row1.pr_watch.nextPollAt : 0
+          expect(errors1).toBe(1)
+
+          yield* tasks.watchOnce({ force: true })
+          const row2 = yield* db.select().from(TaskTable).where(eq(TaskTable.id, created.id)).get().pipe(Effect.orDie)
+          expect(row2?.status).toBe("done")
+          const errors2 = row2?.pr_watch?.phase === "watching" ? row2.pr_watch.errors : 0
+          const next2 = row2?.pr_watch?.phase === "watching" ? row2.pr_watch.nextPollAt : 0
+          expect(errors2).toBe(2)
+          expect(next2).toBeGreaterThan(next1)
+
+          yield* Fiber.interrupt(runner)
+        }).pipe(Effect.provide(harness.layer)),
+      )
+    }),
+  )
+
+  it.live("12. dependent task starts while parent PR is open and even while parent PR fix is active", () =>
+    Effect.gen(function* () {
+      let releaseParentFix: (() => void) | undefined
+      let resolveFixStarted: (() => void) | undefined
+      const fixStarted = new Promise<void>((resolve) => {
+        resolveFixStarted = resolve
+      })
+      let parentId: Task.ID | undefined
+      let parentPrompts = 0
+      let childPrompts = 0
+
+      const harness = yield* setupHarness({
+        onPrompt: async (event) => {
+          const taskMeta = event.metadata?.task as { readonly id?: string } | undefined
+          if (taskMeta?.id === parentId) {
+            parentPrompts++
+            if (parentPrompts === 1) {
+              await fs.writeFile(path.join(event.directory, "parent.txt"), "v1\n")
+              event.setAssistantText("Parent done")
+              return
+            }
+            resolveFixStarted?.()
+            await new Promise<void>((resolve) => {
+              releaseParentFix = resolve
+            })
+            await fs.writeFile(path.join(event.directory, "parent.txt"), "v2\n")
+            event.setAssistantText("Parent fixed")
+            return
+          }
+          childPrompts++
+          await fs.writeFile(path.join(event.directory, "child.txt"), "child\n")
+          event.setAssistantText("Child done")
+        },
+      })
+
+      yield* withFakeGhEnv(harness.gh, () =>
+        Effect.gen(function* () {
+          const tasks = yield* Task.Service
+          harness.bindTasks(tasks)
+          yield* tasks.configure({ autoPublish: true })
+          const parent = yield* tasks.create({ directory: harness.repo.source, title: "Parent task" })
+          parentId = parent.id
+          const child = yield* tasks.create({
+            directory: harness.repo.source,
+            title: "Child dependent task",
+            dependsOn: [parent.id],
+          })
+          const runner = yield* Effect.forkScoped(tasks.run)
+          yield* tasks.start(parent.id, { run: "direct" })
+
+          const publishedParent = yield* Effect.promise(() =>
+            waitFor(async () => {
+              const current = await Effect.runPromise(tasks.get(parent.id))
+              return current.status === "done" && current.pullRequest ? current : undefined
+            }),
+          )
+          const sha1 = yield* Effect.promise(() => gitOut(publishedParent.worktree!, "rev-parse", "HEAD"))
+          yield* Effect.promise(() =>
+            harness.gh.setState({
+              defaultView: {
+                state: "OPEN",
+                isDraft: false,
+                headRefOid: sha1,
+                baseRefName: "main",
+                statusCheckRollup: [
+                  { __typename: "CheckRun", databaseId: 12, name: "unit", status: "COMPLETED", conclusion: "FAILURE" },
+                ],
+                reviews: [],
+              },
+            }),
+          )
+
+          // Trigger parent's PR fix and wait until parent is actively running the fix.
+          yield* tasks.watchOnce({ force: true })
+          yield* Effect.promise(() => fixStarted)
+          expect((yield* tasks.get(parent.id)).status).toBe("running")
+
+          // Start dependent child WHILE parent's PR fix is running: child must start and finish without waiting!
+          yield* tasks.start(child.id, { run: "direct" })
+          const finishedChild = yield* Effect.promise(() =>
+            waitFor(async () => {
+              const current = await Effect.runPromise(tasks.get(child.id))
+              return current.status === "done" && current.pullRequest ? current : undefined
+            }),
+          )
+          expect(childPrompts).toBe(1)
+          expect(finishedChild.pullRequest?.url).toBeDefined()
+
+          // Release parent fix so teardown is clean.
+          releaseParentFix?.()
+          yield* Effect.promise(() =>
+            waitFor(async () => {
+              const current = await Effect.runPromise(tasks.get(parent.id))
+              return current.status === "done" ? current : undefined
+            }),
+          )
+          yield* Fiber.interrupt(runner)
+        }).pipe(Effect.provide(harness.layer)),
+      )
+    }),
+  )
+
+  it.live("13. flag task_pr_watch off leaves PR without state/pr_watch and watchOnce does nothing", () =>
+    Effect.gen(function* () {
+      const harness = yield* setupHarness({
+        flagOverrides: "-task_pr_watch,-wiki_proactive",
+        onPrompt: async (event) => {
+          await fs.writeFile(path.join(event.directory, "flagoff.txt"), "v1\n")
+          event.setAssistantText("Done")
+        },
+      })
+
+      yield* withFakeGhEnv(harness.gh, () =>
+        Effect.gen(function* () {
+          const tasks = yield* Task.Service
+          const db = (yield* Database.Service).db
+          harness.bindTasks(tasks)
+          yield* tasks.configure({ autoPublish: true })
+          const created = yield* tasks.create({ directory: harness.repo.source, title: "Flag off task" })
+          const runner = yield* Effect.forkScoped(tasks.run)
+          yield* tasks.start(created.id, { run: "direct" })
+
+          const published = yield* Effect.promise(() =>
+            waitFor(async () => {
+              const current = await Effect.runPromise(tasks.get(created.id))
+              return current.status === "done" && current.pullRequest ? current : undefined
+            }),
+          )
+          expect(published.pullRequest?.state).toBeUndefined()
+          const row = yield* db.select().from(TaskTable).where(eq(TaskTable.id, created.id)).get().pipe(Effect.orDie)
+          expect(row?.pr_watch).toBeNull()
+
+          yield* Effect.promise(() => harness.gh.clearCalls())
+          yield* tasks.watchOnce({ force: true })
+          expect(yield* Effect.promise(() => harness.gh.readCalls())).toEqual([])
+
+          yield* Fiber.interrupt(runner)
+        }).pipe(Effect.provide(harness.layer)),
+      )
+    }),
+  )
+
+  it.live("14. legacy unwatched PR (pr_watch: null) and unsupported host PR are never watched", () =>
+    Effect.gen(function* () {
+      const harness = yield* setupHarness({
+        ghState: { createUrl: "https://gitlab.example.com/group/proj/-/merge_requests/1" },
+        onPrompt: async (event) => {
+          await fs.writeFile(path.join(event.directory, "host.txt"), "v1\n")
+          event.setAssistantText("Done")
+        },
+      })
+
+      yield* withFakeGhEnv(harness.gh, () =>
+        Effect.gen(function* () {
+          const tasks = yield* Task.Service
+          const db = (yield* Database.Service).db
+          harness.bindTasks(tasks)
+          yield* tasks.configure({ autoPublish: true })
+          const gitlabTask = yield* tasks.create({ directory: harness.repo.source, title: "GitLab MR task" })
+          const runner = yield* Effect.forkScoped(tasks.run)
+          yield* tasks.start(gitlabTask.id, { run: "direct" })
+
+          const published = yield* Effect.promise(() =>
+            waitFor(async () => {
+              const current = await Effect.runPromise(tasks.get(gitlabTask.id))
+              return current.status === "done" && current.pullRequest ? current : undefined
+            }),
+          )
+          expect(published.pullRequest?.url).toBe("https://gitlab.example.com/group/proj/-/merge_requests/1")
+          expect(published.pullRequest?.state).toBeUndefined()
+          const gitlabRow = yield* db
+            .select()
+            .from(TaskTable)
+            .where(eq(TaskTable.id, gitlabTask.id))
+            .get()
+            .pipe(Effect.orDie)
+          expect(gitlabRow?.pr_watch).toBeNull()
+
+          // Also create a legacy GitHub task row with pr_watch: null.
+          const legacy = yield* tasks.create({ directory: harness.repo.source, title: "Legacy PR task" })
+          yield* db
+            .update(TaskTable)
+            .set({
+              status: "done",
+              pull_request: { url: "https://github.com/acme/widget/pull/999", number: 999 },
+              pr_watch: null,
+            })
+            .where(eq(TaskTable.id, legacy.id))
+            .run()
+            .pipe(Effect.orDie)
+
+          yield* Effect.promise(() => harness.gh.clearCalls())
+          yield* tasks.watchOnce({ force: true })
+          expect(yield* Effect.promise(() => harness.gh.readCalls())).toEqual([])
+
+          yield* Fiber.interrupt(runner)
+        }).pipe(Effect.provide(harness.layer)),
+      )
+    }),
+  )
+
+  it.live("15. failed fix (direct session failure and orchestrator task_fail) stays done with comment and needsAttention", () =>
+    Effect.gen(function* () {
+      let directPrompts = 0
+      let orchPrompts = 0
+      let directId: Task.ID | undefined
+      let orchId: Task.ID | undefined
+
+      const harness = yield* setupHarness({
+        onPrompt: async (event, getTasks) => {
+          const taskMeta = event.metadata?.task as { readonly id?: string } | undefined
+          if (taskMeta?.id === directId) {
+            directPrompts++
+            if (directPrompts === 1) {
+              await fs.writeFile(path.join(event.directory, "d.txt"), "v1\n")
+              event.setAssistantText("Direct initial")
+              return
+            }
+            event.setOutcome("failed", "provider crashed")
+            return
+          }
+          if (taskMeta?.id === orchId) {
+            orchPrompts++
+            const tasks = getTasks()
+            if (orchPrompts === 1) {
+              await fs.writeFile(path.join(event.directory, "o.txt"), "v1\n")
+              await Effect.runPromise(
+                tasks.orchestration.submitPlan(event.sessionID, { plan: "Plan", mode: "direct", subtasks: [] }),
+              )
+              await Effect.runPromise(tasks.orchestration.stage(event.sessionID, "implement"))
+              await Effect.runPromise(tasks.orchestration.stage(event.sessionID, "review"))
+              await Effect.runPromise(tasks.orchestration.stage(event.sessionID, "qa"))
+              await Effect.runPromise(
+                tasks.orchestration.finish(event.sessionID, { status: "ready", report: "STATUS: READY\nInitial QA" }),
+              )
+              return
+            }
+            await Effect.runPromise(tasks.orchestration.fail(event.sessionID, "Cannot safely fix flaky external test"))
+          }
+        },
+      })
+
+      yield* withFakeGhEnv(harness.gh, () =>
+        Effect.gen(function* () {
+          const tasks = yield* Task.Service
+          harness.bindTasks(tasks)
+          yield* tasks.configure({ autoApprovePlan: true, autoPublish: true })
+          const d = yield* tasks.create({ directory: harness.repo.source, title: "Direct failing fix" })
+          const o = yield* tasks.create({ directory: harness.repo.source, title: "Orch failing fix" })
+          directId = d.id
+          orchId = o.id
+
+          const runner = yield* Effect.forkScoped(tasks.run)
+          yield* tasks.start(d.id, { run: "direct" })
+          yield* tasks.start(o.id, { run: "orchestrated" })
+
+          const [pd, po] = yield* Effect.promise(() =>
+            waitFor(async () => {
+              const a = await Effect.runPromise(tasks.get(d.id))
+              const b = await Effect.runPromise(tasks.get(o.id))
+              return a.status === "done" && a.pullRequest && b.status === "done" && b.pullRequest
+                ? ([a, b] as const)
+                : undefined
+            }),
+          )
+          const shaD = yield* Effect.promise(() => gitOut(pd.worktree!, "rev-parse", "HEAD"))
+          const shaO = yield* Effect.promise(() => gitOut(po.worktree!, "rev-parse", "HEAD"))
+
+          yield* Effect.promise(() =>
+            harness.gh.setState({
+              views: {
+                [pd.pullRequest!.url]: {
+                  state: "OPEN",
+                  isDraft: false,
+                  headRefOid: shaD,
+                  baseRefName: "main",
+                  statusCheckRollup: [
+                    { __typename: "CheckRun", databaseId: 31, name: "unit", status: "COMPLETED", conclusion: "FAILURE" },
+                  ],
+                  reviews: [],
+                },
+                [po.pullRequest!.url]: {
+                  state: "OPEN",
+                  isDraft: false,
+                  headRefOid: shaO,
+                  baseRefName: "main",
+                  statusCheckRollup: [
+                    { __typename: "CheckRun", databaseId: 32, name: "e2e", status: "COMPLETED", conclusion: "FAILURE" },
+                  ],
+                  reviews: [],
+                },
+              },
+            }),
+          )
+
+          yield* tasks.watchOnce({ force: true })
+
+          const [afterD, afterO] = yield* Effect.promise(() =>
+            waitFor(async () => {
+              const a = await Effect.runPromise(tasks.get(d.id))
+              const b = await Effect.runPromise(tasks.get(o.id))
+              return directPrompts >= 2 &&
+                orchPrompts >= 2 &&
+                a.status === "done" &&
+                b.status === "done" &&
+                a.pullRequest?.needsAttention &&
+                b.pullRequest?.needsAttention
+                ? ([a, b] as const)
+                : undefined
+            }),
+          )
+
+          expect(afterD.status).toBe("done")
+          expect(afterD.pullRequest?.url).toBe(pd.pullRequest?.url)
+          expect(afterD.pullRequest?.needsAttention).toBe(true)
+          expect((yield* tasks.comments(d.id)).some((c) => c.body.includes("provider crashed"))).toBe(true)
+
+          expect(afterO.status).toBe("done")
+          expect(afterO.pullRequest?.url).toBe(po.pullRequest?.url)
+          expect(afterO.pullRequest?.needsAttention).toBe(true)
+          expect(afterO.stages.qa).toBe("succeeded")
+          expect((yield* tasks.comments(o.id)).some((c) => c.body.includes("Cannot safely fix flaky external test"))).toBe(
+            true,
+          )
+
+          yield* Fiber.interrupt(runner)
+        }).pipe(Effect.provide(harness.layer)),
+      )
+    }),
+  )
+
+  it.live("16. stopping an active PR fix leaves the task published with comment and needsAttention", () =>
+    Effect.gen(function* () {
+      let promptCount = 0
+      let releaseFix: (() => void) | undefined
+      const fixStarted = new Promise<void>((resolve) => {
+        releaseFix = resolve
+      })
+      const harness = yield* setupHarness({
+        onPrompt: async (event) => {
+          promptCount++
+          if (promptCount === 1) {
+            await fs.writeFile(path.join(event.directory, "stop.txt"), "v1\n")
+            event.setAssistantText("Initial")
+            return
+          }
+          releaseFix?.()
+          await new Promise<void>(() => {})
+        },
+      })
+
+      yield* withFakeGhEnv(harness.gh, () =>
+        Effect.gen(function* () {
+          const tasks = yield* Task.Service
+          harness.bindTasks(tasks)
+          yield* tasks.configure({ autoPublish: true })
+          const created = yield* tasks.create({ directory: harness.repo.source, title: "Stop PR fix test" })
+          const runner = yield* Effect.forkScoped(tasks.run)
+          yield* tasks.start(created.id, { run: "direct" })
+
+          const published = yield* Effect.promise(() =>
+            waitFor(async () => {
+              const current = await Effect.runPromise(tasks.get(created.id))
+              return current.status === "done" && current.pullRequest ? current : undefined
+            }),
+          )
+          const sha1 = yield* Effect.promise(() => gitOut(published.worktree!, "rev-parse", "HEAD"))
+          yield* Effect.promise(() =>
+            harness.gh.setState({
+              defaultView: {
+                state: "OPEN",
+                isDraft: false,
+                headRefOid: sha1,
+                baseRefName: "main",
+                statusCheckRollup: [
+                  { __typename: "CheckRun", databaseId: 44, name: "unit", status: "COMPLETED", conclusion: "FAILURE" },
+                ],
+                reviews: [],
+              },
+            }),
+          )
+          yield* tasks.watchOnce({ force: true })
+          yield* Effect.promise(() => fixStarted)
+
+          const stopped = yield* tasks.stop(created.id)
+          expect(stopped.status).toBe("done")
+          expect(stopped.pullRequest?.url).toBe(published.pullRequest?.url)
+          expect(stopped.pullRequest?.needsAttention).toBe(true)
+          expect((yield* tasks.comments(created.id)).some((c) => c.body.includes("stopped"))).toBe(true)
+
+          yield* Fiber.interrupt(runner)
+        }).pipe(Effect.provide(harness.layer)),
+      )
+    }),
+  )
+})

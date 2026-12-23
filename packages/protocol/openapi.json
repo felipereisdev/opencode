@@ -24833,6 +24833,9 @@
               "wiki_proactive": {
                 "type": "boolean"
               },
+              "task_pr_watch": {
+                "type": "boolean"
+              },
               "env_secrets": {
                 "type": "boolean"
               },
@@ -35526,10 +35529,33 @@
           },
           "host": {
             "$ref": "#/components/schemas/Task.Host"
+          },
+          "state": {
+            "$ref": "#/components/schemas/Task.PullRequestState"
+          },
+          "checks": {
+            "$ref": "#/components/schemas/Task.PullRequestChecks"
+          },
+          "changesRequested": {
+            "type": "boolean"
+          },
+          "checkedAt": {
+            "type": "number"
+          },
+          "needsAttention": {
+            "type": "boolean"
           }
         },
         "required": ["url"],
         "additionalProperties": false
+      },
+      "Task.PullRequestChecks": {
+        "type": "string",
+        "enum": ["none", "pending", "passing", "failing"]
+      },
+      "Task.PullRequestState": {
+        "type": "string",
+        "enum": ["open", "merged", "closed"]
       },
       "Task.Run": {
         "type": "string",

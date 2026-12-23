@@ -5,6 +5,20 @@ import type { ProjectID } from "@opencode/schema/project-id"
 import type { Task } from "@opencode/schema/task"
 import { Timestamps } from "../database/schema.sql.js"
 import type { SessionSchema } from "../session/schema.js"
+import type { TaskPrWatch } from "./pr-watch.js"
+
+/** The stored JSON shape of a task's pull request; `checkedAt` is epoch millis. */
+export interface StoredPullRequest {
+  readonly url: string
+  readonly number?: number
+  readonly draft?: boolean
+  readonly host?: Task.Host
+  readonly state?: Task.PullRequestState
+  readonly checks?: Task.PullRequestChecks
+  readonly changesRequested?: boolean
+  readonly checkedAt?: number
+  readonly needsAttention?: boolean
+}
 
 /** The autopilot's own state for a task: automatic retries spent, plan revisions Jev asked for, and a draft publish. */
 export interface Autopilot {
@@ -33,7 +47,8 @@ export const TaskTable = sqliteTable(
     worktree: text(),
     branch: text(),
     base: text(),
-    pull_request: text({ mode: "json" }).$type<Task.PullRequest>(),
+    pull_request: text({ mode: "json" }).$type<StoredPullRequest>(),
+    pr_watch: text({ mode: "json" }).$type<TaskPrWatch.State>(),
     error: text(),
     describe: text({ mode: "json" }).$type<Task.Describe>(),
     sizing: text({ mode: "json" }).$type<Task.Sizing>(),

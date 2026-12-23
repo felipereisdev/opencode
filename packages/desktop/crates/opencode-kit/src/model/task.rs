@@ -118,6 +118,44 @@ impl TaskStatus {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TaskPullRequestState {
+    Open,
+    Merged,
+    Closed,
+}
+
+impl TaskPullRequestState {
+    pub fn parse(s: &str) -> Option<Self> {
+        Some(match s {
+            "open" => Self::Open,
+            "merged" => Self::Merged,
+            "closed" => Self::Closed,
+            _ => return None,
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TaskPullRequestChecks {
+    None,
+    Pending,
+    Passing,
+    Failing,
+}
+
+impl TaskPullRequestChecks {
+    pub fn parse(s: &str) -> Option<Self> {
+        Some(match s {
+            "none" => Self::None,
+            "pending" => Self::Pending,
+            "passing" => Self::Passing,
+            "failing" => Self::Failing,
+            _ => return None,
+        })
+    }
+}
+
 /// Spend and token totals accumulated across a task's sessions and subtasks.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct TaskUsage {
@@ -165,7 +203,6 @@ pub struct GitLabConnection {
     pub url: String,
     pub username: String,
 }
-
 #[derive(Clone, Debug, PartialEq)]
 pub struct TaskInfo {
     pub id: String,
@@ -190,6 +227,12 @@ pub struct TaskInfo {
     pub pull_draft: bool,
     /// The forge hosting the pull or merge request. Absent on the wire means GitHub.
     pub pull_host: TaskHost,
+    /// Watched pull request state (`None` when the PR is not watched).
+    pub pull_state: Option<TaskPullRequestState>,
+    pub pull_checks: Option<TaskPullRequestChecks>,
+    pub pull_changes_requested: bool,
+    pub pull_checked_at: Option<i64>,
+    pub pull_needs_attention: bool,
     pub error: Option<String>,
     /// The model this task's stages run with; `None` follows the board's settings.
     pub model: Option<ModelRef>,
@@ -286,17 +329,28 @@ pub struct TaskSubtask {
 }
 
 impl TaskInfo {
-    /// Stages that succeeded, for the trail's "n/4" count.
-    /// The first task this one still waits for while it is queued: one in `tasks` that is not done.
+    /// Whether this task has a watched pull request that is still open.
+    pub const fn pr_open(&self) -> bool {
+        matches!(self.pull_state, Some(TaskPullRequestState::Open))
+    }
+
+    /// Whether this task is currently fixing its open pull request.
+    pub const fn pr_fixing(&self) -> bool {
+        self.pr_open() && matches!(self.status, TaskStatus::Queued | TaskStatus::Running | TaskStatus::Publishing)
+    }
+
+    /// The first task this one still waits for while it is queued: one in `tasks` that is not
+    /// done and has not published a pull request yet.
     pub fn waiting_for<'a>(&self, tasks: &'a [TaskInfo]) -> Option<&'a TaskInfo> {
         if self.status != TaskStatus::Queued {
             return None;
         }
         self.depends_on
             .iter()
-            .find_map(|id| tasks.iter().find(|task| task.id == *id && task.status != TaskStatus::Done))
+            .find_map(|id| tasks.iter().find(|task| task.id == *id && task.status != TaskStatus::Done && task.pull_request.is_none()))
     }
 
+    /// Stages that succeeded, for the trail's "n/4" count.
     pub fn done_stages(&self) -> usize {
         self.stages.iter().filter(|s| **s == TaskStageState::Succeeded).count()
     }
@@ -395,6 +449,11 @@ pub fn parse_task(v: &Value) -> Option<TaskInfo> {
         pull_number: pr.and_then(|p| p.get("number")).and_then(Value::as_u64),
         pull_draft: pr.and_then(|p| p.get("draft")).and_then(Value::as_bool).unwrap_or(false),
         pull_host: pr.and_then(|p| p["host"].as_str()).map(TaskHost::parse).unwrap_or_default(),
+        pull_state: pr.and_then(|p| p.get("state")).and_then(Value::as_str).and_then(TaskPullRequestState::parse),
+        pull_checks: pr.and_then(|p| p.get("checks")).and_then(Value::as_str).and_then(TaskPullRequestChecks::parse),
+        pull_changes_requested: pr.and_then(|p| p.get("changesRequested")).and_then(Value::as_bool).unwrap_or(false),
+        pull_checked_at: pr.and_then(|p| p.get("checkedAt")).and_then(Value::as_i64),
+        pull_needs_attention: pr.and_then(|p| p.get("needsAttention")).and_then(Value::as_bool).unwrap_or(false),
         error: string(v, "error"),
         model: v.get("model").filter(|m| m.is_object()).map(ModelRef::parse).filter(|m| !m.is_empty()),
         describe: v.get("describe").and_then(|d| match d.get("state").and_then(Value::as_str) {

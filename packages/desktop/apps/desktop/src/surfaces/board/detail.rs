@@ -244,6 +244,7 @@ fn summary(s: &App, p: &Pal, task: &TaskInfo, detail: &Detail) -> El {
         .py(16.0)
         .gap(14.0)
         .child(super::card::trail(p, task, task.waiting_for(tasks)))
+        .children(super::pr::detail_strip(s, p, task))
         .child(meta)
         .children(task.usage.as_ref().and_then(|u| super::usage::detail_row(p, u)));
     if let (TaskStatus::Failed, Some(error)) = (task.status, &task.error) {
@@ -374,6 +375,7 @@ fn narrow_summary(s: &App, p: &Pal, task: &TaskInfo) -> El {
         .gap(12.0)
         .child(text(task.title.clone()).key("board-detail-title").role("heading").level(1).font(HEADING).color(p.text).w_full().wrap_anywhere())
         .child(super::card::trail(p, task, task.waiting_for(tasks)))
+        .children(super::pr::detail_strip(s, p, task))
         .children(error.map(|error| text(error.clone()).font(META).color(p.danger).w_full().wrap_anywhere()))
         .children(dependencies(task, tasks).map(|deps| text(deps).font(META).color(p.muted).w_full().wrap()))
         .child(place)

@@ -213,14 +213,41 @@ describe("the run loop", () => {
       expect(TaskOrchestration.afterTurn(status)).toBe("done")
   })
 
-  test("a run opens with the brief, the approval or a resume", () => {
+  test("a run opens with the brief, the approval, a PR fix or a resume", () => {
     expect(TaskOrchestration.opening(task(), true, undefined)).toEqual({ kind: "kickoff" })
     const approved = task({ stage: "implement", stages: { ...base.stages, plan: "succeeded" } })
     expect(TaskOrchestration.opening(approved, false, undefined)).toEqual({ kind: "approved" })
+    expect(TaskOrchestration.opening(approved, false, undefined, true)).toEqual({ kind: "pr_fix" })
+    expect(TaskOrchestration.opening(approved, false, "Stopped", true)).toEqual({ kind: "resume", reason: "Stopped" })
     expect(TaskOrchestration.opening(approved, false, "Stopped")).toEqual({ kind: "resume", reason: "Stopped" })
     expect(TaskOrchestration.opening(task(), false, undefined)).toEqual({
       kind: "resume",
       reason: "the task was queued again",
+    })
+  })
+
+  test("PR fix starts in qa running and aborting restores qa succeeded without failing the task", () => {
+    const done = task({
+      stage: undefined,
+      stages: { plan: "succeeded", implement: "succeeded", review: "succeeded", qa: "succeeded" },
+    })
+    const started = TaskOrchestration.startPrFix(done)
+    expect(started).toEqual({
+      stage: "qa",
+      stages: { plan: "succeeded", implement: "succeeded", review: "succeeded", qa: "running" },
+    })
+    const running = task({ stage: "qa", stages: started.stages! })
+    expect(TaskOrchestration.abortPrFix(running)).toEqual({
+      stage: null,
+      stages: { plan: "succeeded", implement: "succeeded", review: "succeeded", qa: "succeeded" },
+    })
+    const directPending = task({
+      stage: undefined,
+      stages: { plan: "pending", implement: "pending", review: "pending", qa: "pending" },
+    })
+    expect(TaskOrchestration.abortPrFix(directPending)).toEqual({
+      stage: null,
+      stages: { plan: "pending", implement: "pending", review: "pending", qa: "pending" },
     })
   })
 

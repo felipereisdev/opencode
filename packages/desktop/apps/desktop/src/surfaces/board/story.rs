@@ -2,8 +2,9 @@
 //! with `--scene board --snap`.
 
 use opencode_kit::model::{
-    GitLabConnection, SubtaskState, TaskAttachment, TaskAuthor, TaskComment, TaskHost, TaskInfo, TaskKind, TaskMode, TaskRun, TaskSizing,
-    TaskStage, TaskStageState as S, TaskStatus, TaskSubtask, TaskUsage, Tokens,
+    GitLabConnection, SubtaskState, TaskAttachment, TaskAuthor, TaskComment, TaskHost, TaskInfo, TaskKind, TaskMode,
+    TaskPullRequestChecks, TaskPullRequestState, TaskRun, TaskSizing, TaskStage, TaskStageState as S, TaskStatus,
+    TaskSubtask, TaskUsage, Tokens,
 };
 use opencode_kit::servers::ServerKey;
 
@@ -32,6 +33,11 @@ fn task(id: &str, title: &str, project: (&str, &str), status: TaskStatus, stage:
         pull_number: (status == TaskStatus::Done).then_some(412),
         pull_draft: false,
         pull_host: TaskHost::GitHub,
+        pull_state: None,
+        pull_checks: None,
+        pull_changes_requested: false,
+        pull_checked_at: None,
+        pull_needs_attention: false,
         error: (status == TaskStatus::Failed).then(|| "The review stage failed: tests still fail in checkout.test.ts".to_owned()),
         model: None,
         describe: None,
@@ -62,6 +68,7 @@ pub(in crate::surfaces) fn setup_default(s: &mut App) {
     let projects: Vec<(String, String)> = s.projects.iter().map(|p| (p.id.clone(), p.directory.clone())).collect();
     let pick = |i: usize| projects.get(i % projects.len().max(1)).map_or(("prj", "/workspace/lumen"), |(id, dir)| (id.as_str(), dir.as_str()));
     use TaskStatus as T;
+    let now = *s.now_ms;
     let mut tasks = vec![
         task("tsk_a", "Add rate limiting to the public API", pick(0), T::Todo, None, [S::Pending; 4]),
         task("tsk_b", "Export invoices as CSV", pick(1), T::Queued, None, [S::Pending; 4]),
@@ -70,6 +77,12 @@ pub(in crate::surfaces) fn setup_default(s: &mut App) {
         task("tsk_e", "Cache project icons between launches", pick(0), T::Running, Some(TaskStage::Implement), [S::Succeeded, S::Running, S::Pending, S::Pending]),
         task("tsk_f", "Retry webhook deliveries with backoff", pick(1), T::Failed, Some(TaskStage::Review), [S::Succeeded, S::Succeeded, S::Failed, S::Pending]),
         task("tsk_g", "Show branch name in the session header", pick(0), T::AwaitingPublish, None, [S::Succeeded; 4]),
+        task("tsk_pr_pending", "Stream tool progress in the mobile header", pick(0), T::Done, None, [S::Succeeded; 4]),
+        task("tsk_pr_pass", "Add keyboard shortcut to toggle the board", pick(1), T::Done, None, [S::Succeeded; 4]),
+        task("tsk_pr_fix", "Handle 429 rate-limit headers on retry", pick(0), T::Running, None, [S::Succeeded; 4]),
+        task("tsk_pr_attn", "Preserve filter state across sidebar reloads", pick(1), T::Done, None, [S::Succeeded; 4]),
+        task("tsk_pr_merged", "Normalize trailing slashes in remote URLs", pick(0), T::Done, None, [S::Succeeded; 4]),
+        task("tsk_pr_closed", "Switch audit export to NDJSON format", pick(1), T::Done, None, [S::Succeeded; 4]),
         task("tsk_h", "Remove the legacy onboarding flow", pick(1), T::Done, None, [S::Succeeded; 4]),
         task("tsk_k", "Export pipeline metrics to Prometheus", pick(0), T::Done, None, [S::Succeeded; 4]),
         task("tsk_i", "Rename the health check endpoint", pick(0), T::Running, None, [S::Pending; 4]),
@@ -92,11 +105,61 @@ pub(in crate::surfaces) fn setup_default(s: &mut App) {
             "tsk_i" => usage(0.0, 15_800, 3_600, 4_200, 39_900, 700),
             _ => None,
         };
-    }
-    if let Some(task) = tasks.iter_mut().find(|t| t.id == "tsk_k") {
-        task.pull_host = TaskHost::GitLab;
-        task.pull_number = Some(18);
-        task.pull_request = Some("https://gitlab.example.com/acme/api/-/merge_requests/18".to_owned());
+        match task.id.as_str() {
+            "tsk_pr_pending" => {
+                task.pull_request = Some("https://github.com/acme/lumen/pull/415".to_owned());
+                task.pull_number = Some(415);
+                task.pull_state = Some(TaskPullRequestState::Open);
+                task.pull_checks = Some(TaskPullRequestChecks::Pending);
+                task.pull_checked_at = Some(now - 60_000);
+            }
+            "tsk_pr_pass" => {
+                task.pull_request = Some("https://github.com/acme/lumen/pull/416".to_owned());
+                task.pull_number = Some(416);
+                task.pull_state = Some(TaskPullRequestState::Open);
+                task.pull_checks = Some(TaskPullRequestChecks::Passing);
+                task.pull_checked_at = Some(now - 180_000);
+            }
+            "tsk_pr_fix" => {
+                task.pull_request = Some("https://github.com/acme/lumen/pull/417".to_owned());
+                task.pull_number = Some(417);
+                task.pull_state = Some(TaskPullRequestState::Open);
+                task.pull_checks = Some(TaskPullRequestChecks::Failing);
+                task.pull_checked_at = Some(now - 90_000);
+            }
+            "tsk_pr_attn" => {
+                task.pull_request = Some("https://github.com/acme/lumen/pull/418".to_owned());
+                task.pull_number = Some(418);
+                task.pull_draft = true;
+                task.pull_state = Some(TaskPullRequestState::Open);
+                task.pull_checks = Some(TaskPullRequestChecks::Failing);
+                task.pull_changes_requested = true;
+                task.pull_needs_attention = true;
+                task.pull_checked_at = Some(now - 120_000);
+                task.comments = 3;
+            }
+            "tsk_pr_merged" => {
+                task.pull_request = Some("https://github.com/acme/lumen/pull/410".to_owned());
+                task.pull_number = Some(410);
+                task.pull_state = Some(TaskPullRequestState::Merged);
+                task.pull_checks = Some(TaskPullRequestChecks::Passing);
+                task.pull_checked_at = Some(now - 900_000);
+            }
+            "tsk_pr_closed" => {
+                task.pull_request = Some("https://github.com/acme/lumen/pull/411".to_owned());
+                task.pull_number = Some(411);
+                task.pull_state = Some(TaskPullRequestState::Closed);
+                task.pull_checks = Some(TaskPullRequestChecks::Failing);
+                task.pull_checked_at = Some(now - 720_000);
+                task.comments = 1;
+            }
+            "tsk_k" => {
+                task.pull_host = TaskHost::GitLab;
+                task.pull_number = Some(18);
+                task.pull_request = Some("https://gitlab.example.com/acme/api/-/merge_requests/18".to_owned());
+            }
+            _ => {}
+        }
     }
     if let Some(task) = tasks.iter_mut().find(|t| t.id == "tsk_i") {
         task.run = Some(TaskRun::Direct);
@@ -375,6 +438,64 @@ pub(in crate::surfaces) fn setup_detail_start(s: &mut App) {
 pub(in crate::surfaces) fn setup_detail_done(s: &mut App) {
     setup_detail(s, super::Tab::Comments);
     open_other(s, "tsk_h");
+}
+
+/// The page of a watched open draft PR that used up its 3 automatic fix rounds and needs attention.
+pub(in crate::surfaces) fn setup_detail_pr(s: &mut App) {
+    setup_default(s);
+    let now = *s.now_ms;
+    let st = s.kernel.slots.get_mut(&BOARD_STATE);
+    if let Some(task) = st.tasks.iter_mut().find(|t| t.id == "tsk_pr_attn") {
+        task.pull_checked_at = Some(now - 120_000);
+        task.description = Some(
+            "## Goal\n\nKeep the active sidebar filter across project switches and window reloads so users do not lose their filtered list.\n\n## Acceptance criteria\n\n- [x] Persist the filter string per workspace.\n- [ ] Restore focus without re-fetching sessions."
+                .to_owned(),
+        );
+    }
+    st.detail = Some(super::Detail {
+        id: "tsk_pr_attn".to_owned(),
+        tab: super::Tab::Comments,
+        comments: vec![
+            comment("tcm_pr_1", TaskAuthor::Agent, "PR fix round 1/3: fixed `sidebar-filter.test.ts` snapshot mismatch and pushed `e82a10c`.", 1_800_000, now),
+            comment("tcm_pr_2", TaskAuthor::Agent, "PR fix round 2/3: addressed review comment on `restoreFilter()` debouncing and pushed `4c91f2a`.", 900_000, now),
+            comment("tcm_pr_3", TaskAuthor::Agent, "PR fix round 3/3: `ci / desktop-e2e` still fails and changes are still requested after 3 fix rounds. Handing back to you.", 120_000, now),
+        ],
+        attachments: Vec::new(),
+        loaded: true,
+        editing: false,
+        uploading: 0,
+    });
+    st.next_detail.set(f64::MAX);
+}
+
+/// The page of a watched PR that was closed without merging.
+pub(in crate::surfaces) fn setup_detail_pr_closed(s: &mut App) {
+    setup_default(s);
+    let now = *s.now_ms;
+    let st = s.kernel.slots.get_mut(&BOARD_STATE);
+    if let Some(task) = st.tasks.iter_mut().find(|t| t.id == "tsk_pr_closed") {
+        task.pull_checked_at = Some(now - 720_000);
+        task.description = Some(
+            "## Goal\n\nStream audit log exports as newline-delimited JSON so large workspaces export without buffering the whole payload in memory."
+                .to_owned(),
+        );
+    }
+    st.detail = Some(super::Detail {
+        id: "tsk_pr_closed".to_owned(),
+        tab: super::Tab::Description,
+        comments: vec![comment(
+            "tcm_pr_closed_1",
+            TaskAuthor::Agent,
+            "Pull request #411 was closed without merging; stopped watching it.",
+            720_000,
+            now,
+        )],
+        attachments: Vec::new(),
+        loaded: true,
+        editing: false,
+        uploading: 0,
+    });
+    st.next_detail.set(f64::MAX);
 }
 
 /// The page of a subscription task (zero USD spend, non-zero tokens) awaiting plan approval.
