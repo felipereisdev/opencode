@@ -1,5 +1,5 @@
 #[cfg(not(target_arch = "wasm32"))]
-use opencode_kit::model::Message;
+use opencode_kit::model::{Message, ModelRef};
 
 #[cfg(any(not(target_arch = "wasm32"), feature = "web-preview"))]
 use crate::{App, Route};
@@ -232,6 +232,50 @@ rune_register::register!(SCENE_LIST: Scene = [
         for id in ["ses_fx0003aaaaaaaaaaaaaaaaaa", "ses_fx0006aaaaaaaaaaaaaaaaaa"] {
             crate::tabs::pins::update(s, |d| d.pin(crate::tabs::pins::PinRef::new(srv.clone(), id)));
         }
+    }),
+    // The Active sidebar: sessions being worked on, each with Settle on hover, over the Settled fold.
+    ("sidebar-active", |s| {
+        busy_scene(s);
+        side_tabs(s);
+        s.settings.new_navigation = crate::settings::new_navigation::NavigationSettings {
+            mode: crate::settings::new_navigation::NavMode::Sessions,
+            ..Default::default()
+        };
+        // One session of each provider family, for the rows' logos.
+        for (id, provider, model) in [
+            ("ses_fx0003aaaaaaaaaaaaaaaaaa", "openai", "gpt-5.5"),
+            ("ses_fx0004aaaaaaaaaaaaaaaaaa", "opencode", "gemini-3-pro"),
+            ("ses_fx0007aaaaaaaaaaaaaaaaaa", "xai", "grok-5"),
+        ] {
+            if let Some(info) = s.sessions.iter_mut().find(|x| x.id == id) {
+                info.model = Some(std::sync::Arc::new(ModelRef { id: model.into(), provider: provider.into(), variant: String::new() }));
+            }
+        }
+        let server = crate::servers::runtime::active(s).clone();
+        for (dir, branch) in [
+            ("/Users/demo/code/harbor", "feat/upload-retries-with-a-long-branch-name"),
+            ("/Users/demo/code/lumen", "fix/reconnect-watchdog"),
+            ("/Users/demo/code/worktrees/kiln/toolchain-rollout", "chore/toolchain-rollout"),
+        ] {
+            s.sidebar_inbox.branches.updated_vcs(&server, dir, Some(branch.to_owned()), false);
+        }
+        // One loose pin and a group of two.
+        {
+            use crate::tabs::pins::{self, PinColor, PinRef};
+            let pin = |id: &str| PinRef::new(server.clone(), id);
+            pins::update(s, |d| {
+                d.pin(pin("ses_fx0003aaaaaaaaaaaaaaaaaa"));
+                d.create_group(pin("ses_fx0007aaaaaaaaaaaaaaaaaa"), "g1".into(), "Focus".into(), PinColor::Blue);
+                d.move_to_group(pin("ses_fx0009aaaaaaaaaaaaaaaaaa"), "g1")
+            });
+        }
+        // One in a worktree, which the list marks with its own glyph.
+        if let Some(info) = s.sessions.iter_mut().find(|x| x.id == "ses_fx0008aaaaaaaaaaaaaaaaaa") {
+            info.directory = "/Users/demo/code/worktrees/kiln/toolchain-rollout".into();
+        }
+        let now = *s.now_ms;
+        let mark = Some(crate::session_menu::preferences::SettleMark::Settled(now));
+        crate::session_menu::preferences::set_settle_mark(s, &server, "ses_fx0006aaaaaaaaaaaaaaaaaa", mark, now);
     }),
     ("sidebar-rows-none", |s| sidebar_rows(s, false, false, false)),
     ("sidebar-recent-pinned", |s| {

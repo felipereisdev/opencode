@@ -14,12 +14,14 @@ named_enum! {
 }
 
 named_enum! {
-    /// How the Sidebar orders its sessions: Recent lists every session, newest first, under the
-    /// List options; Manual lists the open tabs in the order a person drags them into.
+    /// What the Sidebar lists: Active the sessions still being worked on, each leaving once it's
+    /// settled (as T3 Code's sidebar does); Recent every session, newest first, under the List
+    /// options; Manual the open tabs in the order a person drags them into.
     SidebarSort {
+        Active => "active", "rune.navigation.sort.active",
         Recent => "recent", "rune.navigation.sort.recent",
         Manual => "manual", "rune.navigation.sort.manual",
-    } default Recent
+    } default Active
 }
 
 named_enum! {
@@ -128,12 +130,12 @@ pub struct NavigationSettings {
     pub running_at_bottom: bool,
 }
 
-/// Desktop defaults to Tabs, matching `TabLayout::Horizontal`; the Sidebar defaults to Recent.
+/// Desktop defaults to Tabs, matching `TabLayout::Horizontal`; the Sidebar defaults to Active.
 impl Default for NavigationSettings {
     fn default() -> Self {
         Self {
             mode: NavMode::Tabs,
-            sidebar_sort: SidebarSort::Recent,
+            sidebar_sort: SidebarSort::Active,
             group_by: GroupBy::None,
             manual_group_by: ManualGroupBy::None,
             row_details: RowDetails::Compact,
@@ -151,9 +153,14 @@ impl Default for NavigationSettings {
 }
 
 impl NavigationSettings {
-    /// The Sidebar sorted by Recent: every session, with the List options.
+    /// The Sidebar listing sessions rather than open tabs (Active or Recent), with the List options.
     pub fn recent_list(&self) -> bool {
-        self.mode == NavMode::Sessions && self.sidebar_sort == SidebarSort::Recent
+        self.mode == NavMode::Sessions && self.sidebar_sort != SidebarSort::Manual
+    }
+
+    /// The Sidebar sorted by Active: settled sessions leave the list for its Settled section.
+    pub fn settles(&self) -> bool {
+        self.mode == NavMode::Sessions && self.sidebar_sort == SidebarSort::Active
     }
 
     /// The Sidebar sorted by Manual: the open tabs down the side, in their sections.
@@ -203,7 +210,7 @@ impl NavigationSettings {
         let actions: Vec<&str> = normalize_row_actions(&self.row_actions).into_iter().map(RowAction::name).collect();
         let mut obj = json!({
             "mode": self.mode.name(),
-            "sidebarSort": self.sidebar_sort.name(),
+            "sidebarList": self.sidebar_sort.name(),
             "groupBy": self.group_by.name(),
             "manualGroupBy": self.manual_group_by.name(),
             "rowDetails": self.row_details.name(),
@@ -231,11 +238,13 @@ impl NavigationSettings {
             .as_array()
             .map(|a| normalize_row_actions(&a.iter().filter_map(|x| saved_row_action(x.as_str()?)).collect::<Vec<_>>()))
             .unwrap_or(d.row_actions);
-        // Side tabs were Tabs at the side; they're now the Sidebar sorted by Manual.
+        // Side tabs were Tabs at the side; they're now the Sidebar.
         let side_tabs = v["mode"].as_str() == Some("tabs") && v["tabPosition"].as_str() == Some("side");
         Self {
             mode: if side_tabs { NavMode::Sessions } else { NavMode::parse(v["mode"].as_str()) },
-            sidebar_sort: if side_tabs { SidebarSort::Manual } else { SidebarSort::parse(v["sidebarSort"].as_str()) },
+            // Settings saved before Active existed (`sidebarSort`) move to it once; a sort picked
+            // since is under `sidebarList`.
+            sidebar_sort: SidebarSort::parse(v["sidebarList"].as_str()),
             group_by: GroupBy::parse(v["groupBy"].as_str()),
             manual_group_by: ManualGroupBy::parse(v["manualGroupBy"].as_str()),
             row_details: RowDetails::parse(v["rowDetails"].as_str()),

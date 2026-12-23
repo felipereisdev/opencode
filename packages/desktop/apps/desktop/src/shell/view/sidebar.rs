@@ -62,6 +62,7 @@ pub(super) fn action_row(p: &Pal, key: &str, glyph: &'static Icon, label: &str, 
         .center_y()
         .radius(6.0)
         .focus_inset(p)
+        .cursor(Cursor::Pointer)
         .hover_group_focus()
         .hover(if pressed { Color::TRANSPARENT } else { p.hover })
         .press(if pressed { Color::TRANSPARENT } else { p.pressed })
@@ -345,7 +346,7 @@ pub(super) fn region_inputs(s: &App, p: &Pal) -> impl std::hash::Hash {
         (
             matches!(rune::Tracked::untracked(&s.route), Route::Automations),
             matches!(rune::Tracked::untracked(&s.route), Route::Board),
-            matches!(rune::Tracked::untracked(&s.route), Route::Home) && *rune::Tracked::untracked(&s.gestures.home_open),
+            matches!(rune::Tracked::untracked(&s.route), Route::Wiki),
         ),
         // Native gutters are measured after layout, outside Tracked state. A list must
         // rebuild once when its scrollbar appears/disappears, even if its rows are unchanged.
@@ -372,20 +373,19 @@ fn contents(s: &App, p: &Pal, top: f32, peek_shown: bool, inputs: impl std::hash
         let automations_open = *route == Route::Automations && !settings_open;
         let board_open = *route == Route::Board && !settings_open;
         let wiki_open = *route == Route::Wiki && !settings_open;
-        let home = *route == Route::Home && *rune::Tracked::untracked(&s.gestures.home_open) && !settings_open;
         let actions_inputs = (
             (p.theme, p.generation, p.dark, p.forced, p.readable, opencode_ui::readability::stamp()),
             opencode_i18n::locale().id(),
             session_view::scroller::device_scale().to_bits(),
             crate::keymap::overrides::version(),
-            (home, automations_open, board_open, wiki_open, settings_open),
+            (automations_open, board_open, wiki_open, settings_open),
         );
         rune::region_with("sidebar-actions", actions_inputs, || {
             col()
                 .key("sidebar-actions")
                 .w_full()
                 .gap(3.0)
-                .children(actions(p, home, automations_open, board_open, wiki_open))
+                .children(actions(p, automations_open, board_open, wiki_open, settings_open))
         })
     });
     let header_slots = crate::plugin_host::sidebar_header_slots(s, p);
@@ -461,17 +461,12 @@ fn native_header(s: &App, p: &Pal, lights_end: f32, header_slots: Vec<El>) -> El
     rune::region_with("sidebar-header", inputs, || build_row(None))
 }
 
-fn actions(p: &Pal, home: bool, automations_open: bool, board_open: bool, wiki_open: bool) -> Vec<El> {
+fn actions(p: &Pal, automations_open: bool, board_open: bool, wiki_open: bool, settings_open: bool) -> Vec<El> {
     let new = action_row(p, "new", &ic::EDIT, t!("command.session.new"), crate::keymap::Bind::TabNew.keycaps(), false)
         .matched(super::titlebar::NAV_NEW).matched_crop().motion(GLIDE)
         .preserve_focus_on_press(true)
         .on_press(|s: &mut App, tx: &mut Tx| s.new_session(tx))
         .on_secondary_press(|s: &mut App, press, tx| crate::recently_closed::open(s, press, tx));
-    let home = action_row(p, "home", &pinned_area::SESSIONS_STACK, t!("home.title"), crate::keymap::Bind::Home.keycaps(), home)
-        .matched(super::titlebar::NAV_HOME).matched_crop().motion(GLIDE)
-        .on_press(|s: &mut App, tx: &mut Tx| {
-            s.toggle_home(tx);
-        });
     let search = action_row(p, "search", &ic::MAGNIFYING_GLASS, t!("command.session.search"), crate::keymap::Bind::SessionSearch.keycaps(), false)
         .matched(super::titlebar::NAV_SEARCH).matched_crop().motion(GLIDE)
         .on_press(|s: &mut App, tx: &mut Tx| {
@@ -488,7 +483,10 @@ fn actions(p: &Pal, home: bool, automations_open: bool, board_open: bool, wiki_o
     let wiki = action_row(p, "vertical-tabs-wiki", &crate::wiki::WIKI, t!("wiki.title"), vec![], wiki_open)
         .motion(GLIDE)
         .on_press(|s: &mut App, tx: &mut Tx| crate::wiki::toggle(s, tx));
-    vec![new, home, search, automations, board, wiki]
+    let settings = action_row(p, "vertical-tabs-settings", &ic::SETTINGS_GEAR, t!("sidebar.settings"), crate::keymap::Bind::Settings.keycaps(), settings_open)
+        .motion(GLIDE)
+        .on_press(App::toggle_settings);
+    vec![new, search, automations, board, wiki, settings]
 }
 
 /// The sidebar's list: shares `App::nav_surface` with `App::nav_order` so rendered order and

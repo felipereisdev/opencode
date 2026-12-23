@@ -277,6 +277,7 @@ fn tab_meta<'a>(
             pinned: false,
             unread: raw_mark == Some(TabItemStatus::Unread),
             hideable: !archived,
+            settle: None,
         };
         (row, actions)
     });

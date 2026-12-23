@@ -28,6 +28,26 @@ pub enum Kind {
     Muted,
 }
 
+/// How long a session goes without activity before the Active sidebar settles it on its own.
+pub const SETTLE_AFTER_MS: i64 = 7 * 24 * 60 * 60 * 1000;
+
+/// What a person last did with a session in the Active sidebar, and when (ms).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SettleMark {
+    /// Settled: off the list until something newer happens in it.
+    Settled(i64),
+    /// Taken back out of Settled: `SETTLE_AFTER_MS` counts from here.
+    Reopened(i64),
+}
+
+impl SettleMark {
+    pub fn at(self) -> i64 {
+        match self {
+            Self::Settled(at) | Self::Reopened(at) => at,
+        }
+    }
+}
+
 #[derive(Default, PartialEq, Eq)]
 struct Prefs {
     hidden: Vec<String>,
@@ -36,21 +56,37 @@ struct Prefs {
     hidden_until_reply: BTreeMap<String, i64>,
     /// `sessionKey -> ms`: hidden for a while, until that time.
     hidden_until: BTreeMap<String, i64>,
+    /// `sessionKey -> mark`, stored as `settled` and `reopened` maps of times.
+    settle: BTreeMap<String, SettleMark>,
 }
 
 impl Prefs {
     fn from_json(v: &Value) -> Prefs {
         let list = |k: &str| v[k].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect();
-        let times = |k: &str| v[k].as_object().into_iter().flatten().filter_map(|(k, val)| Some((k.clone(), val.as_i64()?))).collect();
-        Prefs { hidden: list("hidden"), muted: list("muted"), hidden_until_reply: times("hiddenUntilReply"), hidden_until: times("hiddenUntil") }
+        let times = |k: &str| -> BTreeMap<String, i64> {
+            v[k].as_object().into_iter().flatten().filter_map(|(k, val)| Some((k.clone(), val.as_i64()?))).collect()
+        };
+        let marks = |k: &str, mark: fn(i64) -> SettleMark| times(k).into_iter().map(move |(k, at)| (k, mark(at)));
+        Prefs {
+            hidden: list("hidden"),
+            muted: list("muted"),
+            hidden_until_reply: times("hiddenUntilReply"),
+            hidden_until: times("hiddenUntil"),
+            settle: marks("settled", SettleMark::Settled).chain(marks("reopened", SettleMark::Reopened)).collect(),
+        }
     }
 
     fn to_json(&self) -> Value {
+        let marks = |settled: bool| -> BTreeMap<&str, i64> {
+            self.settle.iter().filter(|(_, m)| matches!(m, SettleMark::Settled(_)) == settled).map(|(k, m)| (k.as_str(), m.at())).collect()
+        };
         json!({
             "hidden": self.hidden,
             "muted": self.muted,
             "hiddenUntilReply": self.hidden_until_reply,
             "hiddenUntil": self.hidden_until,
+            "settled": marks(true),
+            "reopened": marks(false),
         })
     }
 
@@ -86,6 +122,20 @@ impl Prefs {
         true
     }
 
+    /// Marks past `SETTLE_AFTER_MS` go: the session has settled on its own by then, or has newer
+    /// activity than the mark.
+    fn settle(&mut self, k: &str, mark: Option<SettleMark>, now: i64) -> bool {
+        if self.settle.get(k).copied() == mark {
+            return false;
+        }
+        self.settle.retain(|_, m| now - m.at() < SETTLE_AFTER_MS);
+        match mark {
+            Some(mark) => self.settle.insert(k.to_owned(), mark),
+            None => self.settle.remove(k),
+        };
+        true
+    }
+
     fn show_expired(&mut self, now: i64) -> bool {
         let before = self.hidden_until.len();
         self.hidden_until.retain(|_, until| *until > now);
@@ -118,6 +168,7 @@ enum Event<'a> {
     HideUntil(&'a str, i64),
     ShowAgain(&'a str),
     ShowExpired(i64),
+    Settle { key: &'a str, mark: Option<SettleMark>, now: i64 },
 }
 
 impl State {
@@ -139,7 +190,12 @@ impl State {
             }
             (
                 state @ (Self::Booted { .. } | Self::BootedDirty { .. } | Self::Ready { .. }),
-                ev @ (Event::Set(..) | Event::HideUntilReply(..) | Event::HideUntil(..) | Event::ShowAgain(..) | Event::ShowExpired(..)),
+                ev @ (Event::Set(..)
+                | Event::HideUntilReply(..)
+                | Event::HideUntil(..)
+                | Event::ShowAgain(..)
+                | Event::ShowExpired(..)
+                | Event::Settle { .. }),
             ) => {
                 let (mut prefs, mut generation, booted) = match state {
                     Self::Booted { prefs, generation } => (prefs, generation, Some(true)),
@@ -153,6 +209,7 @@ impl State {
                     Event::HideUntil(k, until) => prefs.hide_until(k, until),
                     Event::ShowAgain(k) => prefs.show_again(k),
                     Event::ShowExpired(now) => prefs.show_expired(now),
+                    Event::Settle { key, mark, now } => prefs.settle(key, mark, now),
                     Event::HydrateBoot(_) | Event::HydrateReady(_) => unreachable!(),
                 };
                 let out = changed.then(|| {
@@ -315,6 +372,9 @@ pub fn estimated_bytes() -> usize {
         for k in prefs.hidden_until_reply.keys() {
             total = total.saturating_add(k.capacity());
         }
+        for k in prefs.settle.keys() {
+            total = total.saturating_add(size_of::<(String, SettleMark)>().saturating_mul(2)).saturating_add(k.capacity());
+        }
         total
     })
 }
@@ -398,9 +458,31 @@ pub fn show_expired(host: &mut dyn SessionMenuHost, now_ms: i64) -> bool {
     true
 }
 
+/// The mark on the session `key` (`session_key`) in the Active sidebar.
+pub fn settle_mark(key: &str) -> Option<SettleMark> {
+    PREFS.with_borrow(|state| match state {
+        State::Waiting => None,
+        State::Booted { prefs, .. } | State::BootedDirty { prefs, .. } | State::Ready { prefs, .. } => prefs.settle.get(key).copied(),
+    })
+}
+
+/// Puts `mark` on `(server, id)`, or clears it.
+pub fn set_settle_mark(host: &mut dyn SessionMenuHost, server: &ServerKey, id: &str, mark: Option<SettleMark>, now_ms: i64) {
+    poll(host);
+    let key = session_key(server.as_str(), id);
+    if let Some(value) = PREFS.with_borrow_mut(|state| state.step(Event::Settle { key: &key, mark, now: now_ms })) {
+        host.storage_write_json(NAMESPACE, KEY, &value);
+        poll(host);
+        host.touch_peers();
+    }
+}
+
 /// A deleted session's preferences go (`forget`).
 pub fn forget(host: &mut dyn SessionMenuHost, server: &ServerKey, id: &str) {
     update(host, Kind::Hidden, server, id, false);
     update(host, Kind::Muted, server, id, false);
     show_again(host, server, id);
+    if let Some(mark) = settle_mark(&session_key(server.as_str(), id)) {
+        set_settle_mark(host, server, id, None, mark.at());
+    }
 }

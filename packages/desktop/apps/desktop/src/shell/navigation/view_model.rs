@@ -12,6 +12,7 @@ use opencode_feature_settings::new_navigation::{GroupBy, NavigationSettings};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::nav_key_in;
+use super::settle::SettleAction;
 pub use super::model::*;
 pub use super::source::collect_input;
 
@@ -20,7 +21,7 @@ use family::{family_requests, resolve_ancestors};
 use sections::finish;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Zone { Pinned, Archived, Active }
+enum Zone { Pinned, Archived, Active, Settled }
 
 #[derive(Clone)]
 struct SessionEntry {
@@ -196,6 +197,8 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings, prev: Option<&L
             Zone::Pinned
         } else if !is_active && settings.archived && !orphan_subagent {
             Zone::Archived
+        } else if s.settled && !needs_you(idx) {
+            Zone::Settled
         } else {
             Zone::Active
         };
@@ -244,6 +247,7 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings, prev: Option<&L
 
     let mut placed: Vec<usize> = Vec::new();
     let mut archived_list: Vec<usize> = Vec::new();
+    let mut settled_list: Vec<usize> = Vec::new();
     for idx in 0..n {
         if parent_idx[idx].is_some() {
             continue;
@@ -263,6 +267,7 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings, prev: Option<&L
         match zones[idx] {
             Some(Zone::Active) => placed.push(idx),
             Some(Zone::Archived) => archived_list.push(idx),
+            Some(Zone::Settled) => settled_list.push(idx),
             _ => {}
         }
     }
@@ -274,6 +279,7 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings, prev: Option<&L
         .collect();
     let pinned_entries = flatten.flatten_roots(pinned_roots);
     let archived_entries = build_entries(archived_list, &cmp_recent);
+    let settled_entries = build_entries(settled_list, &cmp_recent);
 
     let mut drafts_sorted: Vec<&NavDraft> = input.drafts.iter().collect();
     drafts_sorted.sort_unstable_by_key(|&d| (std::cmp::Reverse(d.updated), std::ptr::from_ref(d).addr()));
@@ -325,7 +331,7 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings, prev: Option<&L
         GroupBy::None => specs.push(Spec::sessions(
             "main",
             SectionKind::Main,
-            Some(SectionHeading::Status(StatusBucket::Idle)),
+            Some(if settings.settles() { SectionHeading::Active } else { SectionHeading::Status(StatusBucket::Idle) }),
             build_entries(body_sessions, &cmp_recent),
         )),
         GroupBy::Status => {
@@ -439,6 +445,7 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings, prev: Option<&L
         }
     }
 
+    specs.push(Spec::sessions("settled", SectionKind::Settled, Some(SectionHeading::Settled), settled_entries));
     specs.push(Spec::sessions("archived", SectionKind::Archived, Some(SectionHeading::Archived), archived_entries));
     specs.push(Spec::sessions("working", SectionKind::Working, Some(SectionHeading::Running), shelf_entries));
 
@@ -453,6 +460,11 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings, prev: Option<&L
             pinned: pin_set.contains(&*s.key),
             archived: zones[idx] == Some(Zone::Archived),
             hidden_until_reply: !eff_archived(idx, s) && super::hide::is_hidden_until_reply(s, s.hidden_at),
+            settle: (settings.settles() && s.parent_id.is_none() && !eff_archived(idx, s)).then_some(if zones[idx] == Some(Zone::Settled) {
+                SettleAction::Reopen
+            } else {
+                SettleAction::Settle
+            }),
             more: entry.more,
             epoch: 0,
         })
@@ -462,7 +474,9 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings, prev: Option<&L
         .into_iter()
         .filter_map(|item| {
             let empty = item.entries.is_empty();
-            if empty && !matches!(item.heading, Some(SectionHeading::Project { shelf: Some(_), .. })) {
+            // Active always says how many sessions are settled, none included.
+            let stays = item.kind == SectionKind::Settled && settings.settles();
+            if empty && !stays && !matches!(item.heading, Some(SectionHeading::Project { shelf: Some(_), .. })) {
                 return None;
             }
             let mut sec = finish(item, input, &requests, &status_of, &make_session_row);

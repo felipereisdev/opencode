@@ -9,6 +9,7 @@ use opencode_ui::popup::{self, Item, Menu};
 use rune::{El, Tx, el, icon, row};
 use rune_theme_opencode::icons as ic;
 
+use super::settle::{self, SettleAction};
 use super::view_model::{SessionRow, Status};
 use crate::App;
 use crate::session_menu::{Spot, Target};
@@ -17,7 +18,7 @@ use crate::tabs::pins::{self, PinRef};
 pub(crate) const ACTION_BTN: f32 = 22.0;
 pub(crate) const ACTION_GAP: f32 = 2.0;
 const ACTION_CLEAR_GAP: f32 = 4.0;
-pub(super) const ROW_END_PAD: f32 = 6.0;
+pub(crate) const ROW_END_PAD: f32 = 6.0;
 /// The last action centres on the 16 pt status column, so it reaches this far past it.
 pub(super) const STATUS_OVERHANG: f32 = (ACTION_BTN - 16.0) * 0.5;
 
@@ -51,6 +52,8 @@ pub(crate) struct ActionRow<'a> {
     pub unread: bool,
     /// Neither archived nor shown again from the archive: Hide applies.
     pub hideable: bool,
+    /// The Active list's own button, always last.
+    pub settle: Option<SettleAction>,
 }
 
 impl<'a> ActionRow<'a> {
@@ -63,6 +66,7 @@ impl<'a> ActionRow<'a> {
             pinned: sr.pinned,
             unread: sr.status == Status::Unread,
             hideable: !sr.archived && !sr.session.archived,
+            settle: sr.settle,
         }
     }
 }
@@ -75,7 +79,7 @@ fn action_visible(row: &ActionRow<'_>, act: RowAction) -> bool {
 }
 
 pub(crate) fn visible_action_count(row: &ActionRow<'_>, actions: &[RowAction]) -> usize {
-    actions.iter().filter(|&&a| action_visible(row, a)).count()
+    actions.iter().filter(|&&a| action_visible(row, a)).count() + usize::from(row.settle.is_some())
 }
 
 pub(crate) fn actions_clear(count: usize) -> f32 {
@@ -181,17 +185,7 @@ pub(crate) fn action_bar(p: &Pal, target: &ActionRow<'_>, actions: &[RowAction])
         };
         let btn_key = format!("nav-act-{}-{}", act.name(), target.uid);
         let anchor = btn_key.clone();
-        let btn = el()
-            .key(btn_key)
-            .role("button")
-            .label_static(label)
-            .help(label)
-            .focusable(true)
-            .size(ACTION_BTN, ACTION_BTN)
-            .radius(4.0)
-            .center()
-            .focus_inset(p)
-            .hover(p.layer2)
+        let btn = action_button(p, btn_key, glyph, label)
             .on_press(move |s: &mut App, tx: &mut Tx| {
                 tx.instant();
                 let before = (*s.route).clone();
@@ -223,11 +217,37 @@ pub(crate) fn action_bar(p: &Pal, target: &ActionRow<'_>, actions: &[RowAction])
                     }
                 }
                 super::archive::animate_unless_switched(s, &before, tx);
-            })
-            .child(icon(glyph, 13.0).color(p.icon_muted));
+            });
+        bar = bar.child(btn);
+    }
+    if let Some(action) = target.settle {
+        count += 1;
+        let (srv, id) = (target.server.clone(), target.id.to_owned());
+        let btn = action_button(p, format!("nav-act-{}-{}", action.id(), target.uid), action.glyph(), action.label())
+            .cursor(rune::Cursor::Pointer)
+            .on_press(move |s: &mut App, tx: &mut Tx| {
+                tx.instant();
+                let before = (*s.route).clone();
+                settle::run(s, &srv, &id, action, tx);
+                super::archive::animate_unless_switched(s, &before, tx);
+            });
         bar = bar.child(btn);
     }
     (count > 0).then_some(bar)
+}
+
+fn action_button(p: &Pal, key: String, glyph: &'static rune::Icon, label: &'static str) -> El {
+    el().key(key)
+        .role("button")
+        .label_static(label)
+        .help(label)
+        .focusable(true)
+        .size(ACTION_BTN, ACTION_BTN)
+        .radius(4.0)
+        .center()
+        .focus_inset(p)
+        .hover(p.layer2)
+        .child(icon(glyph, 13.0).color(p.icon_muted))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -239,7 +259,7 @@ pub(super) fn open_session_menu(
     activity: i64,
     pinned: bool,
     archived: bool,
-    _archive_action: ArchiveAction,
+    settle: Option<SettleAction>,
     press: rune::PointerPress,
     tx: &mut Tx,
 ) {
@@ -263,6 +283,7 @@ pub(super) fn open_session_menu(
     menu = menu
         .item(Item::new("export", format!("{}\u{2026}", t!("common.export"))).enabled(!s.exporting(server, id)))
         .separator()
+        .items(settle.map(|a| Item::new(a.id(), a.label())))
         .item(Item::new("pin", if pinned { t!("sidebar.recent.unpin") } else { t!("sidebar.recent.pin") }));
     // Rune-only (`pin_drag.rs`): official Recent's pinned rows offer these (`sidebar.recent.moveUp`).
     if let Some((at, count)) = super::pin_drag::position(s, server, id).filter(|&(_, count)| count > 1) {
@@ -290,6 +311,8 @@ pub(super) fn open_session_menu(
         let before = (*s.route).clone();
         match picked {
             "rename" => s.open_rename_dialog(&target),
+            "settle" => settle::run(s, &srv, &sid, SettleAction::Settle, tx),
+            "reopen" => settle::run(s, &srv, &sid, SettleAction::Reopen, tx),
             "pin" => {
                 let r = PinRef::new(srv.clone(), sid.clone());
                 pins::update(s, |d| if pinned { d.unpin(&r) } else { d.pin(r) });

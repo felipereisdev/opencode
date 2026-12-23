@@ -139,3 +139,6 @@ apps/desktop/src/surfaces/wiki/proposals.rs | NotAllowed+Pointer | 2 | fork conv
 apps/desktop/src/surfaces/wiki/proposals.rs | Pointer | 2 | fork convention: open the proposing session, and Show/Hide changes
 apps/desktop/src/surfaces/wiki/view.rs | Pointer+NotAllowed | 1 | fork convention: New page, not-allowed without a project
 apps/desktop/src/surfaces/wiki/view.rs | Pointer | 4 | fork convention: the project menu, the Pages/Proposals tabs, the Pending/Decided filter and Deleted pages
+apps/desktop/src/shell/navigation/list.rs | Pointer | 1 | fork convention: the sidebar's menu rows (New session to Settings)
+apps/desktop/src/shell/navigation/row_actions.rs | Pointer | 1 | fork convention: Settle and Reopen on an Active row
+apps/desktop/src/shell/view/sidebar.rs | Pointer | 1 | fork convention: side tabs' menu rows (New session to Settings)

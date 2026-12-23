@@ -9,7 +9,7 @@ use serde_json::json;
 
 use crate::App;
 use crate::palette::Pal;
-use crate::settings::new_navigation::{GroupBy, NavMode};
+use crate::settings::new_navigation::{GroupBy, NavMode, SidebarSort};
 use crate::stories::fixture_ids::{SIXTH, THIRD};
 use crate::stories::{Story, Trigger, replay};
 use crate::tabs::pins::{self, PinRef};
@@ -32,6 +32,7 @@ fn start(s: &mut App, tx: &mut Play<App>) {
     tx.instant();
     crate::stories::scenes::open_settled(s);
     s.settings.new_navigation.mode = NavMode::Sessions;
+    s.settings.new_navigation.sidebar_sort = SidebarSort::Recent;
     s.settings.new_navigation.running_at_bottom = false;
     let variant = *s.fixture_run.variant;
     s.settings.new_navigation.group_by = if matches!(variant, 0 | 2 | 4) { GroupBy::None } else { GroupBy::Status };

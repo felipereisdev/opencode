@@ -16,7 +16,7 @@ pub(super) struct BranchSyncMark {
 }
 
 /// Directories of rendered New navigation session rows on the active server that need git branches
-/// loaded when the active row layout displays `RowItem::Branch`
+/// loaded when the active row layout displays `RowItem::Branch`, or the list is Active, whose cards name it
 /// (`packages/app/src/shell/navigation/sidebar.tsx`, `opencode#69105`).
 ///
 /// Stateful per-window memoization for `inbox_model::poll`: remembers the last synced
@@ -30,7 +30,7 @@ pub(crate) fn branch_dirs(s: &App) -> Vec<String> {
     if !s.settings.new_navigation.recent_list() {
         return Vec::new();
     }
-    let shows_branch = s
+    let shows_branch = s.settings.new_navigation.settles() || s
         .settings
         .new_navigation
         .shown_layout()
