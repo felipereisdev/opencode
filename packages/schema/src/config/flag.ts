@@ -62,13 +62,15 @@ export const registry = {
     "Have a read-only agent bring the project's wiki up to date after each board task, let the person ask it to scan a whole project, and tell sessions to propose durable knowledge while the wiki is still empty.",
   task_pr_watch:
     "Follow a board task's pull request until it merges or closes, and let the task fix failing checks or requested changes on its branch.",
+  task_import:
+    "Import open GitHub and GitLab issues of a project's repository as board tasks, with their comments, images and files, and close the issue when the task's pull request merges.",
   env_secrets:
     "Store write-only environment secrets, inject them into shell commands and scrub them from tool output. Off by default in every build, including local and dev; opt in with OPENCODE_FLAGS=env_secrets or experimental.env_secrets: true.",
 } as const satisfies Record<string, string>
 export type Key = keyof typeof registry
 
 /** Flags the server reports to clients at `GET /api/experimental/flag`, so they can adapt their UI. */
-export const ui: readonly Key[] = ["full_codemode", "mcp_apps", "env_secrets", "sidebar_multi_select", "no_project", "wiki_proactive"]
+export const ui: readonly Key[] = ["full_codemode", "mcp_apps", "env_secrets", "sidebar_multi_select", "no_project", "wiki_proactive", "task_import"]
 
 export const optInOnly: ReadonlySet<Key> = new Set([
   "todo",

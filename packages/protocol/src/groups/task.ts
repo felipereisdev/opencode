@@ -48,6 +48,26 @@ export const GitHostConnectionUpdatePayload = Task.GitHostConnectionUpdateInput.
 })
 export type GitHostConnectionUpdatePayload = typeof GitHostConnectionUpdatePayload.Type
 
+export const IssueImportPayload = Task.IssueImportInput.annotate({ identifier: "Task.IssueImportPayload" })
+export type IssueImportPayload = typeof IssueImportPayload.Type
+
+export const IssueListQuery = Schema.Struct({
+  directory: Schema.String.check(Schema.isMinLength(1)).annotate({
+    description: "A directory inside the project the issues are imported to.",
+  }),
+  search: Schema.String.pipe(Schema.optional).annotate({
+    description: "Words in the title or description, or an issue number.",
+  }),
+  label: Schema.String.pipe(Schema.optional).annotate({ description: "Only issues with this label." }),
+  assigned: Schema.Literals(["true", "false"]).pipe(Schema.optional).annotate({
+    description: "`true` lists only issues assigned to the saved token's user.",
+  }),
+  page: Schema.NumberFromString.check(Schema.isInt(), Schema.isBetween({ minimum: 1, maximum: 100 }))
+    .pipe(Schema.optional)
+    .annotate({ description: "The page to read, from 1." }),
+}).annotate({ identifier: "Task.IssueListQuery" })
+export type IssueListQuery = typeof IssueListQuery.Type
+
 export const ListQuery = Schema.Struct({
   directory: Schema.String.pipe(Schema.optional).annotate({
     description: "Only tasks in the project that owns this directory.",
@@ -243,5 +263,27 @@ export const TaskEndpoints = [
     error: gitHostErrors,
   }).annotateMerge(
     annotations("gitHost.delete", "Remove git host connection", "Remove a saved git host connection and its token."),
+  ),
+  HttpApiEndpoint.get("task.issue.list", "/api/experimental/board/issue", {
+    query: IssueListQuery,
+    success: Schema.Struct({ data: Task.IssuePage }),
+    error: InvalidRequestError,
+  }).annotateMerge(
+    annotations(
+      "issue.list",
+      "List issues to import",
+      "List the open issues of the project's GitHub or GitLab repository, most recently updated first. The repository is the one chosen in the project's settings, or its origin remote.",
+    ),
+  ),
+  HttpApiEndpoint.post("task.issue.import", "/api/experimental/board/issue/import", {
+    payload: IssueImportPayload,
+    success,
+    error: InvalidRequestError,
+  }).annotateMerge(
+    annotations(
+      "issue.import",
+      "Import issue",
+      "Create a task in To do from an issue, with its comments, images and files. An issue already imported returns its task.",
+    ),
   ),
 ] as const

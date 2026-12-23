@@ -176,6 +176,8 @@ export const PersistentPtyHandler = HttpApiBuilder.group(Api, "server.experiment
       .handle("task.gitHost.create", (ctx) => task.gitHostCreate(ctx.payload))
       .handle("task.gitHost.update", (ctx) => task.gitHostUpdate(ctx.params.connectionID, ctx.payload))
       .handle("task.gitHost.delete", (ctx) => task.gitHostRemove(ctx.params.connectionID))
+      .handle("task.issue.list", (ctx) => task.issueList(ctx.query))
+      .handle("task.issue.import", (ctx) => task.issueImport(ctx.payload))
       .handle(
         "persistentPty.read",
         Effect.fnUntraced(function* (ctx) {

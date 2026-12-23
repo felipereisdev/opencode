@@ -443,6 +443,10 @@ const makeTestGitHostLayer = (gh: FakeGhHandle) =>
       if (Result.isFailure(normalized)) throw new Error(normalized.failure)
       const conn = { id: Task.GitHostConnectionID.make("ghc_test"), ...normalized.success }
       return GitHost.Service.of({
+        target: () => Effect.die("unused"),
+        issues: () => Effect.die("unused"),
+        issue: () => Effect.die("unused"),
+        file: () => Effect.die("unused"),
         resolve: () =>
           Effect.succeed({
             host: "github" as const,

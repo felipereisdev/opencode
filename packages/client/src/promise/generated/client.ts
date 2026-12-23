@@ -338,6 +338,10 @@ import type {
   ExperimentalTaskGitHostUpdateOutput,
   ExperimentalTaskGitHostDeleteInput,
   ExperimentalTaskGitHostDeleteOutput,
+  ExperimentalTaskIssueListInput,
+  ExperimentalTaskIssueListOutput,
+  ExperimentalTaskIssueImportInput,
+  ExperimentalTaskIssueImportOutput,
   ExperimentalWikiSettingsGetOutput,
   ExperimentalWikiSettingsUpdateInput,
   ExperimentalWikiSettingsUpdateOutput,
@@ -2298,6 +2302,7 @@ export function make(options: ClientOptions) {
                   qaModel: input["qaModel"],
                   describeModel: input["describeModel"],
                   wikiModel: input["wikiModel"],
+                  repository: input["repository"],
                 },
                 successStatus: 200,
                 declaredStatuses: [400, 401, 404],
@@ -2353,6 +2358,38 @@ export function make(options: ClientOptions) {
               },
               requestOptions,
             ),
+        },
+        issue: {
+          list: (input: ExperimentalTaskIssueListInput, requestOptions?: RequestOptions) =>
+            request<{ readonly data: ExperimentalTaskIssueListOutput }>(
+              {
+                method: "GET",
+                path: `/api/experimental/board/issue`,
+                query: {
+                  directory: input["directory"],
+                  search: input["search"],
+                  label: input["label"],
+                  assigned: input["assigned"],
+                  page: input["page"],
+                },
+                successStatus: 200,
+                declaredStatuses: [400, 401],
+                empty: false,
+              },
+              requestOptions,
+            ).then((value) => value.data),
+          import: (input: ExperimentalTaskIssueImportInput, requestOptions?: RequestOptions) =>
+            request<{ readonly data: ExperimentalTaskIssueImportOutput }>(
+              {
+                method: "POST",
+                path: `/api/experimental/board/issue/import`,
+                body: { directory: input["directory"], number: input["number"] },
+                successStatus: 200,
+                declaredStatuses: [400, 401],
+                empty: false,
+              },
+              requestOptions,
+            ).then((value) => value.data),
         },
       },
       wiki: {

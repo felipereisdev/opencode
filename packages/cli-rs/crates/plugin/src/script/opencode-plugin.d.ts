@@ -1507,6 +1507,7 @@ declare module "opencode:plugin" {
       sidebar_multi_select?: boolean
       wiki_proactive?: boolean
       task_pr_watch?: boolean
+      task_import?: boolean
       env_secrets?: boolean
       video_generate?: boolean | {
         model?: ConfigModelShort | {
@@ -4466,7 +4467,7 @@ declare module "opencode:plugin" {
 
   export type TaskAttachmentID = string
 
-  export type TaskAuthor = "user" | "agent" | "jev"
+  export type TaskAuthor = "user" | "agent" | "jev" | "external"
 
   export type TaskAutonomy = "off" | "cautious" | "balanced" | "high"
 
@@ -4474,6 +4475,7 @@ declare module "opencode:plugin" {
     id: TaskCommentID
     taskID: TaskID
     author: TaskAuthor
+    authorName?: string
     sessionID?: SessionID
     body: string
     time: {
@@ -4524,6 +4526,7 @@ declare module "opencode:plugin" {
     branch?: string
     base?: string
     pullRequest?: TaskPullRequest
+    source?: TaskSource
     error?: string
     describe?: TaskDescribe
     sizing?: TaskSizing
@@ -4541,9 +4544,32 @@ declare module "opencode:plugin" {
     }
   }
 
+  export type TaskIssue = {
+    number: number
+    title: string
+    url: string
+    labels: string[]
+    author?: string
+    comments: number
+    taskID?: TaskID
+  }
+
+  export type TaskIssuePage = {
+    host: TaskHost
+    project: string
+    issues: TaskIssue[]
+    labels: string[]
+    more: boolean
+  }
+
   export type TaskKind = "feature" | "improvement" | "bug"
 
   export type TaskMode = "direct" | "split"
+
+  export type TaskProjectRepository = {
+    connectionID: TaskGitHostConnectionID
+    project: string
+  }
 
   export type TaskProjectSettings = {
     projectID: ProjectID
@@ -4554,6 +4580,8 @@ declare module "opencode:plugin" {
     qaModel?: ModelRef
     describeModel?: ModelRef
     wikiModel?: ModelRef
+    repository?: TaskProjectRepository
+    detected?: TaskProjectRepository
   }
 
   export type TaskPullRequest = {
@@ -4592,6 +4620,13 @@ declare module "opencode:plugin" {
     mode: TaskMode
     by: "jev" | "planner"
     detail?: string
+  }
+
+  export type TaskSource = {
+    host: TaskHost
+    project: string
+    number: number
+    url: string
   }
 
   export type TaskStage = "plan" | "implement" | "review" | "qa"
@@ -5911,6 +5946,19 @@ declare module "opencode:plugin" {
             token?: string
           }) => Promise<TaskGitHostConnection>
         }
+        issue: {
+          import: (input: {
+            directory: string
+            number: number
+          }) => Promise<TaskInfo>
+          list: (input: {
+            directory: string
+            search?: string
+            label?: string
+            assigned?: "true" | "false"
+            page?: number
+          }) => Promise<TaskIssuePage>
+        }
         list: (input?: {
           directory?: string
         }) => Promise<TaskInfo[]>
@@ -5927,6 +5975,7 @@ declare module "opencode:plugin" {
             qaModel?: ModelRef | null
             describeModel?: ModelRef | null
             wikiModel?: ModelRef | null
+            repository?: TaskProjectRepository | null
           }) => Promise<TaskProjectSettings>
         }
         settings: {

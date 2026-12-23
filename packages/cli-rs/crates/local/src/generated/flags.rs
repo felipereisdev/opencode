@@ -32,6 +32,7 @@ pub const FLAGS: &[&str] = &[
     "sidebar_multi_select",
     "wiki_proactive",
     "task_pr_watch",
+    "task_import",
     "env_secrets",
 ];
 

@@ -2159,6 +2159,9 @@ pub fn experimental_task_project_settings_update(
     if let Some(value) = &input.wiki_model {
         call.field("wikiModel", value);
     }
+    if let Some(value) = &input.repository {
+        call.field("repository", value);
+    }
     call
 }
 
@@ -2200,6 +2203,36 @@ pub fn experimental_task_git_host_update(
 pub fn experimental_task_git_host_delete(input: &ExperimentalTaskGitHostDeleteInput) -> Call<()> {
     let mut call = Call::new("DELETE", String::new(), Reply::Empty, 204, &[400, 401, 404]);
     call.path = format!("/api/experimental/board/git-host/{}", call.param(&input.connection_id));
+    call
+}
+
+/// `GET /api/experimental/board/issue` (`task.issue.list`)
+pub fn experimental_task_issue_list(input: &ExperimentalTaskIssueListInput) -> Call<ExperimentalTaskIssueListOutput> {
+    let mut call = Call::new("GET", "/api/experimental/board/issue".to_owned(), Reply::Data, 200, &[400, 401]);
+    call.query("directory", &input.directory);
+    if let Some(value) = &input.search {
+        call.query("search", value);
+    }
+    if let Some(value) = &input.label {
+        call.query("label", value);
+    }
+    if let Some(value) = &input.assigned {
+        call.query("assigned", value);
+    }
+    if let Some(value) = &input.page {
+        call.query("page", value);
+    }
+    call
+}
+
+/// `POST /api/experimental/board/issue/import` (`task.issue.import`)
+pub fn experimental_task_issue_import(
+    input: &ExperimentalTaskIssueImportInput,
+) -> Call<ExperimentalTaskIssueImportOutput> {
+    let mut call = Call::new("POST", "/api/experimental/board/issue/import".to_owned(), Reply::Data, 200, &[400, 401]);
+    call.object();
+    call.field("directory", &input.directory);
+    call.field("number", &input.number);
     call
 }
 
@@ -4179,6 +4212,7 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
                 qa_model: field(input, "qaModel")?,
                 describe_model: field(input, "describeModel")?,
                 wiki_model: field(input, "wikiModel")?,
+                repository: field(input, "repository")?,
             })
             .cast())
         })()),
@@ -4203,6 +4237,23 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
         "experimental.task.gitHost.delete" => Some((|| {
             Ok(experimental_task_git_host_delete(&ExperimentalTaskGitHostDeleteInput {
                 connection_id: field(input, "connectionID")?,
+            })
+            .cast())
+        })()),
+        "experimental.task.issue.list" => Some((|| {
+            Ok(experimental_task_issue_list(&ExperimentalTaskIssueListInput {
+                directory: field(input, "directory")?,
+                search: field(input, "search")?,
+                label: field(input, "label")?,
+                assigned: field(input, "assigned")?,
+                page: field(input, "page")?,
+            })
+            .cast())
+        })()),
+        "experimental.task.issue.import" => Some((|| {
+            Ok(experimental_task_issue_import(&ExperimentalTaskIssueImportInput {
+                directory: field(input, "directory")?,
+                number: field(input, "number")?,
             })
             .cast())
         })()),

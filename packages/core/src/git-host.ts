@@ -1,6 +1,6 @@
 export * as GitHost from "./git-host.js"
 
-import { Clock, Context, DateTime, Effect, Layer, Result, Schema, Semaphore } from "effect"
+import { Clock, Context, DateTime, Effect, Layer, Result, Schema, Semaphore, Stream } from "effect"
 import { HttpClient } from "effect/http"
 import { ChildProcess } from "effect/process"
 import { makeGlobalNode, type Node } from "@opencode/util/effect/app-node"
@@ -12,8 +12,13 @@ import { Task } from "@opencode/schema/task"
 import { Credential } from "./credential.js"
 import { KV } from "./kv.js"
 import { GitHub } from "./git-host/github.js"
+import { GitHubIssue } from "./git-host/github-issue.js"
 import { GitLab } from "./git-host/gitlab.js"
+import { GitLabIssue } from "./git-host/gitlab-issue.js"
+import { download } from "./git-host/http.js"
+import type { Download, Issue, IssueFile, IssuePage, IssueQuery } from "./git-host/issue.js"
 import {
+  isProjectPath,
   matchHostConnection,
   normalizeHostUrl,
   parseRemote,
@@ -83,6 +88,13 @@ export interface HostConnections {
 export interface Interface {
   readonly resolve: (directory: string, remoteUrl?: string) => Effect.Effect<Target, UnconfiguredHostError | Error>
   readonly publish: (target: Target, input: PublishInput) => Effect.Effect<Task.PullRequest, Error>
+  /** The repository a person chose on a saved host, by its path or its full address. */
+  readonly target: (connectionID: Task.GitHostConnectionID, project: string) => Effect.Effect<Target, Error>
+  /** The repository's open issues, most recently updated first. */
+  readonly issues: (target: Target, query: IssueQuery) => Effect.Effect<IssuePage, Error>
+  readonly issue: (target: Target, number: number) => Effect.Effect<Issue, Error>
+  /** Opens a file an issue references, up to `limit` bytes. */
+  readonly file: (target: Target, file: IssueFile, limit: number) => Effect.Effect<Download<Error>, Error>
   readonly merged: (dep: Pick<Task.Info, "directory" | "pullRequest">) => Effect.Effect<boolean>
   readonly readerFor: (url: string) => Effect.Effect<PullRequestHost.Reader | undefined>
   readonly connections: HostConnections
@@ -238,13 +250,75 @@ const layer = Layer.effect(
       })
     })
 
+    const connect = (target: Target) =>
+      Effect.gen(function* () {
+        const connection = (yield* readConnections).find((entry) => entry.id === target.connectionID)
+        if (!connection) return yield* new Error({ reason: "The configured git host connection was removed." })
+        return { connection, token: yield* readToken(connection.credentialID, connection.provider) }
+      })
+
+    const target = Effect.fn("GitHost.target")(function* (connectionID: Task.GitHostConnectionID, project: string) {
+      const connection = (yield* readConnections).find((entry) => entry.id === connectionID)
+      if (!connection) return yield* new Error({ reason: "The project's git host is no longer saved." })
+      const remote = parseRemote(project)
+      const matched = remote ? matchHostConnection(remote, indexConnections([connection])) : undefined
+      if (remote && !matched)
+        return yield* new Error({ reason: `This repository's address is not on ${connection.name} (${connection.url}).` })
+      const path = (matched?.projectPath ?? project)
+        .trim()
+        .replace(/\/-\/.*$/, "")
+        .replace(/^\/+|\/+$/g, "")
+        .replace(/\.git$/, "")
+      // An address may point inside the repository, such as at its issues.
+      const projectPath = connection.provider === "github" ? path.split("/").slice(0, 2).join("/") : path
+      if (!isProjectPath(projectPath))
+        return yield* new Error({ reason: "Write the repository as it is on its host, such as owner/repo." })
+      return {
+        host: connection.provider,
+        connectionID: connection.id,
+        url: connection.url,
+        projectPath,
+      } satisfies Target
+    })
+
+    const failed = (error: { readonly message: string }) => new Error({ reason: error.message })
+
+    const issues = Effect.fn("GitHost.issues")(function* (target: Target, query: IssueQuery) {
+      const { connection, token } = yield* connect(target)
+      const read =
+        connection.provider === "github"
+          ? GitHubIssue.list(connection.url, token, target.projectPath, query).pipe(Effect.mapError(failed))
+          : GitLabIssue.list(connection.url, token, target.projectPath, query).pipe(Effect.mapError(failed))
+      return yield* read.pipe(Effect.provideService(HttpClient.HttpClient, http))
+    })
+
+    const issue = Effect.fn("GitHost.issue")(function* (target: Target, number: number) {
+      const { connection, token } = yield* connect(target)
+      const read =
+        connection.provider === "github"
+          ? GitHubIssue.read(connection.url, token, target.projectPath, number).pipe(Effect.mapError(failed))
+          : GitLabIssue.read(connection.url, token, target.projectPath, number).pipe(Effect.mapError(failed))
+      return yield* read.pipe(Effect.provideService(HttpClient.HttpClient, http))
+    })
+
+    const file = Effect.fn("GitHost.file")(function* (target: Target, input: IssueFile, limit: number) {
+      const { connection, token } = yield* connect(target)
+      const headers: Record<string, string> =
+        connection.provider === "github" ? { Authorization: `Bearer ${token}` } : { "PRIVATE-TOKEN": token }
+      return yield* Effect.firstSuccessOf(
+        input.from.map((from) => download(from.url, { limit, ...(from.auth ? { headers } : {}) })),
+      ).pipe(
+        Effect.provideService(HttpClient.HttpClient, http),
+        Effect.map((found) => ({
+          ...found,
+          stream: found.stream.pipe(Stream.mapError(failed)),
+        })),
+        Effect.mapError(failed),
+      )
+    })
+
     const publish = Effect.fn("GitHost.publish")(function* (target: Target, input: PublishInput) {
-      const entries = yield* readConnections
-      const connection = entries.find((entry) => entry.id === target.connectionID)
-      if (!connection) {
-        return yield* new Error({ reason: "The configured git host connection was removed." })
-      }
-      const token = yield* readToken(connection.credentialID, connection.provider)
+      const { connection, token } = yield* connect(target)
       const payload = {
         projectPath: target.projectPath,
         branch: input.branch,
@@ -467,6 +541,10 @@ const layer = Layer.effect(
     return Service.of({
       resolve,
       publish,
+      target,
+      issues,
+      issue,
+      file,
       merged,
       readerFor,
       connections: { list, create, update, remove },

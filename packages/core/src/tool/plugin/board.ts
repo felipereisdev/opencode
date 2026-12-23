@@ -12,6 +12,7 @@ import { Environment } from "../../environment/index.js"
 import { Session } from "../../session.js"
 import type { SessionSchema } from "../../session/schema.js"
 import { Task } from "../../task.js"
+import { commentText, taskText, untrustedIssue } from "../../task/prompts.js"
 
 const TaskRef = Schema.Struct({
   id: Task.ID.pipe(optional).annotate({
@@ -165,8 +166,9 @@ export const Plugin = {
                 },
                 content: [
                   line(task),
-                  task.description ?? "(no description)",
-                  ...comments.map((comment) => `[${comment.id}] (${comment.author}) ${comment.body}`),
+                  ...(task.source ? [untrustedIssue(task.source)] : []),
+                  taskText(task) || "(no description)",
+                  ...comments.map((comment) => `[${comment.id}] (${comment.author}) ${commentText(comment)}`),
                   ...attachments.map((file) => `[${file.id}] ${file.name} (${file.mime}, ${file.size} bytes)`),
                   ...(task.usage ? [formatUsage(task.usage)] : []),
                   ...(task.sizing ? [`Run mode: ${task.sizing.mode}`] : []),

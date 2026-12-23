@@ -16342,6 +16342,178 @@
         "summary": "Remove git host connection"
       }
     },
+    "/api/experimental/board/issue": {
+      "get": {
+        "tags": ["experimental"],
+        "operationId": "experimental.task.issue.list",
+        "parameters": [
+          {
+            "name": "directory",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "description": "A directory inside the project the issues are imported to."
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                }
+              ]
+            },
+            "required": false,
+            "description": "Words in the title or description, or an issue number."
+          },
+          {
+            "name": "label",
+            "in": "query",
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                }
+              ]
+            },
+            "required": false,
+            "description": "Only issues with this label."
+          },
+          {
+            "name": "assigned",
+            "in": "query",
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": ["true", "false"]
+                }
+              ]
+            },
+            "required": false,
+            "description": "`true` lists only issues assigned to the saved token's user."
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                }
+              ]
+            },
+            "required": false,
+            "description": "The page to read, from 1."
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Task.IssuePage"
+                    }
+                  },
+                  "required": ["data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "List the open issues of the project's GitHub or GitLab repository, most recently updated first. The repository is the one chosen in the project's settings, or its origin remote. Experimental: may change without compatibility guarantees.",
+        "summary": "List issues to import"
+      }
+    },
+    "/api/experimental/board/issue/import": {
+      "post": {
+        "tags": ["experimental"],
+        "operationId": "experimental.task.issue.import",
+        "parameters": [],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Task.Info"
+                    }
+                  },
+                  "required": ["data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Create a task in To do from an issue, with its comments, images and files. An issue already imported returns its task. Experimental: may change without compatibility guarantees.",
+        "summary": "Import issue",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Task.IssueImportPayload"
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
     "/api/experimental/wiki/settings": {
       "get": {
         "tags": ["experimental"],
@@ -24834,6 +25006,9 @@
                 "type": "boolean"
               },
               "task_pr_watch": {
+                "type": "boolean"
+              },
+              "task_import": {
                 "type": "boolean"
               },
               "env_secrets": {
@@ -35091,7 +35266,7 @@
       },
       "Task.Author": {
         "type": "string",
-        "enum": ["user", "agent", "jev"]
+        "enum": ["user", "agent", "jev", "external"]
       },
       "Task.Autonomy": {
         "type": "string",
@@ -35108,6 +35283,9 @@
           },
           "author": {
             "$ref": "#/components/schemas/Task.Author"
+          },
+          "authorName": {
+            "type": "string"
           },
           "sessionID": {
             "$ref": "#/components/schemas/Session.ID"
@@ -35331,6 +35509,9 @@
           "pullRequest": {
             "$ref": "#/components/schemas/Task.PullRequest"
           },
+          "source": {
+            "$ref": "#/components/schemas/Task.Source"
+          },
           "error": {
             "type": "string"
           },
@@ -35404,6 +35585,86 @@
         ],
         "additionalProperties": false
       },
+      "Task.Issue": {
+        "type": "object",
+        "properties": {
+          "number": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "title": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "author": {
+            "type": "string"
+          },
+          "comments": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "taskID": {
+            "$ref": "#/components/schemas/Task.ID"
+          }
+        },
+        "required": ["number", "title", "url", "labels", "comments"],
+        "additionalProperties": false
+      },
+      "Task.IssueImportPayload": {
+        "type": "object",
+        "properties": {
+          "directory": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A directory inside the project the issue is imported to."
+          },
+          "number": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": ["directory", "number"],
+        "additionalProperties": false
+      },
+      "Task.IssuePage": {
+        "type": "object",
+        "properties": {
+          "host": {
+            "$ref": "#/components/schemas/Task.Host"
+          },
+          "project": {
+            "type": "string"
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Task.Issue"
+            }
+          },
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "more": {
+            "type": "boolean"
+          }
+        },
+        "required": ["host", "project", "issues", "labels", "more"],
+        "additionalProperties": false
+      },
       "Task.Kind": {
         "type": "string",
         "enum": ["feature", "improvement", "bug"]
@@ -35411,6 +35672,20 @@
       "Task.Mode": {
         "type": "string",
         "enum": ["direct", "split"]
+      },
+      "Task.ProjectRepository": {
+        "type": "object",
+        "properties": {
+          "connectionID": {
+            "$ref": "#/components/schemas/Task.GitHostConnectionID"
+          },
+          "project": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": ["connectionID", "project"],
+        "additionalProperties": false
       },
       "Task.ProjectSettings": {
         "type": "object",
@@ -35438,6 +35713,12 @@
           },
           "wikiModel": {
             "$ref": "#/components/schemas/Model.Ref"
+          },
+          "repository": {
+            "$ref": "#/components/schemas/Task.ProjectRepository"
+          },
+          "detected": {
+            "$ref": "#/components/schemas/Task.ProjectRepository"
           }
         },
         "required": ["projectID"],
@@ -35510,6 +35791,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/Model.Ref"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "repository": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Task.ProjectRepository"
               },
               {
                 "type": "null"
@@ -35717,6 +36008,27 @@
           }
         },
         "required": ["mode", "by"],
+        "additionalProperties": false
+      },
+      "Task.Source": {
+        "type": "object",
+        "properties": {
+          "host": {
+            "$ref": "#/components/schemas/Task.Host"
+          },
+          "project": {
+            "type": "string"
+          },
+          "number": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": ["host", "project", "number", "url"],
         "additionalProperties": false
       },
       "Task.Stage": {
