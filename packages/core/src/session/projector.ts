@@ -1078,7 +1078,12 @@ function projectSession(
         })
       })
     case SessionEvent.Permissions.type:
-      return setSession(db, event.data.sessionID, { permission: event.data.permissions, time_updated: event.created })
+      // A desktop grants and revokes its browser rule as the session is opened and left, so a
+      // permission write never counts as activity.
+      return setSession(db, event.data.sessionID, {
+        permission: event.data.permissions,
+        time_updated: sql`${SessionTable.time_updated}`,
+      })
     case SessionEvent.Viewed.type: {
       const idle = event.data.idle
       return setSession(db, event.data.sessionID, {
