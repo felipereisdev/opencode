@@ -12561,6 +12561,14 @@ pub struct TaskPullRequest {
     pub needs_attention: Option<bool>,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TaskSource {
+    pub host: TaskHost,
+    pub project: String,
+    pub number: i64,
+    pub url: String,
+}
+
 literal_enum! {
 TaskDescribeState {
     Running => "running",
@@ -12667,6 +12675,8 @@ pub struct TaskInfo {
     pub base: Option<String>,
     #[serde(rename = "pullRequest", default, skip_serializing_if = "Option::is_none")]
     pub pull_request: Option<TaskPullRequest>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<TaskSource>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -12782,6 +12792,7 @@ TaskAuthor {
     User => "user",
     Agent => "agent",
     Jev => "jev",
+    External => "external",
 }
 }
 
@@ -12791,6 +12802,8 @@ pub struct TaskComment {
     #[serde(rename = "taskID")]
     pub task_id: TaskID,
     pub author: TaskAuthor,
+    #[serde(rename = "authorName", default, skip_serializing_if = "Option::is_none")]
+    pub author_name: Option<String>,
     #[serde(rename = "sessionID", default, skip_serializing_if = "Option::is_none")]
     pub session_id: Option<SessionID>,
     pub body: String,
@@ -12935,6 +12948,15 @@ pub struct ExperimentalTaskProjectSettingsGetInput {
     pub project_id: ProjectID,
 }
 
+string_type!(TaskGitHostConnectionID, "`Task.GitHostConnectionID`");
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct TaskProjectRepository {
+    #[serde(rename = "connectionID")]
+    pub connection_id: TaskGitHostConnectionID,
+    pub project: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct TaskProjectSettings {
     #[serde(rename = "projectID")]
@@ -12953,6 +12975,10 @@ pub struct TaskProjectSettings {
     pub describe_model: Option<ModelRef>,
     #[serde(rename = "wikiModel", default, skip_serializing_if = "Option::is_none")]
     pub wiki_model: Option<ModelRef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repository: Option<TaskProjectRepository>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detected: Option<TaskProjectRepository>,
 }
 
 /// Output of `Client::experimental_task_project_settings_get`.
@@ -12969,12 +12995,11 @@ pub struct ExperimentalTaskProjectSettingsUpdateInput {
     pub qa_model: Option<Option<ModelRef>>,
     pub describe_model: Option<Option<ModelRef>>,
     pub wiki_model: Option<Option<ModelRef>>,
+    pub repository: Option<Option<TaskProjectRepository>>,
 }
 
 /// Output of `Client::experimental_task_project_settings_update`.
 pub type ExperimentalTaskProjectSettingsUpdateOutput = TaskProjectSettings;
-
-string_type!(TaskGitHostConnectionID, "`Task.GitHostConnectionID`");
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TaskGitHostConnection {
@@ -13017,6 +13042,58 @@ pub type ExperimentalTaskGitHostUpdateOutput = TaskGitHostConnection;
 pub struct ExperimentalTaskGitHostDeleteInput {
     pub connection_id: TaskGitHostConnectionID,
 }
+
+literal_enum! {
+ExperimentalTaskIssueListInputAssigned {
+    True => "true",
+    False => "false",
+}
+}
+
+/// Input of `Client::experimental_task_issue_list`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalTaskIssueListInput {
+    pub directory: String,
+    pub search: Option<String>,
+    pub label: Option<String>,
+    pub assigned: Option<ExperimentalTaskIssueListInputAssigned>,
+    pub page: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct TaskIssue {
+    pub number: i64,
+    pub title: String,
+    pub url: String,
+    pub labels: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author: Option<String>,
+    pub comments: i64,
+    #[serde(rename = "taskID", default, skip_serializing_if = "Option::is_none")]
+    pub task_id: Option<TaskID>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TaskIssuePage {
+    pub host: TaskHost,
+    pub project: String,
+    pub issues: Vec<TaskIssue>,
+    pub labels: Vec<String>,
+    pub more: bool,
+}
+
+/// Output of `Client::experimental_task_issue_list`.
+pub type ExperimentalTaskIssueListOutput = TaskIssuePage;
+
+/// Input of `Client::experimental_task_issue_import`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalTaskIssueImportInput {
+    pub directory: String,
+    pub number: i64,
+}
+
+/// Output of `Client::experimental_task_issue_import`.
+pub type ExperimentalTaskIssueImportOutput = TaskInfo;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct WikiSettings {
@@ -15896,6 +15973,8 @@ pub struct ConfigEntryDocumentInfoExperimental {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub task_pr_watch: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task_import: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub env_secrets: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub video_generate: Option<ConfigEntryDocumentInfoExperimentalVideoGenerate>,
@@ -16633,6 +16712,17 @@ pub struct GitHostConnectionNotFoundError {
 
 impl crate::TaggedError for GitHostConnectionNotFoundError {
     const TAG: &'static str = "GitHostConnectionNotFoundError";
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct TaskRepositoryError {
+    #[serde(rename = "_tag")]
+    pub tag: String,
+    pub message: String,
+}
+
+impl crate::TaggedError for TaskRepositoryError {
+    const TAG: &'static str = "TaskRepositoryError";
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]

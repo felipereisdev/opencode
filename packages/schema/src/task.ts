@@ -132,6 +132,16 @@ export const PullRequest = Schema.Struct({
 }).annotate({ identifier: "Task.PullRequest" })
 export interface PullRequest extends Schema.Schema.Type<typeof PullRequest> {}
 
+/** The GitHub or GitLab issue a task was imported from. Publishing the task closes it. */
+export const Source = Schema.Struct({
+  host: Host,
+  /** The repository's path on its host, such as `owner/repo`. */
+  project: Schema.String,
+  number: NonNegativeInt,
+  url: Schema.String,
+}).annotate({ identifier: "Task.Source" })
+export interface Source extends Schema.Schema.Type<typeof Source> {}
+
 /** The functional description being written by an agent, or why writing it failed. */
 export const Describe = Schema.Struct({
   state: Schema.Literals(["running", "failed"]),
@@ -170,6 +180,8 @@ export const Info = Schema.Struct({
   /** The branch the task's branch started from, and the pull request's base. */
   base: Schema.String.pipe(optional),
   pullRequest: PullRequest.pipe(optional),
+  /** The issue the task was imported from. Its text was written outside the board, so agents read it as untrusted. */
+  source: Source.pipe(optional),
   error: Schema.String.pipe(optional),
   describe: Describe.pipe(optional),
   sizing: Sizing.pipe(optional),
@@ -237,14 +249,19 @@ export const CommentID = Schema.String.check(Schema.isStartingWith("tcm_")).pipe
 )
 export type CommentID = typeof CommentID.Type
 
-/** Who wrote a comment: the person, an agent from a Session, or Jev deciding an approval. */
-export const Author = Schema.Literals(["user", "agent", "jev"]).annotate({ identifier: "Task.Author" })
+/**
+ * Who wrote a comment: the person, an agent from a Session, Jev deciding an approval, or someone on the issue the
+ * task was imported from (`external`).
+ */
+export const Author = Schema.Literals(["user", "agent", "jev", "external"]).annotate({ identifier: "Task.Author" })
 export type Author = typeof Author.Type
 
 export const Comment = Schema.Struct({
   id: CommentID,
   taskID: ID,
   author: Author,
+  /** The username on the issue's host, for an `external` author. */
+  authorName: Schema.String.pipe(optional),
   sessionID: SessionID.pipe(optional),
   /** Markdown. */
   body: Schema.String,
@@ -343,6 +360,23 @@ export const SettingsInput = Schema.Struct({
 }).annotate({ identifier: "Task.SettingsInput" })
 export interface SettingsInput extends Schema.Schema.Type<typeof SettingsInput> {}
 
+export const GitHostConnectionID = Schema.String.check(Schema.isStartingWith("ghc_")).pipe(
+  Schema.brand("Task.GitHostConnectionID"),
+  Schema.annotate({ identifier: "Task.GitHostConnectionID" }),
+  statics((schema) => ({
+    create: () => schema.make("ghc_" + ascending()),
+  })),
+)
+export type GitHostConnectionID = typeof GitHostConnectionID.Type
+
+/** The repository a project's issues are imported from: a saved git host and the path there. */
+export const ProjectRepository = Schema.Struct({
+  connectionID: GitHostConnectionID,
+  /** The repository's path on its host, such as `owner/repo`. */
+  project: Schema.String.check(Schema.isMinLength(1)),
+}).annotate({ identifier: "Task.ProjectRepository" })
+export interface ProjectRepository extends Schema.Schema.Type<typeof ProjectRepository> {}
+
 /**
  * A project's own models, each overriding the board's for that role. A field is absent when the project keeps the
  * board's model.
@@ -356,6 +390,10 @@ export const ProjectSettings = Schema.Struct({
   qaModel: Model.Ref.pipe(optional),
   describeModel: Model.Ref.pipe(optional),
   wikiModel: Model.Ref.pipe(optional),
+  /** The repository chosen for the project's issues. */
+  repository: ProjectRepository.pipe(optional),
+  /** The repository the project's `origin` remote points at, used when none is chosen. */
+  detected: ProjectRepository.pipe(optional),
 }).annotate({ identifier: "Task.ProjectSettings" })
 export interface ProjectSettings extends Schema.Schema.Type<typeof ProjectSettings> {}
 
@@ -368,17 +406,10 @@ export const ProjectSettingsInput = Schema.Struct({
   qaModel: Schema.NullOr(Model.Ref).pipe(optional),
   describeModel: Schema.NullOr(Model.Ref).pipe(optional),
   wikiModel: Schema.NullOr(Model.Ref).pipe(optional),
+  /** Checked against its host before saving; `project` may also be the repository's full address. */
+  repository: Schema.NullOr(ProjectRepository).pipe(optional),
 }).annotate({ identifier: "Task.ProjectSettingsInput" })
 export interface ProjectSettingsInput extends Schema.Schema.Type<typeof ProjectSettingsInput> {}
-
-export const GitHostConnectionID = Schema.String.check(Schema.isStartingWith("ghc_")).pipe(
-  Schema.brand("Task.GitHostConnectionID"),
-  Schema.annotate({ identifier: "Task.GitHostConnectionID" }),
-  statics((schema) => ({
-    create: () => schema.make("ghc_" + ascending()),
-  })),
-)
-export type GitHostConnectionID = typeof GitHostConnectionID.Type
 
 /** A saved GitHub or GitLab host connection for board tasks. The token is never returned. */
 export const GitHostConnection = Schema.Struct({
@@ -404,3 +435,36 @@ export const GitHostConnectionUpdateInput = Schema.Struct({
   token: Schema.String.check(Schema.isMinLength(1)).pipe(optional),
 }).annotate({ identifier: "Task.GitHostConnectionUpdateInput" })
 export interface GitHostConnectionUpdateInput extends Schema.Schema.Type<typeof GitHostConnectionUpdateInput> {}
+
+/** An open issue of a project's repository, as the import dialog lists it. */
+export const Issue = Schema.Struct({
+  number: NonNegativeInt,
+  title: Schema.String,
+  url: Schema.String,
+  labels: Schema.Array(Schema.String),
+  author: Schema.String.pipe(optional),
+  comments: NonNegativeInt,
+  /** The task the issue was already imported to, if any. */
+  taskID: ID.pipe(optional),
+}).annotate({ identifier: "Task.Issue" })
+export interface Issue extends Schema.Schema.Type<typeof Issue> {}
+
+export const IssuePage = Schema.Struct({
+  host: Host,
+  /** The repository's path on its host, such as `owner/repo`. */
+  project: Schema.String,
+  issues: Schema.Array(Issue),
+  /** The repository's labels, to filter by. Only on the first page. */
+  labels: Schema.Array(Schema.String),
+  /** Whether another page follows. */
+  more: Schema.Boolean,
+}).annotate({ identifier: "Task.IssuePage" })
+export interface IssuePage extends Schema.Schema.Type<typeof IssuePage> {}
+
+export const IssueImportInput = Schema.Struct({
+  directory: Schema.String.check(Schema.isMinLength(1)).annotate({
+    description: "A directory inside the project the issue is imported to.",
+  }),
+  number: NonNegativeInt,
+}).annotate({ identifier: "Task.IssueImportInput" })
+export interface IssueImportInput extends Schema.Schema.Type<typeof IssueImportInput> {}

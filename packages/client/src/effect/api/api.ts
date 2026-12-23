@@ -2810,6 +2810,7 @@ export type ExperimentalTaskProjectSettingsUpdateInput = {
   readonly qaModel?: Model.Ref | null | undefined
   readonly describeModel?: Model.Ref | null | undefined
   readonly wikiModel?: Model.Ref | null | undefined
+  readonly repository?: Task.ProjectRepository | null | undefined
 }
 export type ExperimentalTaskProjectSettingsUpdateOutput = Task.ProjectSettings
 export type ExperimentalTaskProjectSettingsUpdateOperation<E = never> = (
@@ -2845,6 +2846,24 @@ export type ExperimentalTaskGitHostDeleteOutput = void
 export type ExperimentalTaskGitHostDeleteOperation<E = never> = (
   input: ExperimentalTaskGitHostDeleteInput,
 ) => Effect.Effect<ExperimentalTaskGitHostDeleteOutput, E>
+
+export type ExperimentalTaskIssueListInput = {
+  readonly directory: string
+  readonly search?: string | undefined
+  readonly label?: string | undefined
+  readonly assigned?: "true" | "false" | undefined
+  readonly page?: number | undefined
+}
+export type ExperimentalTaskIssueListOutput = Task.IssuePage
+export type ExperimentalTaskIssueListOperation<E = never> = (
+  input: ExperimentalTaskIssueListInput,
+) => Effect.Effect<ExperimentalTaskIssueListOutput, E>
+
+export type ExperimentalTaskIssueImportInput = { readonly directory: string; readonly number: number }
+export type ExperimentalTaskIssueImportOutput = Task.Info
+export type ExperimentalTaskIssueImportOperation<E = never> = (
+  input: ExperimentalTaskIssueImportInput,
+) => Effect.Effect<ExperimentalTaskIssueImportOutput, E>
 
 export type ExperimentalWikiSettingsGetOutput = Wiki.Settings
 export type ExperimentalWikiSettingsGetOperation<E = never> = () => Effect.Effect<ExperimentalWikiSettingsGetOutput, E>
@@ -3367,6 +3386,10 @@ export interface ExperimentalApi<E = never> {
       readonly create: ExperimentalTaskGitHostCreateOperation<E>
       readonly update: ExperimentalTaskGitHostUpdateOperation<E>
       readonly delete: ExperimentalTaskGitHostDeleteOperation<E>
+    }
+    readonly issue: {
+      readonly list: ExperimentalTaskIssueListOperation<E>
+      readonly import: ExperimentalTaskIssueImportOperation<E>
     }
   }
   readonly wiki: {

@@ -56,7 +56,7 @@ mod wire;
 mod worker;
 
 pub use automations::{AutomationEndpoint, is_automation_endpoint_unsupported};
-pub use tasks::{TaskAction, TaskEndpoint, is_task_endpoint_unsupported, model_json};
+pub use tasks::{TaskAction, TaskEndpoint, is_task_endpoint_unsupported, is_task_repository_missing, model_json};
 pub use deletes::SessionDelete;
 pub use downloads::{export_filename, save_download, set_download_dir};
 pub use hub::{CoalesceOutcome, EventHub, EventReceiver, EventTryIter, HUB_AT, connect_workers, heard_at, heard_at_us, try_coalesce_delta, try_coalesce_stream_event};

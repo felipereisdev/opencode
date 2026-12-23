@@ -3,7 +3,7 @@
 use serde_json::{Value, json};
 
 use super::{Server, encode_component};
-use crate::model::{self, BoardSettings, GitHostConnection, ModelRef, ProjectSettings, TaskAttachment, TaskComment, TaskHost, TaskInfo, TaskKind, WikiSettings};
+use crate::model::{self, BoardSettings, GitHostConnection, ModelRef, ProjectSettings, TaskAttachment, TaskComment, TaskHost, TaskInfo, TaskIssuePage, TaskKind, WikiSettings};
 use crate::wire_error::{WireError, WireKind};
 
 /// Outcome of listing tasks on a server that may not offer the board.
@@ -16,6 +16,11 @@ pub enum TaskEndpoint<T> {
 /// Whether `err` means the server has no `/api/experimental/task` routes.
 pub fn is_task_endpoint_unsupported(err: &WireError) -> bool {
     matches!(err.kind, WireKind::Status { status: 404 | 405 | 501, .. })
+}
+
+/// Whether the project has no repository to import issues from, so the person must choose one.
+pub fn is_task_repository_missing(err: &WireError) -> bool {
+    matches!(&err.kind, WireKind::Status { tag: Some(tag), .. } if tag == "TaskRepositoryError")
 }
 
 /// A board task action that moves a task along its stages.
@@ -188,10 +193,41 @@ impl Server {
     }
 
     /// `PATCH /api/experimental/board/project/:projectID/settings` with the changed fields
-    /// (`Task.ProjectSettingsInput`); a `null` model clears the override.
+    /// (`Task.ProjectSettingsInput`); `null` clears a model or the repository. The server reads a new
+    /// repository's issues before it saves it.
     pub async fn update_project_board_settings(&self, project: &str, changes: Value) -> Result<ProjectSettings, WireError> {
         let path = format!("/api/experimental/board/project/{}/settings", encode_component(project));
-        self.write("PATCH", &path, Some(changes)).await.map(|v| model::parse_project_settings(&v))
+        self.write_within("PATCH", &path, Some(changes), std::time::Duration::from_secs(45))
+            .await
+            .map(|v| model::parse_project_settings(&v))
+    }
+
+    /// `GET /api/experimental/board/issue` (`experimental.task.issue.list`): a page, from 1, of the open
+    /// issues of the repository behind the project at `directory`.
+    pub async fn task_issues(&self, directory: &str, search: &str, label: Option<&str>, assigned: bool, page: u32) -> Result<TaskIssuePage, WireError> {
+        let mut path = format!("/api/experimental/board/issue?directory={}&page={page}", encode_component(directory));
+        if !search.is_empty() {
+            path.push_str("&search=");
+            path.push_str(&encode_component(search));
+        }
+        if let Some(label) = label {
+            path.push_str("&label=");
+            path.push_str(&encode_component(label));
+        }
+        if assigned {
+            path.push_str("&assigned=true");
+        }
+        let value = self.get_json(&path, None, std::time::Duration::from_secs(45)).await?.0;
+        model::parse_task_issues(&value).ok_or_else(|| WireError::new("GET", "/api/experimental/board/issue", WireKind::Shape("missing issues".into())))
+    }
+
+    /// `POST /api/experimental/board/issue/import` (`experimental.task.issue.import`): a task from issue
+    /// `number`, with its comments and files; the server downloads them first, which can take minutes.
+    pub async fn import_task_issue(&self, directory: &str, number: u64) -> Result<Option<TaskInfo>, WireError> {
+        let body = json!({ "directory": directory, "number": number });
+        self.write_within("POST", "/api/experimental/board/issue/import", Some(body), std::time::Duration::from_secs(600))
+            .await
+            .map(|v| model::parse_task(&v))
     }
 
     /// `GET /api/experimental/wiki/settings` (`wiki.settings.get`).

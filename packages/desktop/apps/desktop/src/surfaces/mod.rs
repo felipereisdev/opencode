@@ -48,7 +48,7 @@ mod automation_scenes {
 
 #[cfg(all(not(target_arch = "wasm32"), feature = "stories"))]
 mod board_scenes {
-    use super::board::{story, view};
+    use super::board::{import::story as import_story, story, view};
     use crate::stories::{Story, stage};
 
     rune_register::register!(crate::stories::STORY_LIST: Story = [
@@ -95,6 +95,18 @@ mod board_scenes {
         ("board-detail-pr-closed", story::setup_detail_pr_closed),
         ("board-detail-tokens", story::setup_detail_tokens),
         ("board-detail-gitlab", story::setup_detail_gitlab),
+        ("board-import", import_story::setup_offered),
+        ("board-import-list", import_story::setup_list),
+        ("board-import-loading", import_story::setup_loading),
+        ("board-import-empty", import_story::setup_empty),
+        ("board-import-no-repository", import_story::setup_no_repository),
+        ("board-import-failed", import_story::setup_failed),
+        ("board-import-running", import_story::setup_importing),
+        ("board-import-partial", import_story::setup_partial),
+        ("board-detail-issue", import_story::setup_detail),
+        ("board-settings-projects", import_story::setup_projects_list),
+        ("board-settings-projects-choosing", import_story::setup_projects_choosing),
+        ("board-settings-projects-no-hosts", import_story::setup_projects_no_hosts),
     ]);
 }
 

@@ -1,8 +1,8 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "dbaa679e-d392-4b7b-b67f-6a75ccdb1256",
-  "prevIds": ["6ee60eb2-975e-45e4-a85b-5d544fdeaad4"],
+  "id": "58b06e5c-b661-4e56-a072-95fa48a72df3",
+  "prevIds": ["dbaa679e-d392-4b7b-b67f-6a75ccdb1256"],
   "ddl": [
     {
       "name": "account_state",
@@ -2906,6 +2906,16 @@
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "name": "author_name",
+      "entityType": "columns",
+      "table": "task_comment"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
       "name": "session_id",
       "entityType": "columns",
       "table": "task_comment"
@@ -3107,6 +3117,16 @@
       "default": null,
       "generated": null,
       "name": "pr_watch",
+      "entityType": "columns",
+      "table": "task"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "source",
       "entityType": "columns",
       "table": "task"
     },

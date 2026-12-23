@@ -112,7 +112,7 @@ fn spawn(s: &App, name: &str, run: opencode_kit::async_task::BoxFuture<'static, 
 }
 
 /// The active server's handle: the board always shows the active server.
-fn server(s: &App) -> Option<Server> {
+pub(super) fn server(s: &App) -> Option<Server> {
     match &*s.source {
         crate::Source::Live { server, .. } => Some(server.clone()),
         _ => None,
@@ -145,7 +145,9 @@ pub fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
         changed |= load_settings(s, tx);
         changed |= load_wiki_settings(s, tx);
         changed |= load_git_hosts(s, tx);
+        changed |= super::projects::load(s, tx);
     }
+    super::import::watch_search(s, tx);
     if *s.route != Route::Board || s.settings_open() {
         return changed;
     }
@@ -362,7 +364,7 @@ pub fn dispatch_git_hosts(s: &mut App, event: git_hosts::Event, tx: &mut Tx) {
 }
 
 /// Extracts the server's human-readable explanation for inline display without exposing tokens.
-fn git_host_error_message(wire: &WireError) -> String {
+pub(super) fn git_host_error_message(wire: &WireError) -> String {
     if let Some(msg) = wire.message() {
         return msg.to_owned();
     }
@@ -382,6 +384,7 @@ pub fn forget_settings(s: &mut App) {
     settings.wiki = None;
     settings.wiki_failed = false;
     settings.git_hosts = git_hosts::State::default();
+    settings.projects = super::projects::State::default();
 }
 
 fn apply(s: &mut App, msg: BgResult, tx: &mut Tx) -> bool {
@@ -503,6 +506,7 @@ fn apply(s: &mut App, msg: BgResult, tx: &mut Tx) -> bool {
             }
             let mapped = res.map_err(|w| git_host_error_message(&w));
             git_hosts::step(&mut s.kernel.slots.get_mut(&BOARD_STATE).settings.git_hosts, git_hosts::Event::Saved(mapped));
+            super::projects::forget(s);
             tx.instant();
             true
         }
@@ -522,6 +526,7 @@ fn apply(s: &mut App, msg: BgResult, tx: &mut Tx) -> bool {
                 &mut s.kernel.slots.get_mut(&BOARD_STATE).settings.git_hosts,
                 git_hosts::Event::Removed { id, res: mapped },
             );
+            super::projects::forget(s);
             tx.instant();
             true
         }

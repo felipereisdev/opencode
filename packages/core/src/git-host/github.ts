@@ -11,6 +11,8 @@ const USER_AGENT = "opencode"
 
 export class GitHubError extends Schema.TaggedError<GitHubError>()("GitHost.GitHubError", {
   reason: Schema.String,
+  /** The HTTP status GitHub answered with, when it answered. */
+  status: Schema.Int.pipe(Schema.optionalKey),
 }) {
   override get message() {
     return this.reason
@@ -126,7 +128,7 @@ function splitOwnerRepo(projectPath: string): { readonly owner: string; readonly
   return { owner: parts[0], repo: parts[1] }
 }
 
-function repoPath(projectPath: string) {
+export function repoPath(projectPath: string) {
   const parsed = splitOwnerRepo(projectPath)
   if (!parsed) {
     return Effect.fail(new GitHubError({ reason: `Invalid GitHub repository path: ${projectPath}` }))
@@ -161,7 +163,7 @@ function execute(
     }
 
     const request = built.pipe(
-      HttpClientRequest.setHeader("Accept", "application/vnd.github+json"),
+      HttpClientRequest.setHeader("Accept", built.headers.accept ?? "application/vnd.github+json"),
       HttpClientRequest.setHeader("Authorization", `Bearer ${token}`),
       HttpClientRequest.setHeader("X-GitHub-Api-Version", API_VERSION),
       HttpClientRequest.setHeader("User-Agent", USER_AGENT),
@@ -192,7 +194,7 @@ function execute(
   })
 }
 
-function send<A>(
+export function send<A>(
   connectionUrl: string,
   token: string,
   build: (apiBase: string) => HttpClientRequest.HttpClientRequest,
@@ -209,10 +211,14 @@ function send<A>(
     if (response.status === 401 || response.status === 403) {
       return yield* new GitHubError({
         reason: "GitHub refused the token. Check that it is valid and has the required permissions.",
+        status: response.status,
       })
     }
     if (response.status < 200 || response.status >= 300) {
-      return yield* new GitHubError({ reason: `GitHub at ${host} answered HTTP ${response.status}.` })
+      return yield* new GitHubError({
+        reason: `GitHub at ${host} answered HTTP ${response.status}.`,
+        status: response.status,
+      })
     }
 
     return yield* HttpClientResponse.schemaBodyJson(schema)(response).pipe(

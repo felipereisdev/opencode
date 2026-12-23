@@ -49,6 +49,7 @@ export const TaskTable = sqliteTable(
     base: text(),
     pull_request: text({ mode: "json" }).$type<StoredPullRequest>(),
     pr_watch: text({ mode: "json" }).$type<TaskPrWatch.State>(),
+    source: text({ mode: "json" }).$type<Task.Source>(),
     error: text(),
     describe: text({ mode: "json" }).$type<Task.Describe>(),
     sizing: text({ mode: "json" }).$type<Task.Sizing>(),
@@ -76,6 +77,7 @@ export const TaskCommentTable = sqliteTable(
       .notNull()
       .references(() => TaskTable.id, { onDelete: "cascade" }),
     author: text().$type<Task.Author>().notNull(),
+    author_name: text(),
     session_id: text().$type<SessionSchema.ID>(),
     body: text().notNull(),
     ...Timestamps,

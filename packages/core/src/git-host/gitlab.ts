@@ -10,6 +10,8 @@ export { isCertificateError }
 
 export class GitLabError extends Schema.TaggedError<GitLabError>()("GitHost.GitLabError", {
   reason: Schema.String,
+  /** The HTTP status GitLab answered with, when it answered. */
+  status: Schema.Int.pipe(Schema.optionalKey),
 }) {
   override get message() {
     return this.reason
@@ -41,7 +43,7 @@ const MergeRequestStateResponse = Schema.Struct({
 
 const parseUrl = Option.liftThrowable((value: string) => new URL(value))
 
-function send<A>(
+export function send<A>(
   connectionUrl: string,
   token: string,
   build: (baseUrl: string) => HttpClientRequest.HttpClientRequest,
@@ -98,7 +100,10 @@ function send<A>(
       })
     }
     if (response.status < 200 || response.status >= 300) {
-      return yield* new GitLabError({ reason: `GitLab at ${host} answered HTTP ${response.status}.` })
+      return yield* new GitLabError({
+        reason: `GitLab at ${host} answered HTTP ${response.status}.`,
+        status: response.status,
+      })
     }
 
     return yield* HttpClientResponse.schemaBodyJson(schema)(response).pipe(

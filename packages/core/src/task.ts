@@ -43,9 +43,13 @@ import {
   Host,
   ID,
   Info,
+  Issue,
+  IssueImportInput,
+  IssuePage,
   Kind,
   Mode,
   pendingStages,
+  ProjectRepository,
   ProjectSettings,
   ProjectSettingsInput,
   PullRequest,
@@ -54,6 +58,7 @@ import {
   Run,
   Settings,
   SettingsInput,
+  Source,
   Stage,
   STAGES,
   Stages,
@@ -78,6 +83,8 @@ import { SessionBackground } from "./session/background.js"
 import { SessionSchema } from "./session/schema.js"
 import { SessionStopTree } from "./session/stop-tree.js"
 import { SessionTurn } from "./session/turn.js"
+import type { IssueFile, IssueQuery } from "./git-host/issue.js"
+import { TaskIssue } from "./task/issue.js"
 import { Jev } from "./task/jev.js"
 import { TaskOrchestration } from "./task/orchestration.js"
 import * as Prompts from "./task/prompts.js"
@@ -111,8 +118,12 @@ export {
   Host,
   ID,
   Info,
+  Issue,
+  IssueImportInput,
+  IssuePage,
   Kind,
   Mode,
+  ProjectRepository,
   ProjectSettings,
   ProjectSettingsInput,
   PullRequest,
@@ -121,6 +132,7 @@ export {
   Run,
   Settings,
   SettingsInput,
+  Source,
   Stage,
   STAGES,
   Stages,
@@ -143,15 +155,36 @@ export class InvalidError extends Schema.TaggedError<InvalidError>()("Task.Inval
   }
 }
 
+/** The project has no repository to import issues from: none was chosen, and its origin is on no saved host. */
+export class RepositoryError extends Schema.TaggedError<RepositoryError>()("Task.RepositoryError", {
+  reason: Schema.String,
+}) {
+  override get message() {
+    return this.reason
+  }
+}
+
 export interface ListInput {
   /** Only tasks in the project that owns this directory. */
   readonly directory?: string
+}
+
+export interface IssuesInput extends IssueQuery {
+  /** A directory of the project whose origin remote holds the issues. */
+  readonly directory: string
 }
 
 export interface Interface {
   readonly list: (input: ListInput) => Effect.Effect<ReadonlyArray<Info>, InvalidError>
   readonly get: (id: ID) => Effect.Effect<Info, NotFoundError>
   readonly create: (input: CreateInput) => Effect.Effect<Info, InvalidError>
+  /** The open issues of the project's repository, each with the task it was imported to. */
+  readonly issues: (input: IssuesInput) => Effect.Effect<IssuePage, InvalidError | RepositoryError>
+  /**
+   * Creates a task to do from an issue, with its comments, images and files. A file that cannot be read keeps its
+   * link, and a comment on the task names it. An issue already imported returns its task.
+   */
+  readonly importIssue: (input: IssueImportInput) => Effect.Effect<Info, InvalidError | RepositoryError>
   readonly update: (id: ID, input: UpdateInput) => Effect.Effect<Info, NotFoundError | InvalidError>
   readonly remove: (id: ID) => Effect.Effect<void, NotFoundError | InvalidError>
   /**
@@ -175,9 +208,9 @@ export interface Interface {
   readonly settings: Effect.Effect<Settings>
   /** Saves board settings. A new Jev key is tested first and rejected if Jev refuses it. */
   readonly configure: (input: SettingsInput) => Effect.Effect<Settings, InvalidError>
-  /** A project's own models, which override the board's role by role. */
+  /** A project's own models, which override the board's role by role, and the repository of its issues. */
   readonly projectSettings: (projectID: ProjectID) => Effect.Effect<ProjectSettings, InvalidError>
-  /** Saves a project's models; null clears an override. */
+  /** Saves a project's models and repository; null clears one. A repository the token cannot read is refused. */
   readonly configureProject: (
     projectID: ProjectID,
     input: ProjectSettingsInput,
@@ -275,6 +308,10 @@ const NUDGES = 2
 /** Plans Jev doubts that go back to the planner before autopilot lets the plan through anyway. */
 const REVISIONS = 1
 
+/** The largest file imported from an issue, and the most files per issue; the rest stay as links. */
+const ISSUE_FILE_LIMIT = 25 * 1024 * 1024
+const ISSUE_FILES = 40
+
 const PLAN = Agent.ID.make("plan")
 /** How long the orchestrator's Session must stay quiet between checks before the run reads the task. */
 const SETTLE = "1 second"
@@ -338,6 +375,7 @@ const toInfo = (row: Row, counts: Counts = { comments: 0, attachments: 0 }, usag
   branch: row.branch ?? undefined,
   base: row.base ?? undefined,
   pullRequest: toPullRequest(row.pull_request),
+  source: row.source ?? undefined,
   error: row.error ?? undefined,
   describe: row.describe ?? undefined,
   sizing: row.sizing ?? undefined,
@@ -356,6 +394,7 @@ const toComment = (row: typeof TaskCommentTable.$inferSelect): Comment => ({
   id: row.id,
   taskID: row.task_id,
   author: row.author,
+  authorName: row.author_name ?? undefined,
   sessionID: row.session_id ?? undefined,
   body: row.body,
   time: { created: DateTime.makeUnsafe(row.time_created), updated: DateTime.makeUnsafe(row.time_updated) },
@@ -396,6 +435,8 @@ const isStoredSettings = Schema.is(StoredSettings)
 const defaultSettings: StoredSettings = { autonomy: "off", autoApprovePlan: false, autoPublish: false }
 
 const projectKey = (projectID: ProjectID) => `board:project:${projectID}`
+const repositoryKey = (projectID: ProjectID) => `board:project-repository:${projectID}`
+const isProjectRepository = Schema.is(ProjectRepository)
 const StoredProjectModels = Schema.Struct({
   orchestratorModel: Settings.fields.orchestratorModel,
   planModel: Settings.fields.planModel,
@@ -504,6 +545,8 @@ const layer = Layer.effect(
     const writing = yield* FiberMap.make<ID>()
     const recording = yield* FiberMap.make<ID>()
     const writes = yield* Semaphore.make(1)
+    /** One import at a time, so an issue never becomes two tasks. */
+    const importing = yield* Semaphore.make(1)
     const jobs = yield* Job.Service
     const { stopTree } = SessionStopTree.make(sessions, jobs)
     const turns = SessionTurn.make(sessions)
@@ -728,20 +771,50 @@ const layer = Layer.effect(
       })
 
     const knownProject = Effect.fn("Task.knownProject")(function* (projectID: ProjectID) {
-      const found = (yield* projects.list({ archived: true })).some((project) => project.id === projectID)
+      const found = (yield* projects.list({ archived: true })).find((project) => project.id === projectID)
       if (!found) return yield* new InvalidError({ reason: `Project not found: ${projectID}` })
+      return found
     })
 
+    /** The repository chosen for a project's issues, if any. */
+    const chosenRepository = (projectID: ProjectID) =>
+      kv.get(repositoryKey(projectID)).pipe(Effect.map((value) => (isProjectRepository(value) ? value : undefined)))
+
+    const repositories = (projectID: ProjectID, directory: string) =>
+      Effect.gen(function* () {
+        const repository = yield* chosenRepository(projectID)
+        const detected = yield* gitHost.resolve(directory).pipe(
+          Effect.map((target) => ({ connectionID: target.connectionID, project: target.projectPath })),
+          Effect.orElseSucceed(() => undefined),
+        )
+        return { repository, detected }
+      })
+
     const projectSettings = Effect.fn("Task.projectSettings")(function* (projectID: ProjectID) {
-      yield* knownProject(projectID)
-      return { projectID, ...(yield* projectModels(projectID)) } satisfies ProjectSettings
+      const project = yield* knownProject(projectID)
+      return {
+        projectID,
+        ...(yield* projectModels(projectID)),
+        ...(yield* repositories(projectID, project.canonical)),
+      } satisfies ProjectSettings
     })
 
     const configureProject = Effect.fn("Task.configureProject")(function* (
       projectID: ProjectID,
       input: ProjectSettingsInput,
     ) {
-      yield* knownProject(projectID)
+      const project = yield* knownProject(projectID)
+      if (input.repository) {
+        const target = yield* gitHost.target(input.repository.connectionID, input.repository.project).pipe(
+          Effect.tap((target) => gitHost.issues(target, {})),
+          Effect.mapError((error) => new InvalidError({ reason: error.message })),
+        )
+        yield* kv.set(repositoryKey(projectID), {
+          connectionID: target.connectionID,
+          project: target.projectPath,
+        } satisfies ProjectRepository)
+      }
+      if (input.repository === null) yield* kv.remove(repositoryKey(projectID))
       const current = yield* projectModels(projectID)
       const next: RoleModels = {
         orchestratorModel:
@@ -754,7 +827,7 @@ const layer = Layer.effect(
         wikiModel: input.wikiModel === null ? undefined : (input.wikiModel ?? current.wikiModel),
       }
       yield* kv.set(projectKey(projectID), next)
-      return { projectID, ...next } satisfies ProjectSettings
+      return { projectID, ...next, ...(yield* repositories(projectID, project.canonical)) } satisfies ProjectSettings
     })
 
     // Comments and attachments -----------------------------------------------------------------------------
@@ -1547,6 +1620,7 @@ const layer = Layer.effect(
                 ),
               ].join("\n")
             : "",
+          TaskIssue.closes(task.source, target) ?? "",
         ]
           .filter(Boolean)
           .join("\n\n")
@@ -2274,6 +2348,180 @@ const layer = Layer.effect(
       return yield* get(id).pipe(Effect.orDie)
     })
 
+    // Issues -----------------------------------------------------------------------------------------------
+
+    /** The repository a project's issues come from, while importing is on for the project. */
+    const issueSource = (directory: string) =>
+      Effect.gen(function* () {
+        const project = yield* resolveProject(directory)
+        const enabled = yield* Flag.enabled("task_import").pipe(
+          Effect.provide(
+            locations.get(LocationServiceMap.canonical({ directory: AbsolutePath.make(project.directory) })),
+          ),
+          Effect.catchCause((cause) =>
+            Effect.logWarning("could not read the task_import flag", { cause }).pipe(Effect.as(false)),
+          ),
+        )
+        if (!enabled)
+          return yield* new InvalidError({ reason: "Importing issues needs the task_import flag on for this project" })
+        const chosen = yield* chosenRepository(project.id)
+        const target = yield* (
+          chosen ? gitHost.target(chosen.connectionID, chosen.project) : gitHost.resolve(project.directory)
+        ).pipe(
+          Effect.mapError(
+            (error) =>
+              new RepositoryError({
+                reason:
+                  error._tag === "GitHost.UnconfiguredHostError"
+                    ? `${error.host} is not a saved git host. Add it, or choose this project's repository, in Settings › Board.`
+                    : `${error.message} Choose this project's repository in Settings › Board › Projects.`,
+              }),
+          ),
+        )
+        return { project, target }
+      })
+
+    /** The project's tasks imported from the repository, by issue number. */
+    const importedFrom = (projectID: ProjectID, target: GitHost.Target) =>
+      db
+        .select({ id: TaskTable.id, source: TaskTable.source })
+        .from(TaskTable)
+        .where(and(eq(TaskTable.project_id, projectID), isNotNull(TaskTable.source)))
+        .all()
+        .pipe(
+          Effect.orDie,
+          Effect.map(
+            (rows) =>
+              new Map(
+                rows.flatMap((entry) =>
+                  entry.source?.host === target.host && entry.source.project === target.projectPath
+                    ? [[entry.source.number, entry.id] as const]
+                    : [],
+                ),
+              ),
+          ),
+        )
+
+    const issues = Effect.fn("Task.issues")(function* ({ directory, ...query }: IssuesInput) {
+      const { project, target } = yield* issueSource(directory)
+      const page = yield* gitHost
+        .issues(target, query)
+        .pipe(Effect.mapError((error) => new InvalidError({ reason: error.message })))
+      const imported = yield* importedFrom(project.id, target)
+      return {
+        host: target.host,
+        project: target.projectPath,
+        labels: page.labels,
+        more: page.more,
+        issues: page.issues.map((entry) => ({ ...entry, taskID: imported.get(entry.number) })),
+      } satisfies IssuePage
+    })
+
+    /** Stores a file an issue references; undefined when its host does not hand it over. */
+    const importFile = (target: GitHost.Target, file: IssueFile, index: number) =>
+      Effect.gen(function* () {
+        const found = yield* gitHost.file(target, file, ISSUE_FILE_LIMIT)
+        const blob = yield* blobs.write(found.stream, { name: file.name, mime: found.mime })
+        return {
+          reference: file.reference,
+          blobID: blob.id,
+          name: file.name ?? TaskIssue.fileName(blob.mime, index + 1),
+          mime: blob.mime,
+          size: blob.bytes,
+        }
+      }).pipe(
+        Effect.timeout("60 seconds"),
+        Effect.catch((error) =>
+          Effect.logWarning("could not import an issue's file", { reason: error.message }).pipe(Effect.as(undefined)),
+        ),
+      )
+
+    const importIssue = Effect.fn("Task.importIssue")(function* (input: IssueImportInput) {
+      return yield* importing.withPermit(
+        Effect.gen(function* () {
+          const { project, target } = yield* issueSource(input.directory)
+          const existing = (yield* importedFrom(project.id, target)).get(input.number)
+          if (existing) return yield* get(existing).pipe(Effect.orDie)
+          const issue = yield* gitHost
+            .issue(target, input.number)
+            .pipe(Effect.mapError((error) => new InvalidError({ reason: error.message })))
+          const stored = yield* Effect.forEach(
+            issue.files.slice(0, ISSUE_FILES),
+            (file, index) => importFile(target, file, index),
+            { concurrency: 4 },
+          )
+          const files = stored.filter((file) => file !== undefined)
+          const missing = issue.files.filter((file) => !files.some((kept) => kept.reference === file.reference))
+          const notes = [
+            missing.length
+              ? `These files of the issue could not be imported, so they stay as links:\n\n${missing.map((file) => `- ${file.from[0]?.auth ? file.from[0].url : file.reference}`).join("\n")}`
+              : "",
+            issue.truncated ? `The issue has more comments than were imported: ${issue.url}` : "",
+          ].filter(Boolean)
+          const id = ID.create()
+          const now = yield* Clock.currentTimeMillis
+          yield* db
+            .transaction((tx) =>
+              Effect.gen(function* () {
+                const position = (yield* tx.select({ id: TaskTable.id }).from(TaskTable).all()).length
+                yield* tx
+                  .insert(TaskTable)
+                  .values({
+                    id,
+                    project_id: project.id,
+                    directory: project.directory,
+                    title: issue.title.trim() || `#${issue.number}`,
+                    description: TaskIssue.rewrite(issue.body, files).trim() || null,
+                    kind: TaskIssue.kindOf(issue.labels) ?? null,
+                    status: "todo",
+                    stages: pendingStages,
+                    position,
+                    depends_on: [],
+                    source: { host: target.host, project: target.projectPath, number: issue.number, url: issue.url },
+                  })
+                  .run()
+                for (const entry of issue.comments)
+                  yield* tx
+                    .insert(TaskCommentTable)
+                    .values({
+                      id: CommentID.create(),
+                      task_id: id,
+                      author: "external",
+                      author_name: entry.author ?? null,
+                      body: TaskIssue.rewrite(entry.body, files),
+                      time_created: entry.created,
+                      time_updated: entry.created,
+                    })
+                    .run()
+                for (const body of notes)
+                  yield* tx
+                    .insert(TaskCommentTable)
+                    .values({ id: CommentID.create(), task_id: id, author: "agent", body, time_created: now, time_updated: now })
+                    .run()
+                for (const file of files)
+                  yield* tx
+                    .insert(TaskAttachmentTable)
+                    .values({
+                      id: AttachmentID.create(),
+                      task_id: id,
+                      blob_id: file.blobID,
+                      name: file.name,
+                      mime: file.mime,
+                      size: Math.max(0, Math.round(file.size)),
+                      author: "external",
+                    })
+                    .run()
+              }),
+            )
+            .pipe(
+              Effect.orDie,
+              Effect.onError(() => Effect.forEach(files, (file) => releaseBlob(file.blobID), { discard: true })),
+            )
+          return yield* get(id).pipe(Effect.orDie)
+        }),
+      )
+    })
+
     /** Queues a task to do, or a failed one to retry from where it failed, with a new set of automatic retries. */
     const queue = (task: Info, preferredRun?: Run) =>
       Effect.gen(function* () {
@@ -2331,6 +2579,8 @@ const layer = Layer.effect(
       list,
       get,
       create,
+      issues,
+      importIssue,
       update: Effect.fn("Task.update")(function* (id: ID, input: UpdateInput) {
         const task = yield* get(id)
         const dependsOn = input.dependsOn && (yield* dependencies(task.projectID, input.dependsOn, id))

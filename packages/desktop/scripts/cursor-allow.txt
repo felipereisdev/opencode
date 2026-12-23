@@ -123,15 +123,22 @@ apps/desktop/src/surfaces/board/editor.rs | Pointer | 2 | fork convention: the M
 apps/desktop/src/surfaces/board/git_hosts.rs | NotAllowed+Pointer | 7 | fork convention: Add host, Rename, Replace token, Remove, Provider toggle, and inline/add Cancel buttons, not-allowed while a git host request is in flight
 apps/desktop/src/surfaces/board/git_hosts.rs | Pointer+NotAllowed | 2 | fork convention: inline Save and Add host Save buttons, not-allowed until required fields are filled and not testing
 apps/desktop/src/surfaces/board/git_hosts.rs | Pointer | 1 | fork convention: Retry after a failed load
+apps/desktop/src/surfaces/board/import/view.rs | NotAllowed+Pointer | 1 | fork convention: Load more, not-allowed while a page loads
+apps/desktop/src/surfaces/board/import/view.rs | Pointer+NotAllowed | 1 | fork convention: Import, not-allowed until an issue is picked
+apps/desktop/src/surfaces/board/import/view.rs | Pointer | 8 | fork convention: Cancel, the assigned and select-all check boxes, the project and label menus, Choose repository, Try again, an issue to pick and a task's link to its issue
+apps/desktop/src/surfaces/board/import/view.rs | Default | 1 | fork convention: an issue that is a task already, which cannot be picked
 apps/desktop/src/surfaces/board/kind.rs | Pointer | 2 | fork convention: the new-task kind toggle chips and the task detail kind menu button
 apps/desktop/src/surfaces/board/modal.rs | Pointer+NotAllowed | 1 | fork convention: Create task, not-allowed without a title
 apps/desktop/src/surfaces/board/modal.rs | Pointer | 3 | fork convention: the project menu, the describe checkbox and Cancel
 apps/desktop/src/surfaces/board/models.rs | Pointer | 1 | fork convention: the model and effort menu button
 apps/desktop/src/surfaces/board/plan.rs | Pointer | 1 | fork convention: open a subtask's implementation or review session
+apps/desktop/src/surfaces/board/projects.rs | Pointer+NotAllowed | 1 | fork convention: a project's actions and the repository form's buttons, not-allowed while a change is in flight
+apps/desktop/src/surfaces/board/projects.rs | Pointer | 1 | fork convention: Add project
 apps/desktop/src/surfaces/board/settings.rs | NotAllowed+Pointer | 1 | fork convention: Remove key, not-allowed while saving
 apps/desktop/src/surfaces/board/settings.rs | Pointer+NotAllowed | 2 | fork convention: Save key and the wiki curation switch, not-allowed without a key or while saving
 apps/desktop/src/surfaces/board/settings.rs | Pointer | 6 | fork convention: the tabs, the autopilot switches, the autonomy and scope menus, and clearing a project's model override
 apps/desktop/src/surfaces/board/view.rs | Pointer+NotAllowed | 1 | fork convention: New task, not-allowed without a project
+apps/desktop/src/surfaces/board/view.rs | Pointer | 1 | fork convention: Import issues
 features/narrow/src/tabs.rs | Pointer | 2 | fork convention: the tabs drawer's places, and its New session, Search, Settings and Help
 apps/desktop/src/surfaces/compact.rs | Pointer | 2 | fork convention: the narrow Board's and Wiki's icon buttons and line tabs
 apps/desktop/src/surfaces/wiki/dialog.rs | Pointer | 2 | fork convention: Cancel and Delete in the delete-page confirmation

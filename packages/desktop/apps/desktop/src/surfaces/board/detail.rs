@@ -208,6 +208,9 @@ fn summary(s: &App, p: &Pal, task: &TaskInfo, detail: &Detail) -> El {
     if let Some(reference) = super::card::pull_reference(task) {
         meta = meta.child(text(reference).font(MONO).color(p.muted));
     }
+    if let Some(link) = super::import::view::source_link(p, task, false) {
+        meta = meta.child(link);
+    }
     let tasks = &s.kernel.slots.get(&BOARD_STATE).tasks;
     if let Some(deps) = dependencies(task, tasks) {
         meta = meta.child(text(deps).font(META).color(p.muted).truncate());
@@ -365,7 +368,8 @@ fn narrow_summary(s: &App, p: &Pal, task: &TaskInfo) -> El {
         .gap(2.0)
         .child(text(project_name(s, task)).font(META).color(p.muted).truncate())
         .children(task.branch.as_ref().map(|branch| text(branch.clone()).font(MONO).color(p.muted).w_full().wrap_anywhere()))
-        .children(super::card::pull_reference(task).map(|reference| text(reference).font(MONO).color(p.muted)));
+        .children(super::card::pull_reference(task).map(|reference| text(reference).font(MONO).color(p.muted)))
+        .children(super::import::view::source_link(p, task, true));
     col()
         .key("board-detail-summary")
         .w_full()
@@ -529,12 +533,14 @@ fn description(s: &App, p: &Pal, task: &TaskInfo, detail: &Detail, busy: bool, i
     }
 }
 
-fn author(p: &Pal, who: TaskAuthor) -> El {
+fn author(p: &Pal, who: TaskAuthor, name: Option<&str>) -> El {
     let (words, glyph, ink) = match who {
         TaskAuthor::User => (t!("board.author.user"), &ic::COMMENT, p.text),
         TaskAuthor::Agent => (t!("board.author.agent"), &ic::BRAIN, p.accent),
         TaskAuthor::Jev => (t!("board.author.jev"), &ic::OUTLINE_BRAIN, p.warning),
+        TaskAuthor::External => (t!("board.author.external"), &ic::COMMENT, p.muted),
     };
+    let words = name.map_or_else(|| words.to_owned(), |name| format!("@{name}"));
     row().gap(6.0).center_y().child(icon(glyph, 12.0).color(ink)).child(text(words).font(AUTHOR).color(p.text))
 }
 
@@ -584,7 +590,7 @@ fn comment_row(s: &App, p: &Pal, k: &Kit, comment: &TaskComment, inner: f32, tou
     card
         .radius(10.0)
         .border(0.5, p.border)
-        .child(row().w_full().gap(8.0).center_y().child(author(p, comment.author)).child(text(when(s, comment.created)).font(META).color(p.faint)).child(spacer()).child(delete))
+        .child(row().w_full().gap(8.0).center_y().child(author(p, comment.author, comment.author_name.as_deref())).child(text(when(s, comment.created)).font(META).color(p.faint)).child(spacer()).child(delete))
         .child(super::editor::markdown(s, p, &comment.body, inner - 24.0))
 }
 
@@ -627,6 +633,7 @@ fn attachment_meta(file: &TaskAttachment) -> String {
         TaskAuthor::User => t!("board.author.user"),
         TaskAuthor::Agent => t!("board.author.agent"),
         TaskAuthor::Jev => t!("board.author.jev"),
+        TaskAuthor::External => t!("board.author.external"),
     };
     format!("{} · {} · {who}", file.mime, size(file.size))
 }

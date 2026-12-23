@@ -68,6 +68,7 @@ pub fn page(s: &App, p: &Pal) -> (String, String, El, Option<El>) {
     let description = t!("board.settings.description").to_owned();
     let settings = &s.kernel.slots.get(&BOARD_STATE).settings;
     let panel = match (settings.tab, &settings.value) {
+        (SettingsTab::Projects, _) => super::projects::panel(s, p),
         (SettingsTab::GitHosts, _) => super::git_hosts::panel(s, p),
         (SettingsTab::Models, Some(value)) => models(s, p, value),
         (SettingsTab::Autopilot, Some(value)) => autopilot(s, p, value),
@@ -88,13 +89,11 @@ fn tabs(s: &App, p: &Pal, picked: SettingsTab) -> El {
     let items = SettingsTab::ALL.map(|tab| match tab {
         SettingsTab::Models => ("board-settings-tab-models", t!("board.settings.models")),
         SettingsTab::Autopilot => ("board-settings-tab-autopilot", t!("board.settings.autopilot")),
+        SettingsTab::Projects => ("board-settings-tab-projects", t!("board.settings.projects")),
         SettingsTab::GitHosts => ("board-settings-tab-git-hosts", t!("board.settings.gitHosts")),
     });
     let at = SettingsTab::ALL.iter().position(|tab| *tab == picked);
-    let pick = |s: &mut App, i: usize, tx: &mut Tx| {
-        s.kernel.slots.get_mut(&BOARD_STATE).settings.tab = SettingsTab::ALL[i];
-        tx.instant();
-    };
+    let pick = |s: &mut App, i: usize, tx: &mut Tx| open_tab(s, SettingsTab::ALL[i], tx);
     if compact::on(s) {
         let items = items.map(|(key, label)| compact::Tab { key: key.to_owned(), label, count: None });
         return compact::tabs(p, key, label, &items, at, pick);
@@ -111,6 +110,11 @@ fn tabs(s: &App, p: &Pal, picked: SettingsTab) -> El {
         .key(key)
         .cursor(Cursor::Pointer);
     row().w_full().child(control)
+}
+
+pub(super) fn open_tab(s: &mut App, tab: SettingsTab, tx: &mut Tx) {
+    s.kernel.slots.get_mut(&BOARD_STATE).settings.tab = tab;
+    tx.instant();
 }
 
 fn models(s: &App, p: &Pal, value: &BoardSettings) -> El {
@@ -259,7 +263,7 @@ fn scope_menu(s: &App, p: &Pal, scope: Option<&ProjectScope>) -> El {
                 .align(Align::End)
                 .gap(4.0)
                 .item(Item::new("", t!("board.settings.allProjects")).checked(current.is_empty()));
-            let menu = s.projects.iter().fold(all, |menu, project| {
+            let menu = s.offered_projects().into_iter().fold(all, |menu, project| {
                 menu.item(Item::new(project.id.clone(), project.name.to_string()).checked(project.id == current))
             });
             popup::open(s, menu, anchor, tx, |s: &mut App, picked, tx| {

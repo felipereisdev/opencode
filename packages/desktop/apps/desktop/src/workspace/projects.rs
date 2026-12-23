@@ -358,6 +358,13 @@ impl App {
         used_projects(self)
     }
 
+    /// The projects a menu offers: those added to this client (Settings › Projects), or every one the
+    /// server knows while none is, so a new client is not left without a choice.
+    pub fn offered_projects(&self) -> Vec<&Project> {
+        let used = used_projects(self);
+        if used.is_empty() { self.projects.iter().collect() } else { used }
+    }
+
     pub fn last_used_project(&self) -> Option<&Project> {
         last_used_project(self)
     }

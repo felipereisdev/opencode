@@ -251,7 +251,7 @@ impl PickerHost for App {
         true
     }
     fn picker_projects(&self) -> Vec<Item> {
-        self.projects.iter().map(|p| Item::new(p.id.clone(), p.name.clone()))
+        self.offered_projects().into_iter().map(|p| Item::new(p.id.clone(), p.name.clone()))
             .chain(std::iter::once(Item::new(ADD_PROJECT_KEY, opencode_i18n::t!("session.new.project.add"))))
             .collect()
     }

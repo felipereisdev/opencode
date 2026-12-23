@@ -492,7 +492,7 @@ export type TaskSubtaskState = "pending" | "implementing" | "reviewing" | "succe
 
 export type TaskCommentID = string
 
-export type TaskAuthor = "user" | "agent" | "jev"
+export type TaskAuthor = "user" | "agent" | "jev" | "external"
 
 export type TaskAttachmentID = string
 
@@ -1381,7 +1381,19 @@ export type SpaceEntry = { key: SpaceKey; value: SpaceValue }
 
 export type AutomationTriggerEvery = { type: "every"; every: AutomationDuration; tz?: string }
 
+export type TaskIssue = {
+  number: number
+  title: string
+  url: string
+  labels: Array<string>
+  author?: string
+  comments: number
+  taskID?: TaskID
+}
+
 export type TaskStages = { plan: TaskStageState; implement: TaskStageState; review: TaskStageState; qa: TaskStageState }
+
+export type TaskSource = { host: TaskHost; project: string; number: number; url: string }
 
 export type TaskPullRequest = {
   url: string
@@ -1411,6 +1423,7 @@ export type TaskComment = {
   id: TaskCommentID
   taskID: TaskID
   author: TaskAuthor
+  authorName?: string
   sessionID?: SessionID
   body: string
   time: { created: number; updated: number }
@@ -1426,6 +1439,8 @@ export type TaskAttachment = {
   author: TaskAuthor
   time: { created: number }
 }
+
+export type TaskProjectRepository = { connectionID: TaskGitHostConnectionID; project: string }
 
 export type TaskGitHostConnection = {
   id: TaskGitHostConnectionID
@@ -1639,17 +1654,6 @@ export type TaskSettings = {
   autoApprovePlan: boolean
   autoPublish: boolean
   jevKey: boolean
-}
-
-export type TaskProjectSettings = {
-  projectID: ProjectID
-  orchestratorModel?: ModelRef
-  planModel?: ModelRef
-  implementModel?: ModelRef
-  reviewModel?: ModelRef
-  qaModel?: ModelRef
-  describeModel?: ModelRef
-  wikiModel?: ModelRef
 }
 
 export type ProviderSettings = {
@@ -3015,6 +3019,14 @@ export type AutomationTrigger =
   | AutomationTriggerCron
   | AutomationTriggerEvent
 
+export type TaskIssuePage = {
+  host: TaskHost
+  project: string
+  issues: Array<TaskIssue>
+  labels: Array<string>
+  more: boolean
+}
+
 export type TaskInfo = {
   id: TaskID
   projectID: ProjectID
@@ -3032,6 +3044,7 @@ export type TaskInfo = {
   branch?: string
   base?: string
   pullRequest?: TaskPullRequest
+  source?: TaskSource
   error?: string
   describe?: TaskDescribe
   sizing?: TaskSizing
@@ -3044,6 +3057,19 @@ export type TaskInfo = {
   attachments: number
   usage?: TaskUsage
   time: { created: number; updated: number }
+}
+
+export type TaskProjectSettings = {
+  projectID: ProjectID
+  orchestratorModel?: ModelRef
+  planModel?: ModelRef
+  implementModel?: ModelRef
+  reviewModel?: ModelRef
+  qaModel?: ModelRef
+  describeModel?: ModelRef
+  wikiModel?: ModelRef
+  repository?: TaskProjectRepository
+  detected?: TaskProjectRepository
 }
 
 export type ArtifactContent = {
@@ -3441,6 +3467,7 @@ export type ConfigEntry =
           sidebar_multi_select?: boolean
           wiki_proactive?: boolean
           task_pr_watch?: boolean
+          task_import?: boolean
           env_secrets?: boolean
           video_generate?:
             | boolean
@@ -4243,6 +4270,10 @@ export type GitHostConnectionNotFoundError = {
 }
 export const isGitHostConnectionNotFoundError = (value: unknown): value is GitHostConnectionNotFoundError =>
   typeof value === "object" && value !== null && "_tag" in value && value["_tag"] === "GitHostConnectionNotFoundError"
+
+export type TaskRepositoryError = { readonly _tag: "TaskRepositoryError"; readonly message: string }
+export const isTaskRepositoryError = (value: unknown): value is TaskRepositoryError =>
+  typeof value === "object" && value !== null && "_tag" in value && value["_tag"] === "TaskRepositoryError"
 
 export type WikiNotFoundError = { readonly _tag: "WikiNotFoundError"; readonly message: string }
 export const isWikiNotFoundError = (value: unknown): value is WikiNotFoundError =>
@@ -6000,6 +6031,7 @@ export type ExperimentalTaskProjectSettingsUpdateInput = {
     | { readonly id: string; readonly providerID: string; readonly variant?: string }
     | null
     | undefined
+  readonly repository?: { readonly connectionID: string; readonly project: string } | null | undefined
 }
 
 export type ExperimentalTaskProjectSettingsUpdateOutput = { data: TaskProjectSettings }["data"]
@@ -6026,6 +6058,20 @@ export type ExperimentalTaskGitHostUpdateOutput = { data: TaskGitHostConnection 
 export type ExperimentalTaskGitHostDeleteInput = { readonly connectionID: string }
 
 export type ExperimentalTaskGitHostDeleteOutput = void
+
+export type ExperimentalTaskIssueListInput = {
+  readonly directory: string
+  readonly search?: string | undefined
+  readonly label?: string | undefined
+  readonly assigned?: "true" | "false" | undefined
+  readonly page?: number | undefined
+}
+
+export type ExperimentalTaskIssueListOutput = { data: TaskIssuePage }["data"]
+
+export type ExperimentalTaskIssueImportInput = { readonly directory: string; readonly number: number }
+
+export type ExperimentalTaskIssueImportOutput = { data: TaskInfo }["data"]
 
 export type ExperimentalWikiSettingsGetOutput = { data: WikiSettings }["data"]
 

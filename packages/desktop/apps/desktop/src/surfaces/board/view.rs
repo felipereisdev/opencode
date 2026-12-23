@@ -44,11 +44,15 @@ pub fn page(s: &App, p: &Pal, panel_sz: [f32; 2]) -> El {
     let panel = col().key("board-panel").w_full().h_full().min_h(0.0);
     if compact {
         let new = new_button(s, p, ButtonVariant::Ghost).h(compact::TOUCH);
+        let import = super::import::offered(s).then(|| {
+            compact::icon_button(p, "board-import", &ic::DOWNLOAD, t!("board.import.open"), super::import::open).help(t!("board.import.open"))
+        });
         let bar = if listed && compact::tabs_in_bar(width) {
-            vec![compact::heading(p, "board-title", t!("board.title")).mr(8.0), column_tabs(p, st, true), new]
+            vec![compact::heading(p, "board-title", t!("board.title")).mr(8.0), column_tabs(p, st, true)]
         } else {
-            vec![compact::title(p, "board-title", t!("board.title"), true), new]
+            vec![compact::title(p, "board-title", t!("board.title"), true)]
         };
+        let bar = bar.into_iter().chain(import).chain([new]).collect();
         return panel.child(compact::page_bar(s, "board-header", p, bar)).child(body);
     }
     panel.child(header(s, p, st.tasks.len())).child(rule(p)).child(body)
@@ -68,6 +72,18 @@ fn new_button(s: &App, p: &Pal, variant: ButtonVariant) -> El {
         .no_window_drag()
 }
 
+fn import_button(p: &Pal) -> El {
+    button(t!("board.import.open"), ButtonVariant::Ghost)
+        .control_size(ControlSize::Small)
+        .icon(&ic::DOWNLOAD)
+        .on_press(super::import::open)
+        .build(&kit(p))
+        .key("board-import")
+        .help(t!("board.import.openHint"))
+        .cursor(Cursor::Pointer)
+        .no_window_drag()
+}
+
 fn header(s: &App, p: &Pal, count: usize) -> El {
     row()
         .key("board-header")
@@ -82,6 +98,7 @@ fn header(s: &App, p: &Pal, count: usize) -> El {
         .child(text(t!("board.title")).key("board-title").role("heading").level(1).font(TITLE).color(p.text))
         .children((count > 0).then(|| text(count.to_string()).font(COUNT).color(p.muted)))
         .child(spacer())
+        .children(super::import::offered(s).then(|| import_button(p)))
         .child(new_button(s, p, ButtonVariant::Neutral))
 }
 

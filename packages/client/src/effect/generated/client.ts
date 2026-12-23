@@ -336,6 +336,10 @@ import type {
   ExperimentalTaskGitHostUpdateOutput,
   ExperimentalTaskGitHostDeleteInput,
   ExperimentalTaskGitHostDeleteOutput,
+  ExperimentalTaskIssueListInput,
+  ExperimentalTaskIssueListOutput,
+  ExperimentalTaskIssueImportInput,
+  ExperimentalTaskIssueImportOutput,
   ExperimentalWikiSettingsGetOutput,
   ExperimentalWikiSettingsUpdateInput,
   ExperimentalWikiSettingsUpdateOutput,
@@ -2245,6 +2249,7 @@ const EndpointExperimentalTaskProjectSettingsUpdate =
           qaModel: input["qaModel"],
           describeModel: input["describeModel"],
           wikiModel: input["wikiModel"],
+          repository: input["repository"],
         },
       }).pipe(
         Effect.mapError(mapClientError),
@@ -2288,6 +2293,32 @@ const EndpointExperimentalTaskGitHostDelete =
     preserveEffect<ExperimentalTaskGitHostDeleteOutput>()(
       raw["task.gitHost.delete"]({ params: { connectionID: input["connectionID"] } }).pipe(
         Effect.mapError(mapClientError),
+      ),
+    )
+
+const EndpointExperimentalTaskIssueList =
+  (raw: RawClient["server.experimental"]) => (input: ExperimentalTaskIssueListInput) =>
+    preserveEffect<ExperimentalTaskIssueListOutput>()(
+      raw["task.issue.list"]({
+        query: {
+          directory: input["directory"],
+          search: input["search"],
+          label: input["label"],
+          assigned: input["assigned"],
+          page: input["page"],
+        },
+      }).pipe(
+        Effect.mapError(mapClientError),
+        Effect.map((value) => value.data),
+      ),
+    )
+
+const EndpointExperimentalTaskIssueImport =
+  (raw: RawClient["server.experimental"]) => (input: ExperimentalTaskIssueImportInput) =>
+    preserveEffect<ExperimentalTaskIssueImportOutput>()(
+      raw["task.issue.import"]({ payload: { directory: input["directory"], number: input["number"] } }).pipe(
+        Effect.mapError(mapClientError),
+        Effect.map((value) => value.data),
       ),
     )
 
@@ -2807,6 +2838,7 @@ const adaptGroupExperimental = (raw: RawClient["server.experimental"]) => ({
       update: EndpointExperimentalTaskGitHostUpdate(raw),
       delete: EndpointExperimentalTaskGitHostDelete(raw),
     },
+    issue: { list: EndpointExperimentalTaskIssueList(raw), import: EndpointExperimentalTaskIssueImport(raw) },
   },
   wiki: {
     settings: { get: EndpointExperimentalWikiSettingsGet(raw), update: EndpointExperimentalWikiSettingsUpdate(raw) },

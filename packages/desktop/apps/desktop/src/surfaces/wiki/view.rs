@@ -178,7 +178,7 @@ pub(super) fn project_menu(s: &App, p: &Pal) -> El {
         .min_w(0.0)
         .menu_button(anchor, move |s: &mut App, tx: &mut Tx| {
             let current = super::project_id(s).unwrap_or_default();
-            let menu = s.projects.iter().fold(Menu::new(t!("wiki.project")).align(Align::Start).gap(4.0), |menu, project| {
+            let menu = s.offered_projects().into_iter().fold(Menu::new(t!("wiki.project")).align(Align::Start).gap(4.0), |menu, project| {
                 menu.item(Item::new(project.id.clone(), project.name.to_string()).checked(project.id == current))
             });
             popup::open(s, menu, anchor, tx, |s: &mut App, picked, tx| {

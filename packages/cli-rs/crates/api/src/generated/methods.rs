@@ -231,6 +231,8 @@ impl Client {
     endpoint!(" `POST /api/experimental/board/git-host` (`task.gitHost.create`)", experimental_task_git_host_create, experimental_task_git_host_create_call, data, ExperimentalTaskGitHostCreateOutput, input: ExperimentalTaskGitHostCreateInput);
     endpoint!(" `PATCH /api/experimental/board/git-host/:connectionID` (`task.gitHost.update`)", experimental_task_git_host_update, experimental_task_git_host_update_call, data, ExperimentalTaskGitHostUpdateOutput, input: ExperimentalTaskGitHostUpdateInput);
     endpoint!(" `DELETE /api/experimental/board/git-host/:connectionID` (`task.gitHost.delete`)", experimental_task_git_host_delete, experimental_task_git_host_delete_call, empty, (), input: ExperimentalTaskGitHostDeleteInput);
+    endpoint!(" `GET /api/experimental/board/issue` (`task.issue.list`)", experimental_task_issue_list, experimental_task_issue_list_call, data, ExperimentalTaskIssueListOutput, input: ExperimentalTaskIssueListInput);
+    endpoint!(" `POST /api/experimental/board/issue/import` (`task.issue.import`)", experimental_task_issue_import, experimental_task_issue_import_call, data, ExperimentalTaskIssueImportOutput, input: ExperimentalTaskIssueImportInput);
     endpoint!(
         " `GET /api/experimental/wiki/settings` (`wiki.settings.get`)",
         experimental_wiki_settings_get,

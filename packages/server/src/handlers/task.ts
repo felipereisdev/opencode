@@ -1,12 +1,14 @@
 import { GitHost } from "@opencode/core/git-host"
 import { Task } from "@opencode/core/task"
-import { GitHostConnectionNotFoundError, InvalidRequestError, TaskNotFoundError } from "@opencode/protocol/errors"
+import { GitHostConnectionNotFoundError, InvalidRequestError, TaskNotFoundError, TaskRepositoryError } from "@opencode/protocol/errors"
 import type {
   AttachmentPayload,
   CommentPayload,
   CreatePayload,
   GitHostConnectionCreatePayload,
   GitHostConnectionUpdatePayload,
+  IssueImportPayload,
+  IssueListQuery,
   ListQuery,
   ProjectSettingsPayload,
   SettingsPayload,
@@ -108,6 +110,16 @@ export const makeTask = Effect.gen(function* () {
         Effect.map((data) => ({ data })),
         mapErrors,
       ),
+    issueList: ({ assigned, ...query }: IssueListQuery) =>
+      tasks.issues({ ...query, assigned: assigned === "true" }).pipe(
+        Effect.map((data) => ({ data })),
+        mapIssueErrors,
+      ),
+    issueImport: (payload: IssueImportPayload) =>
+      tasks.importIssue(payload).pipe(
+        Effect.map((data) => ({ data })),
+        mapIssueErrors,
+      ),
     gitHostList: () => gitHost.connections.list.pipe(Effect.map((data) => ({ data }))),
     gitHostCreate: (payload: GitHostConnectionCreatePayload) =>
       gitHost.connections.create(payload).pipe(
@@ -130,6 +142,17 @@ function mapErrors<A>(effect: Effect.Effect<A, Task.NotFoundError | Task.Invalid
       "Task.NotFoundError": (error) =>
         Effect.fail(new TaskNotFoundError({ taskID: error.taskID, message: error.message })),
       "Task.InvalidError": (error) => Effect.fail(new InvalidRequestError({ message: error.message, kind: "task" })),
+    }),
+  )
+}
+
+function mapIssueErrors<A>(effect: Effect.Effect<A, Task.InvalidError | Task.RepositoryError>) {
+  return effect.pipe(
+    Effect.catchTags({
+      "Task.InvalidError": (error) => Effect.fail(new InvalidRequestError({ message: error.message, kind: "task" })),
+      // The client sends the person to choose the project's repository.
+      "Task.RepositoryError": (error) =>
+        Effect.fail(new TaskRepositoryError({ message: error.message })),
     }),
   )
 }
