@@ -120,6 +120,7 @@ apps/desktop/src/surfaces/board/detail.rs | NotAllowed+Pointer | 2 | fork conven
 apps/desktop/src/surfaces/board/detail.rs | Pointer+NotAllowed | 3 | fork convention: Save, Write description and Comment, not-allowed until they can run
 apps/desktop/src/surfaces/board/detail.rs | Pointer | 13 | fork convention: back, open session, open PR, delete, tabs, Cancel, add/save/remove attachment, delete comment; narrow: back, the way to the composer, and the attachment that downloads itself
 apps/desktop/src/surfaces/board/editor.rs | Pointer | 2 | fork convention: the Markdown editor's formatting and attach buttons, and its Write/Preview switch
+apps/desktop/src/surfaces/board/kind.rs | Pointer | 2 | fork convention: the new-task kind toggle chips and the task detail kind menu button
 apps/desktop/src/surfaces/board/modal.rs | Pointer+NotAllowed | 1 | fork convention: Create task, not-allowed without a title
 apps/desktop/src/surfaces/board/modal.rs | Pointer | 3 | fork convention: the project menu, the describe checkbox and Cancel
 apps/desktop/src/surfaces/board/models.rs | Pointer | 1 | fork convention: the model and effort menu button

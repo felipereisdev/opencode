@@ -8,7 +8,7 @@ use opencode_ui::focus::FocusExt as _;
 use opencode_ui::palette::{Pal, kit};
 use opencode_ui::popup::{self, Item, Menu, MenuButton as _};
 use opencode_ui::widgets::button;
-use rune::{Cursor, El, TextStyle, Tx, col, el, icon, row, spacer, text};
+use rune::{Align, Cursor, El, TextStyle, Tx, col, el, icon, row, spacer, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit, Loader, SegmentedControl, TextInput};
 use rune_theme_opencode::icons as ic;
 
@@ -181,6 +181,11 @@ fn project_name(s: &App, task: &TaskInfo) -> String {
     s.projects.iter().find(|project| project.directory == task.directory).map_or_else(|| task.directory.clone(), |project| project.name.to_string())
 }
 
+fn kind_picker(s: &App, p: &Pal, task: &TaskInfo, align: Align) -> El {
+    let id = task.id.clone();
+    super::kind::picker(s, p, "board-detail-kind", task.kind, align, move |s, kind, tx| super::set_task_kind(s, &id, kind, tx))
+}
+
 fn model_picker(s: &App, p: &Pal, task: &TaskInfo) -> El {
     let id = task.id.clone();
     super::models::picker(s, p, "board-detail-model", task.model.as_ref(), t!("board.model.default"), move |s, model, tx| {
@@ -204,7 +209,9 @@ fn summary(s: &App, p: &Pal, task: &TaskInfo, detail: &Detail) -> El {
     if let Some(deps) = dependencies(task, tasks) {
         meta = meta.child(text(deps).font(META).color(p.muted).truncate());
     }
-    meta = meta.child(spacer()).child(model_picker(s, p, task));
+    meta = meta
+        .child(spacer())
+        .child(row().gap(8.0).center_y().child(kind_picker(s, p, task, Align::End)).child(model_picker(s, p, task)));
     let labels = [
         t!("board.tab.description").to_owned(),
         t!("board.tab.plan").to_owned(),
@@ -336,14 +343,12 @@ fn more(p: &Pal, task: &TaskInfo, busy: bool) -> Option<El> {
 }
 
 /// What the page is about: the whole title, the stage trail, what went wrong, where the task
-/// runs and on which model.
+/// runs, its kind and its model.
 fn narrow_summary(s: &App, p: &Pal, task: &TaskInfo) -> El {
     let tasks = &s.kernel.slots.get(&BOARD_STATE).tasks;
     let error = task.error.as_ref().filter(|_| task.status == TaskStatus::Failed);
     let place = col()
-        .grow(1.0)
-        .shrink()
-        .min_w(0.0)
+        .w_full()
         .gap(2.0)
         .child(text(project_name(s, task)).font(META).color(p.muted).truncate())
         .children(task.branch.as_ref().map(|branch| text(branch.clone()).font(MONO).color(p.muted).w_full().wrap_anywhere()));
@@ -358,7 +363,8 @@ fn narrow_summary(s: &App, p: &Pal, task: &TaskInfo) -> El {
         .child(super::card::trail(p, task, task.waiting_for(tasks)))
         .children(error.map(|error| text(error.clone()).font(META).color(p.danger).w_full().wrap_anywhere()))
         .children(dependencies(task, tasks).map(|deps| text(deps).font(META).color(p.muted).w_full().wrap()))
-        .child(row().w_full().gap(12.0).center_y().child(place).child(model_picker(s, p, task)))
+        .child(place)
+        .child(row().w_full().gap(8.0).center_y().flex_wrap().child(kind_picker(s, p, task, Align::Start)).child(model_picker(s, p, task)))
 }
 
 fn narrow_tabs(p: &Pal, task: &TaskInfo, detail: &Detail) -> El {
