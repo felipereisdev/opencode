@@ -695,6 +695,8 @@ export type UsageLimitsBudgetModel = { providerID: ProviderID; modelID: string; 
 
 export type SessionGenerateResponse = { data: { text: string; tokens: TokenUsageInfo; cost: MoneyUSD } }
 
+export type TaskUsage = { cost: MoneyUSD; tokens: TokenUsageInfo }
+
 export type FileSystemEntry = { path: RelativePath; type: "file" | "directory" }
 
 export type SessionRevert = {
@@ -3013,6 +3015,7 @@ export type TaskInfo = {
   dependsOn: Array<TaskID>
   comments: number
   attachments: number
+  usage?: TaskUsage
   time: { created: number; updated: number }
 }
 

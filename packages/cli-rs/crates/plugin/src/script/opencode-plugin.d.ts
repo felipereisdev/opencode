@@ -4517,6 +4517,7 @@ declare module "opencode:plugin" {
     dependsOn: TaskID[]
     comments: number
     attachments: number
+    usage?: TaskUsage
     time: {
       created: number
       updated: number
@@ -4590,6 +4591,11 @@ declare module "opencode:plugin" {
   }
 
   export type TaskSubtaskState = "pending" | "implementing" | "reviewing" | "succeeded" | "failed"
+
+  export type TaskUsage = {
+    cost: MoneyUSD
+    tokens: TokenUsageInfo
+  }
 
   export type TokenUsageInfo = {
     input: number
