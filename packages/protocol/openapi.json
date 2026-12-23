@@ -35013,6 +35013,9 @@
             "minimum": 0,
             "maximum": 9007199254740991
           },
+          "usage": {
+            "$ref": "#/components/schemas/Task.Usage"
+          },
           "time": {
             "type": "object",
             "properties": {
@@ -35448,6 +35451,19 @@
             }
           }
         },
+        "additionalProperties": false
+      },
+      "Task.Usage": {
+        "type": "object",
+        "properties": {
+          "cost": {
+            "$ref": "#/components/schemas/Money.USD"
+          },
+          "tokens": {
+            "$ref": "#/components/schemas/TokenUsage.Info"
+          }
+        },
+        "required": ["cost", "tokens"],
         "additionalProperties": false
       },
       "TaskNotFoundErrorEncoded": {

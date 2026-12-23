@@ -12588,6 +12588,13 @@ pub struct TaskSubtask {
     pub commit: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct TaskUsage {
+    #[serde(serialize_with = "crate::ser::number")]
+    pub cost: MoneyUSD,
+    pub tokens: TokenUsageInfo,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TaskInfo {
     pub id: TaskID,
@@ -12633,6 +12640,8 @@ pub struct TaskInfo {
     pub depends_on: Vec<TaskID>,
     pub comments: i64,
     pub attachments: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage: Option<TaskUsage>,
     pub time: BlobImageTime,
 }
 

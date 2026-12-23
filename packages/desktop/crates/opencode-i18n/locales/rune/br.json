@@ -765,5 +765,12 @@
   "board.kind.none": "Nenhum",
   "board.kind.feature": "Feature",
   "board.kind.improvement": "Melhoria",
-  "board.kind.bug": "Bug"
+  "board.kind.bug": "Bug",
+  "board.usage.tokens": "{{count}} tokens",
+  "board.usage.token": "{{count}} token",
+  "board.usage.input": "Entrada",
+  "board.usage.output": "Saída",
+  "board.usage.reasoning": "Raciocínio",
+  "board.usage.cacheRead": "Leitura de cache",
+  "board.usage.cacheWrite": "Escrita de cache"
 }

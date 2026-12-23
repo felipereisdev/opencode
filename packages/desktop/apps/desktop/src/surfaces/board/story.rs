@@ -3,7 +3,7 @@
 
 use opencode_kit::model::{
     SubtaskState, TaskAttachment, TaskAuthor, TaskComment, TaskInfo, TaskKind, TaskMode, TaskRun, TaskSizing, TaskStage, TaskStageState as S,
-    TaskStatus, TaskSubtask,
+    TaskStatus, TaskSubtask, TaskUsage, Tokens,
 };
 use opencode_kit::servers::ServerKey;
 
@@ -41,8 +41,16 @@ fn task(id: &str, title: &str, project: (&str, &str), status: TaskStatus, stage:
         depends_on: Vec::new(),
         comments: 0,
         attachments: 0,
+        usage: None,
         updated: 0,
     }
+}
+
+fn usage(cost: f64, input: u64, output: u64, reasoning: u64, cache_read: u64, cache_write: u64) -> Option<TaskUsage> {
+    Some(TaskUsage {
+        cost,
+        tokens: Tokens { input, output, reasoning, cache_read, cache_write },
+    })
 }
 
 pub(in crate::surfaces) fn setup_default(s: &mut App) {
@@ -53,7 +61,7 @@ pub(in crate::surfaces) fn setup_default(s: &mut App) {
     let projects: Vec<(String, String)> = s.projects.iter().map(|p| (p.id.clone(), p.directory.clone())).collect();
     let pick = |i: usize| projects.get(i % projects.len().max(1)).map_or(("prj", "/workspace/lumen"), |(id, dir)| (id.as_str(), dir.as_str()));
     use TaskStatus as T;
-    let tasks = vec![
+    let mut tasks = vec![
         task("tsk_a", "Add rate limiting to the public API", pick(0), T::Todo, None, [S::Pending; 4]),
         task("tsk_b", "Export invoices as CSV", pick(1), T::Queued, None, [S::Pending; 4]),
         task("tsk_c", "Fix flaky checkout test on CI", pick(0), T::Running, Some(TaskStage::Plan), [S::Running, S::Pending, S::Pending, S::Pending]),
@@ -64,12 +72,22 @@ pub(in crate::surfaces) fn setup_default(s: &mut App) {
         task("tsk_h", "Remove the legacy onboarding flow", pick(1), T::Done, None, [S::Succeeded; 4]),
         task("tsk_i", "Rename the health check endpoint", pick(0), T::Running, None, [S::Pending; 4]),
     ];
-    let mut tasks = tasks;
     for task in &mut tasks {
         task.kind = match task.id.as_str() {
             "tsk_a" | "tsk_g" => Some(TaskKind::Feature),
             "tsk_c" | "tsk_f" => Some(TaskKind::Bug),
             "tsk_d" | "tsk_e" => Some(TaskKind::Improvement),
+            _ => None,
+        };
+        task.usage = match task.id.as_str() {
+            "tsk_b" => usage(0.004, 1_200, 320, 0, 4_800, 150),
+            "tsk_c" => usage(0.42, 12_400, 2_850, 4_100, 31_200, 890),
+            "tsk_d" => usage(0.0, 42_180, 8_420, 12_300, 118_500, 1_050),
+            "tsk_e" => usage(2.18, 64_300, 14_920, 18_400, 215_600, 3_480),
+            "tsk_f" => usage(1.05, 28_400, 6_200, 9_800, 66_800, 1_200),
+            "tsk_g" => usage(3.84, 98_500, 22_140, 27_600, 342_000, 5_260),
+            "tsk_h" => usage(4.60, 118_200, 29_400, 34_100, 428_500, 6_800),
+            "tsk_i" => usage(0.0, 15_800, 3_600, 4_200, 39_900, 700),
             _ => None,
         };
     }
@@ -349,6 +367,18 @@ pub(in crate::surfaces) fn setup_detail_start(s: &mut App) {
 pub(in crate::surfaces) fn setup_detail_done(s: &mut App) {
     setup_detail(s, super::Tab::Comments);
     open_other(s, "tsk_h");
+}
+
+/// The page of a subscription task (zero USD spend, non-zero tokens) awaiting plan approval.
+pub(in crate::surfaces) fn setup_detail_tokens(s: &mut App) {
+    setup_detail(s, super::Tab::Plan);
+    if let Some(task) = s.kernel.slots.get_mut(&BOARD_STATE).tasks.iter_mut().find(|t| t.id == "tsk_d") {
+        task.plan = Some(
+            "## Summary\n\nReplace the legacy settings forms with the shared field components while preserving keyboard navigation and unsaved-change warnings.\n\n## Steps\n\n- Migrate billing, members, and security sections.\n- Keep existing validation messages and audit log entries intact."
+                .to_owned(),
+        );
+    }
+    open_other(s, "tsk_d");
 }
 
 fn open_other(s: &mut App, id: &str) {

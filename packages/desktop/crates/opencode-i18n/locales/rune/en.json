@@ -1133,5 +1133,12 @@
   "wiki.proposal.emptyDecided": "No decided proposals yet.",
   "board.settings.orchestrator": "Orchestrator",
   "board.settings.orchestratorHint": "Runs the task's session and delegates each role to its subagent.",
-  "board.model.orchestrator": "Uses the plan's model"
+  "board.model.orchestrator": "Uses the plan's model",
+  "board.usage.tokens": "{{count}} tokens",
+  "board.usage.token": "{{count}} token",
+  "board.usage.input": "Input",
+  "board.usage.output": "Output",
+  "board.usage.reasoning": "Reasoning",
+  "board.usage.cacheRead": "Cache read",
+  "board.usage.cacheWrite": "Cache write"
 }

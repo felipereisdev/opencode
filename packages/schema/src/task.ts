@@ -4,9 +4,11 @@ import { Schema } from "effect"
 import { BlobStore } from "./blob-store.js"
 import { ascending } from "./identifier.js"
 import { Model } from "./model.js"
+import { Money } from "./money.js"
 import { ProjectID } from "./project-id.js"
 import { DateTimeUtcFromMillis, NonNegativeInt, optional, statics } from "./schema.js"
 import { SessionID } from "./session-id.js"
+import { TokenUsage } from "./token-usage.js"
 
 export const ID = Schema.String.check(Schema.isStartingWith("tsk_")).pipe(
   Schema.brand("Task.ID"),
@@ -116,6 +118,13 @@ export const Describe = Schema.Struct({
 }).annotate({ identifier: "Task.Describe" })
 export interface Describe extends Schema.Schema.Type<typeof Describe> {}
 
+/** Total cost and tokens spent across every surviving Session of the task (its own, side Sessions and subagents). */
+export const Usage = Schema.Struct({
+  cost: Money.USD,
+  tokens: TokenUsage.Info,
+}).annotate({ identifier: "Task.Usage" })
+export interface Usage extends Schema.Schema.Type<typeof Usage> {}
+
 export const Info = Schema.Struct({
   id: ID,
   projectID: ProjectID,
@@ -158,6 +167,8 @@ export const Info = Schema.Struct({
   dependsOn: Schema.Array(ID),
   comments: NonNegativeInt,
   attachments: NonNegativeInt,
+  /** Cost and tokens spent across the task's surviving Sessions. Absent when none exist. */
+  usage: Usage.pipe(optional),
   time: Schema.Struct({ created: DateTimeUtcFromMillis, updated: DateTimeUtcFromMillis }),
 }).annotate({ identifier: "Task.Info" })
 export interface Info extends Schema.Schema.Type<typeof Info> {}
