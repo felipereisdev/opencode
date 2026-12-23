@@ -2919,6 +2919,24 @@ export type ExperimentalWikiPageDeleteOperation<E = never> = (
   input: ExperimentalWikiPageDeleteInput,
 ) => Effect.Effect<ExperimentalWikiPageDeleteOutput, E>
 
+export type ExperimentalWikiVersionListInput = { readonly projectID: Project.ID; readonly slug: string }
+export type ExperimentalWikiVersionListOutput = ReadonlyArray<Wiki.Version>
+export type ExperimentalWikiVersionListOperation<E = never> = (
+  input: ExperimentalWikiVersionListInput,
+) => Effect.Effect<ExperimentalWikiVersionListOutput, E>
+
+export type ExperimentalWikiVersionDeletedInput = { readonly projectID: Project.ID }
+export type ExperimentalWikiVersionDeletedOutput = ReadonlyArray<Wiki.Version>
+export type ExperimentalWikiVersionDeletedOperation<E = never> = (
+  input: ExperimentalWikiVersionDeletedInput,
+) => Effect.Effect<ExperimentalWikiVersionDeletedOutput, E>
+
+export type ExperimentalWikiVersionRestoreInput = { readonly projectID: Project.ID; readonly versionID: Wiki.VersionID }
+export type ExperimentalWikiVersionRestoreOutput = Wiki.Page
+export type ExperimentalWikiVersionRestoreOperation<E = never> = (
+  input: ExperimentalWikiVersionRestoreInput,
+) => Effect.Effect<ExperimentalWikiVersionRestoreOutput, E>
+
 export type ExperimentalWikiProposalListInput = {
   readonly projectID: Project.ID
   readonly status?: Wiki.ProposalStatus | undefined
@@ -3357,6 +3375,11 @@ export interface ExperimentalApi<E = never> {
       readonly delete: ExperimentalWikiPageDeleteOperation<E>
     }
     readonly search: ExperimentalWikiSearchOperation<E>
+    readonly version: {
+      readonly list: ExperimentalWikiVersionListOperation<E>
+      readonly deleted: ExperimentalWikiVersionDeletedOperation<E>
+      readonly restore: ExperimentalWikiVersionRestoreOperation<E>
+    }
     readonly proposal: {
       readonly list: ExperimentalWikiProposalListOperation<E>
       readonly accept: ExperimentalWikiProposalAcceptOperation<E>

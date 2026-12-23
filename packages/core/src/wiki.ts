@@ -1,7 +1,7 @@
 export * as Wiki from "./wiki.js"
 
-import { and, count, desc, eq } from "drizzle-orm"
-import { Clock, Context, DateTime, Effect, Fiber, Layer, Schema, Semaphore } from "effect"
+import { and, asc, count, desc, eq, notInArray } from "drizzle-orm"
+import { Clock, Context, DateTime, Duration, Effect, Fiber, Layer, Schema, Semaphore } from "effect"
 import { HttpClient } from "effect/http"
 import { Node, makeGlobalNode } from "@opencode/util/effect/app-node"
 import { httpClient } from "@opencode/util/effect/app-node-platform"
@@ -24,6 +24,8 @@ import {
   SearchHit,
   Settings,
   SettingsInput,
+  Version,
+  VersionID,
 } from "@opencode/schema/wiki"
 import { Credential } from "./credential.js"
 import { Database } from "./database/database.js"
@@ -32,7 +34,7 @@ import type { SessionSchema } from "./session/schema.js"
 import { WikiCurate } from "./wiki/curate.js"
 import { WikiRules } from "./wiki/rules.js"
 import { WikiSearch } from "./wiki/search.js"
-import { WikiPageTable, WikiProposalTable } from "./wiki/sql.js"
+import { WikiPageTable, WikiProposalTable, WikiVersionTable } from "./wiki/sql.js"
 
 export {
   Author,
@@ -51,10 +53,12 @@ export {
   SearchHit,
   Settings,
   SettingsInput,
+  Version,
+  VersionID,
 }
 
 export class NotFoundError extends Schema.TaggedError<NotFoundError>()("Wiki.NotFoundError", {
-  kind: Schema.Literals(["page", "proposal"]),
+  kind: Schema.Literals(["page", "proposal", "version"]),
   id: Schema.String,
 }) {
   override get message() {
@@ -77,7 +81,7 @@ export interface By {
 
 export interface Proposed {
   readonly proposal: Proposal
-  /** Waits for Jev's curation, which runs in the background, and gives the proposal as it left it. */
+  /** Waits for Jev's first judgment, which runs in the background, and gives the proposal as it left it. */
   readonly curated: Effect.Effect<Proposal>
 }
 
@@ -98,26 +102,45 @@ export interface Interface {
     input: PageUpdateInput,
   ) => Effect.Effect<Page, NotFoundError | InvalidError>
   readonly remove: (projectID: ProjectID, slug: string) => Effect.Effect<void, NotFoundError>
+  /** What the page said before each change, newest first; the most recent `WikiRules.VERSIONS_PER_PAGE`. */
+  readonly versions: (projectID: ProjectID, slug: string) => Effect.Effect<ReadonlyArray<Version>, NotFoundError>
+  /** The last version of each deleted page, most recently deleted first. */
+  readonly deleted: (projectID: ProjectID) => Effect.Effect<ReadonlyArray<Version>>
+  /** Puts a version back as the page's newest one; a deleted page comes back. */
+  readonly restore: (projectID: ProjectID, id: VersionID) => Effect.Effect<Page, NotFoundError | InvalidError>
   /** Proposals with the status, newest first. */
   readonly proposals: (projectID: ProjectID, status?: ProposalStatus) => Effect.Effect<ReadonlyArray<Proposal>>
   readonly propose: (projectID: ProjectID, input: ProposalInput, by?: By) => Effect.Effect<Proposed, InvalidError>
-  /** Applies a pending proposal; one written against a page that changed since is refused. */
+  /**
+   * Applies a proposal that is pending or was rejected (by Jev, say); one written against a page that changed since is
+   * refused.
+   */
   readonly accept: (projectID: ProjectID, id: ProposalID) => Effect.Effect<Proposal, NotFoundError | InvalidError>
   readonly reject: (
     projectID: ProjectID,
     id: ProposalID,
     input: RejectInput,
   ) => Effect.Effect<Proposal, NotFoundError | InvalidError>
+  /**
+   * Asks Jev about the pending proposals it has not judged: those that waited while it was disabled, and those it
+   * failed to answer. Runs for as long as the server does.
+   */
+  readonly run: Effect.Effect<never>
 }
 
 export class Service extends Context.Service<Service, Interface>()("@opencode/Wiki") {}
 
 const SETTINGS_KEY = "wiki:settings"
 const isSettings = Schema.is(Settings)
-const defaultSettings: Settings = { autoCurate: false }
+const defaultSettings: Settings = { autoCurate: true }
+
+const SWEEP = Duration.minutes(1)
+/** How long after each failure Jev is asked about a proposal again; after the last, it waits for the person. */
+const RETRY_AFTER = [Duration.minutes(1), Duration.minutes(5), Duration.minutes(30)]
 
 type PageRow = typeof WikiPageTable.$inferSelect
 type ProposalRow = typeof WikiProposalTable.$inferSelect
+type VersionRow = typeof WikiVersionTable.$inferSelect
 
 const time = (row: { time_created: number; time_updated: number }) => ({
   created: DateTime.makeUnsafe(row.time_created),
@@ -135,6 +158,18 @@ const toSummary = (row: PageRow): PageSummary => ({
 })
 
 const toPage = (row: PageRow): Page => ({ ...toSummary(row), content: row.content })
+
+const toVersion = (row: VersionRow): Version => ({
+  id: row.id,
+  projectID: row.project_id,
+  pageID: row.page_id,
+  slug: row.slug,
+  title: row.title,
+  summary: row.summary,
+  content: row.content,
+  version: row.version,
+  time: { replaced: DateTime.makeUnsafe(row.time_replaced) },
+})
 
 const toProposal = (row: ProposalRow): Proposal => ({
   id: row.id,
@@ -178,6 +213,8 @@ const layer = Layer.effect(
     /** Per project, cached until the next write to its pages. Filled only under `writes`, so a write never races it. */
     const counts = new Map<ProjectID, number>()
     const indexes = new Map<ProjectID, WikiSearch.Index>()
+    /** When Jev may be asked again about a pending proposal; one absent was not judged since the server started. */
+    const retries = new Map<ProposalID, { readonly failures: number; readonly at: number }>()
     const touched = (projectID: ProjectID) => {
       counts.delete(projectID)
       indexes.delete(projectID)
@@ -215,28 +252,65 @@ const layer = Layer.effect(
     const settings = kv
       .get(SETTINGS_KEY)
       .pipe(Effect.map((value): Settings => (isSettings(value) ? value : defaultSettings)))
-    /** Jev curates only while Jev is enabled for the board (a key saved, autonomy not "off"). */
-    const jevKey = WikiCurate.enabledKey(kv, credentials)
+    /** Jev's key while it curates: Jev is enabled for the board (a key saved, autonomy not "off") and for the wiki. */
+    const curator = Effect.gen(function* () {
+      if (!(yield* settings).autoCurate) return undefined
+      return yield* WikiCurate.enabledKey(kv, credentials)
+    })
 
     // Pages --------------------------------------------------------------------------------------------------
+
+    /** Keeps what the page says now, before a change or a deletion, and drops its oldest versions. */
+    const keepVersion = (row: PageRow) =>
+      Effect.gen(function* () {
+        yield* db
+          .insert(WikiVersionTable)
+          .values({
+            id: VersionID.create(),
+            project_id: row.project_id,
+            page_id: row.id,
+            slug: row.slug,
+            title: row.title,
+            summary: row.summary,
+            content: row.content,
+            version: row.version,
+            time_replaced: yield* Clock.currentTimeMillis,
+          })
+          // A server stopped between this and the change left the same version here already.
+          .onConflictDoNothing()
+          .run()
+          .pipe(Effect.orDie)
+        const kept = db
+          .select({ id: WikiVersionTable.id })
+          .from(WikiVersionTable)
+          .where(eq(WikiVersionTable.page_id, row.id))
+          .orderBy(desc(WikiVersionTable.version))
+          .limit(WikiRules.VERSIONS_PER_PAGE)
+        yield* db
+          .delete(WikiVersionTable)
+          .where(and(eq(WikiVersionTable.page_id, row.id), notInArray(WikiVersionTable.id, kept)))
+          .run()
+          .pipe(Effect.orDie)
+      })
 
     const insertPage = (
       projectID: ProjectID,
       page: { slug: string; title: string; summary: string; content: string },
+      /** A deleted page coming back keeps its identity and counts on from its last version. */
+      from: { readonly id: PageID; readonly version: number } = { id: PageID.create(), version: 1 },
     ) =>
       Effect.gen(function* () {
         const invalid = WikiRules.pageError(page)
         if (invalid) return yield* new InvalidError({ reason: invalid })
         if (yield* pageRow(projectID, page.slug))
           return yield* new InvalidError({ reason: `A page with the slug "${page.slug}" already exists` })
-        const id = PageID.create()
         yield* db
           .insert(WikiPageTable)
-          .values({ id, project_id: projectID, ...page, version: 1 })
+          .values({ project_id: projectID, ...page, ...from })
           .run()
           .pipe(Effect.orDie)
         touched(projectID)
-        return id
+        return from.id
       })
 
     const changePage = (row: PageRow, change: { title?: string; summary?: string; content?: string }) =>
@@ -249,6 +323,7 @@ const layer = Layer.effect(
         }
         const invalid = WikiRules.pageError(next)
         if (invalid) return yield* new InvalidError({ reason: invalid })
+        yield* keepVersion(row)
         yield* db
           .update(WikiPageTable)
           .set({
@@ -265,14 +340,11 @@ const layer = Layer.effect(
       })
 
     const deletePage = (row: PageRow) =>
-      db
-        .delete(WikiPageTable)
-        .where(eq(WikiPageTable.id, row.id))
-        .run()
-        .pipe(
-          Effect.orDie,
-          Effect.tap(() => Effect.sync(() => touched(row.project_id))),
-        )
+      Effect.gen(function* () {
+        yield* keepVersion(row)
+        yield* db.delete(WikiPageTable).where(eq(WikiPageTable.id, row.id)).run().pipe(Effect.orDie)
+        touched(row.project_id)
+      })
 
     const pageCount = (projectID: ProjectID) =>
       Effect.suspend(() => {
@@ -317,11 +389,11 @@ const layer = Layer.effect(
         return toProposal((yield* proposalRow(id))!)
       })
 
-    /** Writes a pending proposal into its page and marks it accepted, under `writes`. */
+    /** Writes a proposal into its page and marks it accepted, under `writes`. Only the person overturns a rejection. */
     const apply = (row: ProposalRow, decision: Decision) =>
       Effect.gen(function* () {
         const current = yield* proposalRow(row.id)
-        if (!current || current.status !== "pending")
+        if (!current || (current.status !== "pending" && !(current.status === "rejected" && decision.by === "user")))
           return yield* new InvalidError({ reason: `The proposal is already ${current?.status ?? "gone"}` })
         const page = yield* pageRow(current.project_id, current.slug)
         const stale = staleReason(
@@ -340,46 +412,90 @@ const layer = Layer.effect(
       })
 
     /**
-     * Jev's curation: when the settings allow it and a key is set, Jev judges the proposal. It accepts only what it
-     * is sure of; a doubt, an error or a page that changed meanwhile leaves the proposal pending with the detail.
+     * Jev's curation: while it is enabled, Jev accepts or rejects the proposal. Only a change too large for it to read
+     * and its own failures leave the proposal pending, with the reason; `run` asks again after a failure.
      */
     const curate = (id: ProposalID) =>
       Effect.gen(function* () {
         const row = yield* proposalRow(id)
         if (!row || row.status !== "pending") return row && toProposal(row)
         const proposal = toProposal(row)
-        if (!(yield* settings).autoCurate) return proposal
-        const key = yield* jevKey
+        const key = yield* curator
         if (!key) return proposal
         // The person may decide while Jev thinks; their decision stands.
-        const note = (detail: string) =>
+        const settle = (values: Partial<ProposalRow>) =>
           writes.withPermit(
             Effect.gen(function* () {
               const current = yield* proposalRow(id)
               if (current?.status !== "pending") return current && toProposal(current)
-              return yield* decide(id, { decision: { by: "jev", detail } })
+              return yield* decide(id, values)
             }),
           )
-        if (proposal.kind === "delete") return yield* note("Jev does not judge deletions; left to you.")
-        const verdict = yield* WikiCurate.judge(key, proposal).pipe(
+        const reject = (detail: string) => settle({ status: "rejected", decision: { by: "jev", detail } })
+        const page = (yield* pageRow(row.project_id, row.slug)) ?? undefined
+        const stale = staleReason(proposal, page)
+        if (stale) return yield* reject(stale)
+        if (!WikiCurate.fits(proposal, page)) {
+          retries.set(id, { failures: 0, at: Number.POSITIVE_INFINITY })
+          return yield* settle({
+            decision: {
+              by: "jev",
+              detail: `the page is over ${WikiRules.AGENT_CONTENT_MAX / 1024} KB, more than Jev reads`,
+            },
+          })
+        }
+        const verdict = yield* WikiCurate.judge(key, proposal, page).pipe(
           Effect.provideService(HttpClient.HttpClient, http),
-          Effect.catchTag("Task.JevError", (error) =>
-            Effect.succeed({ approve: false, detail: error.message } as const),
-          ),
+          Effect.catchTag("Task.JevError", (error) => Effect.succeed({ failed: error.message })),
         )
-        if (!verdict.approve) return yield* note(`Jev left it to you: ${verdict.detail}.`)
+        if ("failed" in verdict) {
+          const failures = (retries.get(id)?.failures ?? 0) + 1
+          const wait = RETRY_AFTER[failures - 1]
+          retries.set(id, {
+            failures,
+            at: wait ? (yield* Clock.currentTimeMillis) + Duration.toMillis(wait) : Number.POSITIVE_INFINITY,
+          })
+          return yield* settle({ decision: { by: "jev", detail: verdict.failed } })
+        }
+        if (!verdict.approve) return yield* reject(verdict.detail)
         return yield* writes
-          .withPermit(apply(row, { by: "jev", detail: `Jev accepted it (${verdict.detail}).` }))
-          .pipe(
-            Effect.catchTag("Wiki.InvalidError", (error) =>
-              note(`Jev would accept it (${verdict.detail}), but: ${error.reason}.`),
-            ),
-          )
+          .withPermit(apply(row, { by: "jev", detail: verdict.detail }))
+          .pipe(Effect.catchTag("Wiki.InvalidError", (error) => reject(error.reason)))
       }).pipe(
         Effect.catchCause((cause) =>
           Effect.logWarning("wiki curation failed", { proposalID: id, cause }).pipe(Effect.as(undefined)),
         ),
       )
+
+    const run = Effect.gen(function* () {
+      const state: { key?: string } = {}
+      const sweep = Effect.gen(function* () {
+        const key = yield* curator
+        // A new key, or Jev enabled again, gives every pending proposal its chances back.
+        if (key !== state.key) retries.clear()
+        state.key = key
+        if (!key) return
+        const now = yield* Clock.currentTimeMillis
+        const pending = yield* db
+          .select({ id: WikiProposalTable.id })
+          .from(WikiProposalTable)
+          .where(eq(WikiProposalTable.status, "pending"))
+          .orderBy(asc(WikiProposalTable.time_created))
+          .all()
+          .pipe(Effect.orDie)
+        yield* Effect.forEach(
+          pending.filter((row) => (retries.get(row.id)?.at ?? 0) <= now),
+          (row) => curate(row.id),
+          { discard: true },
+        )
+      })
+      return yield* Effect.forever(
+        sweep.pipe(
+          Effect.catchCause((cause) => Effect.logWarning("wiki curation sweep failed", { cause })),
+          Effect.andThen(Effect.sleep(SWEEP)),
+        ),
+      )
+    })
 
     const propose = Effect.fn("Wiki.propose")(function* (
       projectID: ProjectID,
@@ -448,6 +564,16 @@ const layer = Layer.effect(
             return yield* new InvalidError({ reason: "The update changes nothing" })
           const invalid = WikiRules.pageError({ slug, ...fields })
           if (invalid) return yield* new InvalidError({ reason: invalid })
+          const size = WikiRules.bytes(fields.content)
+          // A page the person let grow past the limit can still be changed; the person decides on it.
+          if (
+            by.author === "agent" &&
+            size > WikiRules.AGENT_CONTENT_MAX &&
+            WikiRules.bytes(page?.content ?? "") <= WikiRules.AGENT_CONTENT_MAX
+          )
+            return yield* new InvalidError({
+              reason: `The content has ${size} bytes; at most ${WikiRules.AGENT_CONTENT_MAX} (8 KB). Split it into pages, one subject each`,
+            })
           if (
             WikiRules.hasSecret(rationale) ||
             (input.kind !== "delete" && WikiRules.hasSecret(fields.title, fields.summary, fields.content))
@@ -478,6 +604,11 @@ const layer = Layer.effect(
         }),
       )
       const proposal = toProposal(row)
+      // Judged right here; `run` picks it up only if this fails.
+      retries.set(proposal.id, {
+        failures: 0,
+        at: (yield* Clock.currentTimeMillis) + Duration.toMillis(RETRY_AFTER[0]!),
+      })
       const fiber = yield* Effect.forkDetach(curate(proposal.id))
       return {
         proposal,
@@ -538,6 +669,74 @@ const layer = Layer.effect(
             yield* deletePage(row)
           }),
         ),
+      versions: (projectID, slug) =>
+        Effect.gen(function* () {
+          const row = yield* pageRow(projectID, slug)
+          if (!row) return yield* new NotFoundError({ kind: "page", id: slug })
+          const rows = yield* db
+            .select()
+            .from(WikiVersionTable)
+            .where(eq(WikiVersionTable.page_id, row.id))
+            .orderBy(desc(WikiVersionTable.version))
+            .all()
+            .pipe(Effect.orDie)
+          return rows.map(toVersion)
+        }),
+      deleted: (projectID) =>
+        Effect.gen(function* () {
+          const rows = yield* db
+            .select()
+            .from(WikiVersionTable)
+            .where(
+              and(
+                eq(WikiVersionTable.project_id, projectID),
+                notInArray(WikiVersionTable.page_id, db.select({ id: WikiPageTable.id }).from(WikiPageTable)),
+              ),
+            )
+            .orderBy(asc(WikiVersionTable.version))
+            .all()
+            .pipe(Effect.orDie)
+          return [...new Map(rows.map((row) => [row.page_id, row])).values()]
+            .toSorted((a, b) => b.time_replaced - a.time_replaced)
+            .map(toVersion)
+        }),
+      restore: (projectID, id) =>
+        writes.withPermit(
+          Effect.gen(function* () {
+            const row = yield* db
+              .select()
+              .from(WikiVersionTable)
+              .where(and(eq(WikiVersionTable.id, id), eq(WikiVersionTable.project_id, projectID)))
+              .get()
+              .pipe(Effect.orDie)
+            if (!row) return yield* new NotFoundError({ kind: "version", id })
+            const fields = { title: row.title, summary: row.summary, content: row.content }
+            const page = yield* db
+              .select()
+              .from(WikiPageTable)
+              .where(eq(WikiPageTable.id, row.page_id))
+              .get()
+              .pipe(Effect.orDie)
+            if (page) {
+              yield* changePage(page, fields)
+              return yield* get(projectID, page.slug)
+            }
+            const last = yield* db
+              .select({ version: WikiVersionTable.version })
+              .from(WikiVersionTable)
+              .where(eq(WikiVersionTable.page_id, row.page_id))
+              .orderBy(desc(WikiVersionTable.version))
+              .limit(1)
+              .get()
+              .pipe(Effect.orDie)
+            yield* insertPage(
+              projectID,
+              { slug: row.slug, ...fields },
+              { id: row.page_id, version: (last ?? row).version + 1 },
+            )
+            return yield* get(projectID, row.slug)
+          }),
+        ),
       proposals: (projectID, status = "pending") =>
         db
           .select()
@@ -570,6 +769,7 @@ const layer = Layer.effect(
             })
           }),
         ),
+      run,
     })
   }),
 )

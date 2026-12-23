@@ -505,6 +505,8 @@ export type WikiSearchHit = {
   score: number | "Infinity" | "-Infinity" | "NaN"
 }
 
+export type WikiVersionID = string
+
 export type WikiProposalID = string
 
 export type WikiProposalKind = "create" | "update" | "delete"
@@ -1413,6 +1415,18 @@ export type WikiPage = {
   version: number
   time: { created: number; updated: number }
   content: string
+}
+
+export type WikiVersion = {
+  id: WikiVersionID
+  projectID: ProjectID
+  pageID: WikiPageID
+  slug: string
+  title: string
+  summary: string
+  content: string
+  version: number
+  time: { replaced: number }
 }
 
 export type WikiProposal = {
@@ -5972,6 +5986,18 @@ export type ExperimentalWikiPageUpdateOutput = { data: WikiPage }["data"]
 export type ExperimentalWikiPageDeleteInput = { readonly projectID: string; readonly slug: string }
 
 export type ExperimentalWikiPageDeleteOutput = void
+
+export type ExperimentalWikiVersionListInput = { readonly projectID: string; readonly slug: string }
+
+export type ExperimentalWikiVersionListOutput = { data: Array<WikiVersion> }["data"]
+
+export type ExperimentalWikiVersionDeletedInput = { readonly projectID: string }
+
+export type ExperimentalWikiVersionDeletedOutput = { data: Array<WikiVersion> }["data"]
+
+export type ExperimentalWikiVersionRestoreInput = { readonly projectID: string; readonly versionID: string }
+
+export type ExperimentalWikiVersionRestoreOutput = { data: WikiPage }["data"]
 
 export type ExperimentalWikiProposalListInput = {
   readonly projectID: string

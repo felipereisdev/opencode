@@ -10,6 +10,7 @@ const errors = [WikiNotFoundError, InvalidRequestError] as const
 const project = { projectID: ProjectID }
 const page = { projectID: ProjectID, slug: Schema.String }
 const proposal = { projectID: ProjectID, proposalID: Wiki.ProposalID }
+const version = { projectID: ProjectID, versionID: Wiki.VersionID }
 const annotations = (identifier: string, summary: string, description: string) =>
   OpenApi.annotations({
     identifier: `experimental.wiki.${identifier}`,
@@ -57,7 +58,7 @@ export const WikiEndpoints = [
     annotations(
       "settings.update",
       "Update wiki settings",
-      "Let Jev judge new wiki proposals. It needs the board's Jev key.",
+      "Let Jev accept or reject wiki proposals. It needs the board's Jev key and an autonomy other than off.",
     ),
   ),
   HttpApiEndpoint.get("wiki.page.list", "/api/experimental/wiki/:projectID/page", {
@@ -108,7 +109,42 @@ export const WikiEndpoints = [
     params: page,
     success: HttpApiSchema.NoContent,
     error: errors,
-  }).annotateMerge(annotations("page.delete", "Delete wiki page", "Delete a wiki page. Its proposals stay.")),
+  }).annotateMerge(
+    annotations("page.delete", "Delete wiki page", "Delete a wiki page. Its proposals and versions stay."),
+  ),
+  HttpApiEndpoint.get("wiki.version.list", "/api/experimental/wiki/:projectID/page/:slug/version", {
+    params: page,
+    success: Schema.Struct({ data: Schema.Array(Wiki.Version) }),
+    error: errors,
+  }).annotateMerge(
+    annotations(
+      "version.list",
+      "List wiki page versions",
+      "List what a page said before each of its last 20 changes, newest first.",
+    ),
+  ),
+  HttpApiEndpoint.get("wiki.version.deleted", "/api/experimental/wiki/:projectID/deleted", {
+    params: project,
+    success: Schema.Struct({ data: Schema.Array(Wiki.Version) }),
+    error: errors,
+  }).annotateMerge(
+    annotations(
+      "version.deleted",
+      "List deleted wiki pages",
+      "List the last version of each deleted page, most recently deleted first.",
+    ),
+  ),
+  HttpApiEndpoint.post("wiki.version.restore", "/api/experimental/wiki/:projectID/version/:versionID/restore", {
+    params: version,
+    success: Schema.Struct({ data: Wiki.Page }),
+    error: errors,
+  }).annotateMerge(
+    annotations(
+      "version.restore",
+      "Restore wiki page version",
+      "Put a version back as its page's newest one. A deleted page comes back.",
+    ),
+  ),
   HttpApiEndpoint.get("wiki.proposal.list", "/api/experimental/wiki/:projectID/proposal", {
     params: project,
     query: ProposalListQuery,
@@ -125,7 +161,7 @@ export const WikiEndpoints = [
     annotations(
       "proposal.accept",
       "Accept wiki proposal",
-      "Apply a pending proposal to its page. One written against a page that changed since is refused.",
+      "Apply a pending or rejected proposal to its page. One written against a page that changed since is refused.",
     ),
   ),
   HttpApiEndpoint.post("wiki.proposal.reject", "/api/experimental/wiki/:projectID/proposal/:proposalID/reject", {

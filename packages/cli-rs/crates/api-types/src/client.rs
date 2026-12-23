@@ -2235,6 +2235,38 @@ pub fn experimental_wiki_page_delete(input: &ExperimentalWikiPageDeleteInput) ->
     call
 }
 
+/// `GET /api/experimental/wiki/:projectID/page/:slug/version` (`wiki.version.list`)
+pub fn experimental_wiki_version_list(
+    input: &ExperimentalWikiVersionListInput,
+) -> Call<ExperimentalWikiVersionListOutput> {
+    let mut call = Call::new("GET", String::new(), Reply::Data, 200, &[400, 401, 404]);
+    call.path =
+        format!("/api/experimental/wiki/{}/page/{}/version", call.param(&input.project_id), call.param(&input.slug));
+    call
+}
+
+/// `GET /api/experimental/wiki/:projectID/deleted` (`wiki.version.deleted`)
+pub fn experimental_wiki_version_deleted(
+    input: &ExperimentalWikiVersionDeletedInput,
+) -> Call<ExperimentalWikiVersionDeletedOutput> {
+    let mut call = Call::new("GET", String::new(), Reply::Data, 200, &[400, 401, 404]);
+    call.path = format!("/api/experimental/wiki/{}/deleted", call.param(&input.project_id));
+    call
+}
+
+/// `POST /api/experimental/wiki/:projectID/version/:versionID/restore` (`wiki.version.restore`)
+pub fn experimental_wiki_version_restore(
+    input: &ExperimentalWikiVersionRestoreInput,
+) -> Call<ExperimentalWikiVersionRestoreOutput> {
+    let mut call = Call::new("POST", String::new(), Reply::Data, 200, &[400, 401, 404]);
+    call.path = format!(
+        "/api/experimental/wiki/{}/version/{}/restore",
+        call.param(&input.project_id),
+        call.param(&input.version_id)
+    );
+    call
+}
+
 /// `GET /api/experimental/wiki/:projectID/proposal` (`wiki.proposal.list`)
 pub fn experimental_wiki_proposal_list(
     input: &ExperimentalWikiProposalListInput,
@@ -4130,6 +4162,26 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
             Ok(experimental_wiki_page_delete(&ExperimentalWikiPageDeleteInput {
                 project_id: field(input, "projectID")?,
                 slug: field(input, "slug")?,
+            })
+            .cast())
+        })()),
+        "experimental.wiki.version.list" => Some((|| {
+            Ok(experimental_wiki_version_list(&ExperimentalWikiVersionListInput {
+                project_id: field(input, "projectID")?,
+                slug: field(input, "slug")?,
+            })
+            .cast())
+        })()),
+        "experimental.wiki.version.deleted" => Some((|| {
+            Ok(experimental_wiki_version_deleted(&ExperimentalWikiVersionDeletedInput {
+                project_id: field(input, "projectID")?,
+            })
+            .cast())
+        })()),
+        "experimental.wiki.version.restore" => Some((|| {
+            Ok(experimental_wiki_version_restore(&ExperimentalWikiVersionRestoreInput {
+                project_id: field(input, "projectID")?,
+                version_id: field(input, "versionID")?,
             })
             .cast())
         })()),

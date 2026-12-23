@@ -1,4 +1,5 @@
 import type { Task } from "@opencode/schema/task"
+import { WikiRules } from "../wiki/rules.js"
 
 export interface Context {
   readonly task: Task.Info
@@ -25,7 +26,7 @@ export const brief = ({ task, comments, attachments }: Context) =>
     .join("\n\n")
 
 /** The wiki's "always consult" rule. The Session's system instructions say whether the project has a wiki. */
-const WIKI = `If the project has a wiki, run one \`wiki_search\` with the task's key terms before you start and read only the sections that matter; propose durable knowledge you discover with \`wiki_propose\`, never task narration or secrets.`
+const WIKI = `If the project has a wiki, run one \`wiki_search\` with the task's key terms before you start and read only the sections that matter; propose durable knowledge you discover with \`wiki_propose\` (${WikiRules.DURABLE}), never task narration or secrets.`
 
 /**
  * A board run is unattended: nobody answers a question while it runs, so doubts become recorded assumptions that the

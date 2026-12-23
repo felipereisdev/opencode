@@ -13022,6 +13022,58 @@ pub struct ExperimentalWikiPageDeleteInput {
     pub slug: String,
 }
 
+/// Input of `Client::experimental_wiki_version_list`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalWikiVersionListInput {
+    pub project_id: ProjectID,
+    pub slug: String,
+}
+
+string_type!(WikiVersionID, "`Wiki.VersionID`");
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct WikiVersionTime {
+    #[serde(serialize_with = "crate::ser::number")]
+    pub replaced: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct WikiVersion {
+    pub id: WikiVersionID,
+    #[serde(rename = "projectID")]
+    pub project_id: ProjectID,
+    #[serde(rename = "pageID")]
+    pub page_id: WikiPageID,
+    pub slug: String,
+    pub title: String,
+    pub summary: String,
+    pub content: String,
+    pub version: i64,
+    pub time: WikiVersionTime,
+}
+
+/// Output of `Client::experimental_wiki_version_list`.
+pub type ExperimentalWikiVersionListOutput = Vec<WikiVersion>;
+
+/// Input of `Client::experimental_wiki_version_deleted`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalWikiVersionDeletedInput {
+    pub project_id: ProjectID,
+}
+
+/// Output of `Client::experimental_wiki_version_deleted`.
+pub type ExperimentalWikiVersionDeletedOutput = Vec<WikiVersion>;
+
+/// Input of `Client::experimental_wiki_version_restore`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalWikiVersionRestoreInput {
+    pub project_id: ProjectID,
+    pub version_id: WikiVersionID,
+}
+
+/// Output of `Client::experimental_wiki_version_restore`.
+pub type ExperimentalWikiVersionRestoreOutput = WikiPage;
+
 literal_enum! {
 /// `Wiki.ProposalStatus`
 WikiProposalStatus {

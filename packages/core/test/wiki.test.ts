@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { DateTime, Effect, Layer } from "effect"
 import { HttpClient, HttpClientResponse } from "effect/http"
+import { TestClock } from "effect/testing"
 import { Bus } from "@opencode/core/bus"
 import { Credential } from "@opencode/core/credential"
 import { Database } from "@opencode/core/database/database"
@@ -181,10 +182,21 @@ describe("wiki rules", () => {
 
 describe("wiki curation", () => {
   test("accepts only durable knowledge with nothing sensitive", () => {
-    expect(WikiCurate.verdict(0.9, 0.01)).toEqual({ approve: true, detail: "durable 90%, sensitive 1%" })
-    expect(WikiCurate.verdict(0.8, 0.01).approve).toBe(false)
-    expect(WikiCurate.verdict(0.99, 0.1).approve).toBe(false)
-    expect(WikiCurate.verdict(undefined, 0).approve).toBe(false)
+    expect(WikiCurate.verdict("create", { durable: 0.9, sensitive: 0.01 })).toEqual({
+      approve: true,
+      detail: "durable 90%, sensitive 1%",
+    })
+    expect(WikiCurate.verdict("create", { durable: 0.69, sensitive: 0.01 })?.approve).toBe(false)
+    expect(WikiCurate.verdict("create", { durable: 0.99, sensitive: 0.1 })?.approve).toBe(false)
+    expect(WikiCurate.verdict("create", { durable: undefined, sensitive: 0 })).toBeUndefined()
+  })
+
+  test("refuses an update that loses knowledge and a deletion without a good reason", () => {
+    expect(WikiCurate.verdict("update", { durable: 0.9, sensitive: 0, loss: 0.3 })?.approve).toBe(true)
+    expect(WikiCurate.verdict("update", { durable: 0.9, sensitive: 0, loss: 0.8 })?.approve).toBe(false)
+    expect(WikiCurate.verdict("update", { durable: 0.9, sensitive: 0 })).toBeUndefined()
+    expect(WikiCurate.verdict("delete", { obsolete: 0.6 })?.approve).toBe(true)
+    expect(WikiCurate.verdict("delete", { obsolete: 0.1 })?.approve).toBe(false)
   })
 
   test("the instruction stays short and names the tools", () => {
@@ -267,14 +279,92 @@ describe("Wiki service", () => {
   )
 })
 
-/** A Jev that answers `durable` with the probability the proposal's rationale names. */
+describe("Wiki versions", () => {
+  it.effect("keeps what a page said before each change and restores it, also after a deletion", () =>
+    Effect.gen(function* () {
+      const wiki = yield* Wiki.Service
+      const page = yield* wiki.create(project, { title: "Locks", summary: "S.", content: "one" })
+      yield* wiki.update(project, "locks", { content: "two", baseVersion: 1 })
+      yield* wiki.update(project, "locks", { content: "three", baseVersion: 2 })
+      const versions = yield* wiki.versions(project, "locks")
+      expect(versions.map((item) => [item.version, item.content])).toEqual([
+        [2, "two"],
+        [1, "one"],
+      ])
+      expect(yield* wiki.deleted(project)).toEqual([])
+
+      const restored = yield* wiki.restore(project, versions[1]!.id)
+      expect([restored.version, restored.content]).toEqual([4, "one"])
+
+      yield* wiki.remove(project, "locks")
+      const deleted = yield* wiki.deleted(project)
+      expect(deleted.map((item) => [item.version, item.content])).toEqual([[4, "one"]])
+      const back = yield* wiki.restore(project, deleted[0]!.id)
+      expect([back.id, back.version, back.content]).toEqual([page.id, 5, "one"])
+      expect(yield* wiki.deleted(project)).toEqual([])
+      expect((yield* wiki.search(project, "locks"))[0]!.slug).toBe("locks")
+
+      const other = yield* wiki.restore(ProjectID.make("prj_other"), versions[0]!.id).pipe(Effect.flip)
+      expect(other._tag).toBe("Wiki.NotFoundError")
+    }),
+  )
+
+  it.effect("refuses to bring a deleted page back over one that took its slug", () =>
+    Effect.gen(function* () {
+      const wiki = yield* Wiki.Service
+      yield* wiki.create(project, { title: "Taken", summary: "S.", content: "old" })
+      yield* wiki.remove(project, "taken")
+      yield* wiki.create(project, { title: "Taken", summary: "S.", content: "new" })
+      const [deleted] = yield* wiki.deleted(project)
+      expect((yield* wiki.restore(project, deleted!.id).pipe(Effect.flip)).message).toContain("already exists")
+      expect((yield* wiki.get(project, "taken")).content).toBe("new")
+    }),
+  )
+
+  it.effect("drops the oldest versions past the limit", () =>
+    Effect.gen(function* () {
+      const wiki = yield* Wiki.Service
+      yield* wiki.create(project, { title: "Busy", summary: "S.", content: "v1" })
+      for (let version = 1; version <= WikiRules.VERSIONS_PER_PAGE + 3; version++)
+        yield* wiki.update(project, "busy", { content: `v${version + 1}`, baseVersion: version })
+      const versions = yield* wiki.versions(project, "busy")
+      expect(versions).toHaveLength(WikiRules.VERSIONS_PER_PAGE)
+      expect(versions.at(-1)!.version).toBe(4)
+    }),
+  )
+
+  it.effect("limits a page an agent writes to 8 KB, unless the page is already larger", () =>
+    Effect.gen(function* () {
+      const wiki = yield* Wiki.Service
+      const big = "a".repeat(WikiRules.AGENT_CONTENT_MAX + 1)
+      const input = { kind: "create", slug: "big", title: "Big", summary: "S.", rationale: "Durable." } as const
+      const error = yield* wiki.propose(project, { ...input, content: big }).pipe(Effect.flip)
+      expect(error.reason).toContain("Split it into pages")
+      yield* wiki.create(project, { title: "Big", summary: "S.", content: big })
+      const update = { ...input, kind: "update", content: `${big}b`, baseVersion: 1 } as const
+      expect((yield* wiki.propose(project, update)).proposal.status).toBe("pending")
+    }),
+  )
+})
+
+/**
+ * A Jev that answers each question with the probability the proposal's rationale names, such as `durable=0.9`, and
+ * fails while `jevDown.value` is true.
+ */
+const jevDown = { value: false, asked: 0 }
 const jev = HttpClient.make((request) =>
-  Effect.gen(function* () {
+  Effect.sync(() => {
+    jevDown.asked++
+    if (jevDown.value) return HttpClientResponse.fromWeb(request, new Response("", { status: 503 }))
     const body = request.body._tag === "Uint8Array" ? JSON.parse(new TextDecoder().decode(request.body.body)) : {}
-    const durable = Number(/durable=([\d.]+)/.exec(body.state.proposal.reason)?.[1] ?? 0)
+    const named = (name: string) => new RegExp(`${name}=([\\d.]+)`).exec(body.state.proposal.reason)?.[1]
     return HttpClientResponse.fromWeb(
       request,
-      Response.json({ answers: { durable: { type: "noul", noul: durable }, sensitive: { type: "noul", noul: 0.01 } } }),
+      Response.json({
+        answers: Object.fromEntries(
+          Object.keys(body.questions).map((name) => [name, { type: "noul", noul: Number(named(name) ?? 0.01) }]),
+        ),
+      }),
     )
   }),
 )
@@ -285,41 +375,116 @@ const curated = testEffect(
   }),
 )
 
+const saveKey = Effect.gen(function* () {
+  yield* (yield* Credential.Service).create({
+    integrationID: Integration.ID.make("board.jev"),
+    label: "Jev",
+    value: Credential.Key.make({ type: "key", key: "test" }),
+  })
+})
+const autonomy = (level: string) =>
+  Effect.gen(function* () {
+    yield* (yield* KV.Service).set("board:settings", { autonomy: level, autoApprovePlan: false, autoPublish: false })
+  })
+const propose = (slug: string, rationale: string) =>
+  Effect.gen(function* () {
+    const wiki = yield* Wiki.Service
+    const input = { kind: "create", slug, title: slug, summary: "S.", content: "# C", rationale } as const
+    return yield* (yield* wiki.propose(project, input)).curated
+  })
+
 describe("Wiki curation by Jev", () => {
-  curated.effect("accepts what Jev is sure of and keeps its doubt on the proposal", () =>
+  curated.effect("accepts and rejects once Jev is enabled, and the person can overturn a rejection", () =>
     Effect.gen(function* () {
       const wiki = yield* Wiki.Service
-      const credentials = yield* Credential.Service
-      yield* credentials.create({
-        integrationID: Integration.ID.make("board.jev"),
-        label: "Jev",
-        value: Credential.Key.make({ type: "key", key: "test" }),
-      })
-      const propose = (slug: string, rationale: string) =>
-        wiki
-          .propose(project, { kind: "create", slug, title: slug, summary: "S.", content: "# C", rationale })
-          .pipe(Effect.flatMap((proposed) => proposed.curated))
-
-      expect((yield* propose("off", "durable=0.99")).status).toBe("pending")
-      yield* wiki.configure({ autoCurate: true })
+      yield* saveKey
       // With the board's autonomy off, Jev is disabled: curation waits for the person.
       expect((yield* propose("disabled", "durable=0.99")).status).toBe("pending")
-      yield* (yield* KV.Service).set("board:settings", {
-        autonomy: "balanced",
-        autoApprovePlan: false,
-        autoPublish: false,
-      })
+      yield* autonomy("balanced")
 
-      const accepted = yield* propose("sure", "durable=0.99")
+      const accepted = yield* propose("sure", "durable=0.8")
       expect(accepted.status).toBe("accepted")
-      expect(accepted.decision).toEqual({ by: "jev", detail: "Jev accepted it (durable 99%, sensitive 1%)." })
+      expect(accepted.decision).toEqual({ by: "jev", detail: "durable 80%, sensitive 1%" })
       expect((yield* wiki.get(project, "sure")).version).toBe(1)
 
-      const doubt = yield* propose("unsure", "durable=0.5")
-      expect(doubt.status).toBe("pending")
-      expect(doubt.decision?.detail).toBe(
-        "Jev left it to you: it looks specific to one task (durable 50%, sensitive 1%).",
-      )
+      const rejected = yield* propose("unsure", "durable=0.5")
+      expect(rejected.status).toBe("rejected")
+      expect(rejected.decision).toEqual({
+        by: "jev",
+        detail: "it is not durable knowledge (durable 50%, sensitive 1%)",
+      })
+      expect((yield* wiki.accept(project, rejected.id)).decision).toEqual({ by: "user" })
+      expect((yield* wiki.get(project, "unsure")).content).toBe("# C")
+      expect((yield* wiki.accept(project, rejected.id).pipe(Effect.flip)).message).toContain("already accepted")
+
+      yield* wiki.configure({ autoCurate: false })
+      expect((yield* propose("off", "durable=0.99")).status).toBe("pending")
+    }),
+  )
+
+  curated.effect("judges updates against the current page and deletions by their reason", () =>
+    Effect.gen(function* () {
+      const wiki = yield* Wiki.Service
+      yield* saveKey
+      yield* autonomy("balanced")
+      yield* wiki.create(project, { title: "Page", summary: "S.", content: "# Page" })
+      const change = (kind: "update" | "delete", baseVersion: number, rationale: string) =>
+        wiki
+          .propose(project, { kind, slug: "page", content: `# Page ${rationale}`, baseVersion, rationale })
+          .pipe(Effect.flatMap((proposed) => proposed.curated))
+      expect((yield* change("update", 1, "durable=0.9 loss=0.9")).status).toBe("rejected")
+      expect((yield* change("update", 1, "durable=0.9 loss=0.1")).status).toBe("accepted")
+      expect((yield* change("delete", 2, "obsolete=0.1")).status).toBe("rejected")
+      expect((yield* change("delete", 2, "obsolete=0.9")).status).toBe("accepted")
+      expect((yield* wiki.deleted(project)).map((item) => item.version)).toEqual([2])
+    }),
+  )
+
+  curated.effect("leaves a page over 8 KB to the person", () =>
+    Effect.gen(function* () {
+      const wiki = yield* Wiki.Service
+      yield* saveKey
+      yield* autonomy("balanced")
+      yield* wiki.create(project, {
+        title: "Big",
+        summary: "S.",
+        content: "a".repeat(WikiRules.AGENT_CONTENT_MAX + 1),
+      })
+      const input = { kind: "update", slug: "big", content: "short", baseVersion: 1, rationale: "durable=0.9" } as const
+      const proposal = yield* (yield* wiki.propose(project, input)).curated
+      expect(proposal.status).toBe("pending")
+      expect(proposal.decision?.detail).toContain("over 8 KB")
+    }),
+  )
+
+  curated.effect("asks again after a failure, three times at most, and judges what waited once Jev is back", () =>
+    Effect.gen(function* () {
+      const wiki = yield* Wiki.Service
+      const waited = yield* propose("waited", "durable=0.9")
+      yield* saveKey
+      yield* autonomy("balanced")
+      yield* Effect.addFinalizer(() => Effect.sync(() => (jevDown.value = false)))
+      jevDown.value = true
+      jevDown.asked = 0
+      yield* Effect.forkScoped(wiki.run, { startImmediately: true })
+      const asked = (count: number) =>
+        Effect.gen(function* () {
+          yield* TestClock.adjust("1 minute")
+          return jevDown.asked >= count ? undefined : yield* Effect.fail("not yet")
+        }).pipe(Effect.retry({ times: 60 }))
+      yield* asked(4)
+      yield* TestClock.adjust("3 hours")
+      expect(jevDown.asked).toBe(4)
+      const pending = yield* wiki.proposals(project)
+      expect(pending.map((item) => [item.id, item.decision?.detail])).toEqual([[waited.id, "Jev answered 503"]])
+
+      jevDown.value = false
+      yield* autonomy("off")
+      yield* TestClock.adjust("2 minutes")
+      yield* autonomy("high")
+      yield* asked(5)
+      yield* TestClock.adjust("1 minute")
+      expect((yield* wiki.proposals(project, "accepted")).map((item) => item.id)).toEqual([waited.id])
     }),
   )
 })

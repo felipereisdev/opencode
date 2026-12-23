@@ -31,6 +31,9 @@ export const makeWiki = Effect.gen(function* () {
       data(wiki.update(projectID, slug, payload)),
     remove: (projectID: ProjectID, slug: string) =>
       wiki.remove(projectID, slug).pipe(Effect.as(HttpApiSchema.NoContent.make()), mapErrors),
+    versions: (projectID: ProjectID, slug: string) => data(wiki.versions(projectID, slug)),
+    deleted: (projectID: ProjectID) => data(wiki.deleted(projectID)),
+    restore: (projectID: ProjectID, versionID: Wiki.VersionID) => data(wiki.restore(projectID, versionID)),
     proposals: (projectID: ProjectID, query: ProposalListQuery) => data(wiki.proposals(projectID, query.status)),
     accept: (projectID: ProjectID, proposalID: Wiki.ProposalID) => data(wiki.accept(projectID, proposalID)),
     reject: (projectID: ProjectID, proposalID: Wiki.ProposalID, payload: RejectPayload) =>

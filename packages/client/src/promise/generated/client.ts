@@ -346,6 +346,12 @@ import type {
   ExperimentalWikiPageUpdateOutput,
   ExperimentalWikiPageDeleteInput,
   ExperimentalWikiPageDeleteOutput,
+  ExperimentalWikiVersionListInput,
+  ExperimentalWikiVersionListOutput,
+  ExperimentalWikiVersionDeletedInput,
+  ExperimentalWikiVersionDeletedOutput,
+  ExperimentalWikiVersionRestoreInput,
+  ExperimentalWikiVersionRestoreOutput,
   ExperimentalWikiProposalListInput,
   ExperimentalWikiProposalListOutput,
   ExperimentalWikiProposalAcceptInput,
@@ -2393,6 +2399,41 @@ export function make(options: ClientOptions) {
             },
             requestOptions,
           ).then((value) => value.data),
+        version: {
+          list: (input: ExperimentalWikiVersionListInput, requestOptions?: RequestOptions) =>
+            request<{ readonly data: ExperimentalWikiVersionListOutput }>(
+              {
+                method: "GET",
+                path: `/api/experimental/wiki/${encodeURIComponent(input.projectID)}/page/${encodeURIComponent(input.slug)}/version`,
+                successStatus: 200,
+                declaredStatuses: [400, 401, 404],
+                empty: false,
+              },
+              requestOptions,
+            ).then((value) => value.data),
+          deleted: (input: ExperimentalWikiVersionDeletedInput, requestOptions?: RequestOptions) =>
+            request<{ readonly data: ExperimentalWikiVersionDeletedOutput }>(
+              {
+                method: "GET",
+                path: `/api/experimental/wiki/${encodeURIComponent(input.projectID)}/deleted`,
+                successStatus: 200,
+                declaredStatuses: [400, 401, 404],
+                empty: false,
+              },
+              requestOptions,
+            ).then((value) => value.data),
+          restore: (input: ExperimentalWikiVersionRestoreInput, requestOptions?: RequestOptions) =>
+            request<{ readonly data: ExperimentalWikiVersionRestoreOutput }>(
+              {
+                method: "POST",
+                path: `/api/experimental/wiki/${encodeURIComponent(input.projectID)}/version/${encodeURIComponent(input.versionID)}/restore`,
+                successStatus: 200,
+                declaredStatuses: [400, 401, 404],
+                empty: false,
+              },
+              requestOptions,
+            ).then((value) => value.data),
+        },
         proposal: {
           list: (input: ExperimentalWikiProposalListInput, requestOptions?: RequestOptions) =>
             request<{ readonly data: ExperimentalWikiProposalListOutput }>(

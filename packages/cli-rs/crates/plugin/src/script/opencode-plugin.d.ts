@@ -4855,6 +4855,22 @@ declare module "opencode:plugin" {
     autoCurate: boolean
   }
 
+  export type WikiVersion = {
+    id: WikiVersionID
+    projectID: ProjectID
+    pageID: WikiPageID
+    slug: string
+    title: string
+    summary: string
+    content: string
+    version: number
+    time: {
+      replaced: number
+    }
+  }
+
+  export type WikiVersionID = string
+
   export type WorkspaceID = string
 
   export type WorktreeDirectory = {
@@ -5949,6 +5965,19 @@ declare module "opencode:plugin" {
           update: (input?: {
             autoCurate?: boolean
           }) => Promise<WikiSettings>
+        }
+        version: {
+          deleted: (input: {
+            projectID: string
+          }) => Promise<WikiVersion[]>
+          list: (input: {
+            projectID: string
+            slug: string
+          }) => Promise<WikiVersion[]>
+          restore: (input: {
+            projectID: string
+            versionID: string
+          }) => Promise<WikiPage>
         }
       }
     }

@@ -16195,7 +16195,7 @@
             }
           }
         },
-        "description": "Let Jev judge new wiki proposals. It needs the board's Jev key. Experimental: may change without compatibility guarantees.",
+        "description": "Let Jev accept or reject wiki proposals. It needs the board's Jev key and an autonomy other than off. Experimental: may change without compatibility guarantees.",
         "summary": "Update wiki settings",
         "requestBody": {
           "content": {
@@ -16665,8 +16665,234 @@
             }
           }
         },
-        "description": "Delete a wiki page. Its proposals stay. Experimental: may change without compatibility guarantees.",
+        "description": "Delete a wiki page. Its proposals and versions stay. Experimental: may change without compatibility guarantees.",
         "summary": "Delete wiki page"
+      }
+    },
+    "/api/experimental/wiki/{projectID}/page/{slug}/version": {
+      "get": {
+        "tags": ["experimental"],
+        "operationId": "experimental.wiki.version.list",
+        "parameters": [
+          {
+            "name": "projectID",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/Project.ID"
+            },
+            "required": true
+          },
+          {
+            "name": "slug",
+            "in": "path",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Wiki.Version"
+                      }
+                    }
+                  },
+                  "required": ["data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "WikiNotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WikiNotFoundErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "List what a page said before each of its last 20 changes, newest first. Experimental: may change without compatibility guarantees.",
+        "summary": "List wiki page versions"
+      }
+    },
+    "/api/experimental/wiki/{projectID}/deleted": {
+      "get": {
+        "tags": ["experimental"],
+        "operationId": "experimental.wiki.version.deleted",
+        "parameters": [
+          {
+            "name": "projectID",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/Project.ID"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Wiki.Version"
+                      }
+                    }
+                  },
+                  "required": ["data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "WikiNotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WikiNotFoundErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "List the last version of each deleted page, most recently deleted first. Experimental: may change without compatibility guarantees.",
+        "summary": "List deleted wiki pages"
+      }
+    },
+    "/api/experimental/wiki/{projectID}/version/{versionID}/restore": {
+      "post": {
+        "tags": ["experimental"],
+        "operationId": "experimental.wiki.version.restore",
+        "parameters": [
+          {
+            "name": "projectID",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/Project.ID"
+            },
+            "required": true
+          },
+          {
+            "name": "versionID",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/Wiki.VersionID"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Wiki.Page"
+                    }
+                  },
+                  "required": ["data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "WikiNotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WikiNotFoundErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Put a version back as its page's newest one. A deleted page comes back. Experimental: may change without compatibility guarantees.",
+        "summary": "Restore wiki page version"
       }
     },
     "/api/experimental/wiki/{projectID}/proposal": {
@@ -16825,7 +17051,7 @@
             }
           }
         },
-        "description": "Apply a pending proposal to its page. One written against a page that changed since is refused. Experimental: may change without compatibility guarantees.",
+        "description": "Apply a pending or rejected proposal to its page. One written against a page that changed since is refused. Experimental: may change without compatibility guarantees.",
         "summary": "Accept wiki proposal"
       }
     },
@@ -36421,6 +36647,53 @@
           }
         },
         "additionalProperties": false
+      },
+      "Wiki.Version": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Wiki.VersionID"
+          },
+          "projectID": {
+            "$ref": "#/components/schemas/Project.ID"
+          },
+          "pageID": {
+            "$ref": "#/components/schemas/Wiki.PageID"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "maximum": 9007199254740991,
+            "exclusiveMinimum": 0
+          },
+          "time": {
+            "type": "object",
+            "properties": {
+              "replaced": {
+                "type": "number"
+              }
+            },
+            "required": ["replaced"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["id", "projectID", "pageID", "slug", "title", "summary", "content", "version", "time"],
+        "additionalProperties": false
+      },
+      "Wiki.VersionID": {
+        "type": "string",
+        "pattern": "^wpv_"
       },
       "WikiNotFoundErrorEncoded": {
         "type": "object",

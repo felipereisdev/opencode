@@ -509,6 +509,19 @@ const schema: Omit<DatabaseMigration.Imperative, "id"> = {
         );
       `)
       yield* tx.run(`
+        CREATE TABLE \`wiki_version\` (
+          \`id\` text PRIMARY KEY,
+          \`project_id\` text NOT NULL,
+          \`page_id\` text NOT NULL,
+          \`slug\` text NOT NULL,
+          \`title\` text NOT NULL,
+          \`summary\` text NOT NULL,
+          \`content\` text NOT NULL,
+          \`version\` integer NOT NULL,
+          \`time_replaced\` integer NOT NULL
+        );
+      `)
+      yield* tx.run(`
         CREATE TABLE \`workspace\` (
           \`id\` text PRIMARY KEY,
           \`provider\` text NOT NULL,
@@ -602,6 +615,10 @@ const schema: Omit<DatabaseMigration.Imperative, "id"> = {
         `CREATE INDEX \`wiki_proposal_project_status_idx\` ON \`wiki_proposal\` (\`project_id\`,\`status\`);`,
       )
       yield* tx.run(`CREATE INDEX \`wiki_proposal_session_idx\` ON \`wiki_proposal\` (\`session_id\`);`)
+      yield* tx.run(
+        `CREATE UNIQUE INDEX \`wiki_version_page_version_idx\` ON \`wiki_version\` (\`page_id\`,\`version\`);`,
+      )
+      yield* tx.run(`CREATE INDEX \`wiki_version_project_idx\` ON \`wiki_version\` (\`project_id\`);`)
     })
   },
 }

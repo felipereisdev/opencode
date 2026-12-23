@@ -344,6 +344,12 @@ import type {
   ExperimentalWikiPageUpdateOutput,
   ExperimentalWikiPageDeleteInput,
   ExperimentalWikiPageDeleteOutput,
+  ExperimentalWikiVersionListInput,
+  ExperimentalWikiVersionListOutput,
+  ExperimentalWikiVersionDeletedInput,
+  ExperimentalWikiVersionDeletedOutput,
+  ExperimentalWikiVersionRestoreInput,
+  ExperimentalWikiVersionRestoreOutput,
   ExperimentalWikiProposalListInput,
   ExperimentalWikiProposalListOutput,
   ExperimentalWikiProposalAcceptInput,
@@ -2315,6 +2321,33 @@ const EndpointExperimentalWikiPageDelete =
       ),
     )
 
+const EndpointExperimentalWikiVersionList =
+  (raw: RawClient["server.experimental"]) => (input: ExperimentalWikiVersionListInput) =>
+    preserveEffect<ExperimentalWikiVersionListOutput>()(
+      raw["wiki.version.list"]({ params: { projectID: input["projectID"], slug: input["slug"] } }).pipe(
+        Effect.mapError(mapClientError),
+        Effect.map((value) => value.data),
+      ),
+    )
+
+const EndpointExperimentalWikiVersionDeleted =
+  (raw: RawClient["server.experimental"]) => (input: ExperimentalWikiVersionDeletedInput) =>
+    preserveEffect<ExperimentalWikiVersionDeletedOutput>()(
+      raw["wiki.version.deleted"]({ params: { projectID: input["projectID"] } }).pipe(
+        Effect.mapError(mapClientError),
+        Effect.map((value) => value.data),
+      ),
+    )
+
+const EndpointExperimentalWikiVersionRestore =
+  (raw: RawClient["server.experimental"]) => (input: ExperimentalWikiVersionRestoreInput) =>
+    preserveEffect<ExperimentalWikiVersionRestoreOutput>()(
+      raw["wiki.version.restore"]({ params: { projectID: input["projectID"], versionID: input["versionID"] } }).pipe(
+        Effect.mapError(mapClientError),
+        Effect.map((value) => value.data),
+      ),
+    )
+
 const EndpointExperimentalWikiProposalList =
   (raw: RawClient["server.experimental"]) => (input: ExperimentalWikiProposalListInput) =>
     preserveEffect<ExperimentalWikiProposalListOutput>()(
@@ -2707,6 +2740,11 @@ const adaptGroupExperimental = (raw: RawClient["server.experimental"]) => ({
       delete: EndpointExperimentalWikiPageDelete(raw),
     },
     search: EndpointExperimentalWikiSearch(raw),
+    version: {
+      list: EndpointExperimentalWikiVersionList(raw),
+      deleted: EndpointExperimentalWikiVersionDeleted(raw),
+      restore: EndpointExperimentalWikiVersionRestore(raw),
+    },
     proposal: {
       list: EndpointExperimentalWikiProposalList(raw),
       accept: EndpointExperimentalWikiProposalAccept(raw),

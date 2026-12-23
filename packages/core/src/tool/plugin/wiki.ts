@@ -20,7 +20,7 @@ const LIST_LIMIT = 40
  * read it through the tools.
  */
 export const instruction = (tool: (name: string) => string) =>
-  `This project has a wiki of durable knowledge (architecture, invariants, commands, pitfalls). Before acting on a request, run one ${tool("search")} with the request's key terms and read only the sections that matter with ${tool("read")}. Propose durable knowledge you discover with ${tool("propose")}; never task narration or secrets.`
+  `This project has a wiki of durable knowledge (architecture, invariants, commands, pitfalls). Before acting on a request, run one ${tool("search")} with the request's key terms and read only the sections that matter with ${tool("read")}. Propose durable knowledge you discover with ${tool("propose")}: ${WikiRules.DURABLE}; never task narration or secrets.`
 
 const failure = (error: { readonly message: string }) => new ToolFailure({ message: error.message, error })
 
@@ -30,10 +30,10 @@ const hitText = (hit: Wiki.SearchHit) =>
     .join("\n")
 
 const proposalText = (proposal: Wiki.Proposal) => {
-  const head = `Proposal ${proposal.id} (${proposal.kind} ${proposal.slug})`
-  if (proposal.status === "accepted") return `${head}: accepted. ${proposal.decision?.detail ?? ""}`.trim()
-  if (proposal.status === "rejected") return `${head}: rejected. ${proposal.decision?.detail ?? ""}`.trim()
-  return `${head}: waits for the person.${proposal.decision?.detail ? ` ${proposal.decision.detail}` : ""}`
+  const by = proposal.decision?.by === "jev" ? " by Jev" : ""
+  const status = proposal.status === "pending" ? "pending; do not wait for it" : `${proposal.status}${by}`
+  const detail = proposal.decision?.detail ? `: ${proposal.decision.detail}` : ""
+  return `Proposal ${proposal.id} (${proposal.kind} ${proposal.slug}): ${status}${detail}.`
 }
 
 export const Plugin = {
@@ -141,16 +141,19 @@ export const Plugin = {
         })
         editor.add({
           name: "propose",
-          description: `Propose a wiki change for review; pages are never edited directly. Only durable knowledge (architecture, invariants, commands, pitfalls), never task narration or secrets. At most ${WikiRules.PROPOSALS_PER_SESSION} per Session. update and delete need the page's current baseVersion (from wiki_read).`,
+          description: `Propose a wiki change for review; pages are never edited directly. Only durable knowledge: ${WikiRules.DURABLE}. Never task narration, what the code plainly shows, generic advice or secrets. At most ${WikiRules.PROPOSALS_PER_SESSION} per Session. update and delete need the page's current baseVersion (from wiki_read).`,
           input: Schema.Struct({
             kind: Wiki.ProposalKind,
             slug: Schema.String.check(Schema.isMinLength(1)).annotate({ description: "kebab-case." }),
             title: Schema.String.pipe(optional),
             summary: Schema.String.pipe(optional).annotate({ description: "One line, ≤240 chars." }),
-            content: Schema.String.pipe(optional).annotate({ description: "The whole page in Markdown, ≤64 KB." }),
+            content: Schema.String.pipe(optional).annotate({
+              description: "The whole page in Markdown, ≤8 KB; split a larger subject into pages.",
+            }),
             baseVersion: PositiveInt.pipe(optional),
             rationale: Schema.String.check(Schema.isMinLength(1)).annotate({
-              description: "Why it is durable knowledge.",
+              description:
+                "Why it is durable knowledge. For delete, and for anything an update drops, why it no longer holds.",
             }),
           }),
           output: Schema.Struct({
