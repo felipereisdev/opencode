@@ -130,8 +130,11 @@ describe("Task.kind persistence, migration, and board tools", () => {
         const first = yield* tasks.create({ directory: repo, title: "First", kind: "feature" })
         const second = yield* tasks.create({ directory: repo, title: "Second", kind: "bug" })
         const third = yield* tasks.create({ directory: repo, title: "Third" })
+        const fourth = yield* tasks.create({ directory: repo, title: "Fourth", kind: "improvement" })
+        const fifth = yield* tasks.create({ directory: repo, title: "Fifth", kind: "bug" })
         yield* tasks.update(second.id, { kind: "improvement" })
-        return { first: first.id, second: second.id, third: third.id }
+        yield* tasks.update(fourth.id, { kind: null })
+        return { first: first.id, second: second.id, third: third.id, fourth: fourth.id, fifth: fifth.id }
       }).pipe(Effect.provide(makeTaskLayer(dbPath)), Effect.scoped)
 
       // Reopen the same SQLite database in a fresh scoped runtime (server restart simulation).
@@ -140,6 +143,8 @@ describe("Task.kind persistence, migration, and board tools", () => {
         expect((yield* tasks.get(ids.first)).kind).toBe("feature")
         expect((yield* tasks.get(ids.second)).kind).toBe("improvement")
         expect((yield* tasks.get(ids.third)).kind).toBeUndefined()
+        expect((yield* tasks.get(ids.fourth)).kind).toBeUndefined()
+        expect((yield* tasks.get(ids.fifth)).kind).toBe("bug")
       }).pipe(Effect.provide(makeTaskLayer(dbPath)), Effect.scoped)
     }),
   )
