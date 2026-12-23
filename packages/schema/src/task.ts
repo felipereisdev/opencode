@@ -98,11 +98,26 @@ export const Status = Schema.Literals([
 ]).annotate({ identifier: "Task.Status" })
 export type Status = typeof Status.Type
 
+export const PullRequestState = Schema.Literals(["open", "merged", "closed"]).annotate({
+  identifier: "Task.PullRequestState",
+})
+export type PullRequestState = typeof PullRequestState.Type
+
+export const PullRequestChecks = Schema.Literals(["none", "pending", "passing", "failing"]).annotate({
+  identifier: "Task.PullRequestChecks",
+})
+export type PullRequestChecks = typeof PullRequestChecks.Type
+
 export const PullRequest = Schema.Struct({
   url: Schema.String,
   number: NonNegativeInt.pipe(optional),
   /** Opened as a draft: QA reported a blocker, or Jev doubted it could be published. */
   draft: Schema.Boolean.pipe(optional),
+  state: PullRequestState.pipe(optional),
+  checks: PullRequestChecks.pipe(optional),
+  changesRequested: Schema.Boolean.pipe(optional),
+  checkedAt: DateTimeUtcFromMillis.pipe(optional),
+  needsAttention: Schema.Boolean.pipe(optional),
 }).annotate({ identifier: "Task.PullRequest" })
 export interface PullRequest extends Schema.Schema.Type<typeof PullRequest> {}
 

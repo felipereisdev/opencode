@@ -31,6 +31,7 @@ pub const FLAGS: &[&str] = &[
     "no_project",
     "sidebar_multi_select",
     "wiki_proactive",
+    "task_pr_watch",
     "env_secrets",
 ];
 
