@@ -33,6 +33,7 @@ pub(crate) use tool_progress::{EventDataWants, RawPreparedTool, RawToolProgress}
 pub(crate) use tool_progress::rc_heard_bytes;
 
 /// A stream message after `apply_shared`, for each window's `react`.
+#[allow(clippy::large_enum_variant)]
 pub enum Heard {
     Event(StreamEvent),
     /// Anything else the stream says: it reconnected, or a line about the stream.

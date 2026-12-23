@@ -349,8 +349,10 @@ struct GalleryHooks<'a> {
     wire_toggle: &'a dyn Fn(El, String, String, Option<String>) -> El,
     flight: &'a dyn Fn() -> rune::Spring,
     wire_image: &'a dyn Fn(El, ImageTileWire, rune::Spring) -> El,
+    #[allow(clippy::type_complexity)]
     build_video: &'a dyn Fn(usize, &str, &str, Option<&str>, (f32, f32)) -> El,
     wire_more: &'a dyn Fn(El, String) -> El,
+    #[allow(clippy::type_complexity)]
     build_audio: &'a dyn Fn(usize, &str, &str, Option<&str>) -> El,
 }
 
@@ -497,7 +499,7 @@ pub(crate) fn render_gallery<S: TimelineHost>(
     show_toggle: bool,
     origin: Origin<&str>,
 ) -> Option<El> {
-    if paths.is_empty() || !(width > 0.0) {
+    if paths.is_empty() || width.is_nan() || width <= 0.0 {
         return None;
     }
     let width = width.min(s.reply_media_width());

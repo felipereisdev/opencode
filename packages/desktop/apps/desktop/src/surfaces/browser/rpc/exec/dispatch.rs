@@ -52,6 +52,7 @@ fn record_started_step(
 
 /// Starts one fetched `experimental.browser` command for `att`.
 /// Returns `true` when a synchronous dialog mutation completed and requires UI commit.
+#[allow(clippy::too_many_arguments)]
 pub(in super::super) fn start_command(
     att: &mut SessionAttachment,
     app: &mut App,

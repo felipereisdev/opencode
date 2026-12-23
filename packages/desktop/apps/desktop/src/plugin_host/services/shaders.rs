@@ -369,6 +369,7 @@ pub(crate) fn reap_plugin(app: &mut App, plugin: &str, keep_vm: Option<u64>) {
     }
 }
 
+#[cfg(feature = "perf-monitor")]
 pub(crate) fn estimated_bytes(app: &App) -> usize {
     let Some(cell) = app.kernel.slots.try_untracked(&PLUGIN_SHADERS) else { return 0 };
     let store = cell.borrow();

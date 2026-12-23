@@ -167,6 +167,7 @@ pub(crate) fn want_wake(armed: &mut CadenceWake, want: WakeEffect) -> WakeEffect
 }
 
 #[derive(Clone, Copy, Default)]
+#[allow(clippy::large_enum_variant)]
 pub(crate) enum PollCadence {
     #[default]
     Initial,
@@ -189,6 +190,7 @@ pub(crate) struct PollCadenceInput {
 }
 
 #[derive(Clone, Copy)]
+#[allow(clippy::large_enum_variant)]
 pub(crate) enum PollCadenceEvent {
     Begin(PollCadenceInput),
     Finished {

@@ -129,6 +129,7 @@ impl DesiredNativePopup {
 }
 
 #[derive(Clone, Default)]
+#[allow(clippy::large_enum_variant)]
 pub(super) enum StagedState {
     #[default]
     Idle,

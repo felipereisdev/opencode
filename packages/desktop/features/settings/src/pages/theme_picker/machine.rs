@@ -43,6 +43,7 @@ impl Preview {
 
 /// Explicit state machine matching `ThemePickerState` (`theme-picker-machine.ts:16-24`).
 #[derive(Default)]
+#[allow(clippy::large_enum_variant)]
 pub enum State {
     #[default]
     Closed,

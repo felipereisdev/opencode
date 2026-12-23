@@ -292,6 +292,7 @@ pub(crate) enum PersistDebounce {
     Pending { seen: RestoreVersions, first_dirty: f64, due: f64, wake_armed: f64 },
 }
 
+#[allow(clippy::large_enum_variant)]
 pub(crate) enum PersistDebounceEvent {
     Poll { current: RestoreVersions, persisted: Option<RestoreVersions>, deferred_ready: bool, busy: bool, now: f64 },
     Flushed,

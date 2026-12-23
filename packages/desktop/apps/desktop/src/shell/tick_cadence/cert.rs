@@ -270,6 +270,7 @@ pub(super) struct CadenceCleanCert {
 
 /// Explicit per-window O(1) cadence clean-frame certificate state machine.
 #[derive(Clone, Copy, Default)]
+#[allow(clippy::large_enum_variant)]
 pub(super) enum CadenceCertState {
     #[default]
     Uncertified,
@@ -277,6 +278,7 @@ pub(super) enum CadenceCertState {
 }
 
 #[derive(Clone, Copy)]
+#[allow(clippy::large_enum_variant)]
 pub(super) enum CadenceCertEvent {
     Certify(CadenceCleanCert),
     Invalidate,

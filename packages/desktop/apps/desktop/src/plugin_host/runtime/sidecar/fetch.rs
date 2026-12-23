@@ -54,7 +54,7 @@ pub(super) struct PackageSnapshot {
 }
 
 impl PackageSnapshot {
-    pub(super) fn into_found(&self) -> sources::Found {
+    pub(super) fn to_found(&self) -> sources::Found {
         sources::Found {
             manifest: self.manifest.clone(),
             origin: self.origin.clone(),
@@ -190,7 +190,7 @@ async fn fetch_on_worker(
         })
         .collect();
     let mut incomplete = false;
-    for dir in project_dirs.into_iter().take(64) {
+    for dir in project_dirs.iter().take(64) {
         let list = match server.list_plugins(Some(dir.as_str())).await {
             Ok(PluginEndpoint::Supported(list)) => list,
             Ok(PluginEndpoint::Unsupported) => continue,

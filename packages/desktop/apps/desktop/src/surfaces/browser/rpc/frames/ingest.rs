@@ -269,6 +269,7 @@ impl TabFrameState {
     /// `true` when the top-level main frame's `loaderId` changed (same-URL reload).
     pub fn ingest_frame_tree(&mut self, tree: &Value, session_id: Option<&str>) -> bool {
         let Some(root) = tree.get("frameTree") else { return false };
+        #[allow(clippy::type_complexity)]
         let mut walked: Vec<(String, String, Option<String>, String, Option<String>, bool)> = Vec::new();
         collect_frame_tree(root, None, false, &mut walked);
         if walked.is_empty() {
@@ -349,6 +350,7 @@ impl TabFrameState {
     }
 }
 
+#[allow(clippy::type_complexity)]
 fn collect_frame_tree(
     node: &Value,
     parent: Option<&str>,

@@ -18,6 +18,7 @@ cd "$ROOT"
 cargo_args=()
 extra_args=()
 rustc_args=()
+pass_lints=()
 pkgs=()
 has_pkg=0
 has_workspace=0
@@ -99,6 +100,11 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 
+# Sources whose edits need an ENGINE_REVISION / OFFICE_ENGINE_REVISION bump, and so a new published
+# engine. These style lints wait for the next bump instead of forcing one; everything else is denied.
+browser_policy_lints=(-A clippy::question_mark -A clippy::type_complexity)
+office_engine_lints=(-A clippy::type_complexity)
+
 passed=0
 failed_count=0
 failed=()
@@ -117,7 +123,7 @@ run_pass() {
   local label="$1"
   shift
   echo "==> clippy: $label"
-  if cargo clippy --no-deps --all-targets "$@" -- -D warnings ${rustc_args[@]+"${rustc_args[@]}"}; then
+  if cargo clippy --no-deps --all-targets "$@" -- -D warnings ${pass_lints[@]+"${pass_lints[@]}"} ${rustc_args[@]+"${rustc_args[@]}"}; then
     passed=$((passed + 1))
   else
     failed+=("$label")
@@ -134,8 +140,12 @@ run_feature_pass() {
 }
 
 if [ "$has_pkg" -eq 0 ] && [ "$has_workspace" -eq 0 ]; then
-  run_pass "workspace (default features)" --workspace ${cargo_args[@]+"${cargo_args[@]}"}
+  run_pass "workspace (default features)" --workspace --exclude browser-policy ${cargo_args[@]+"${cargo_args[@]}"}
+  pass_lints=("${browser_policy_lints[@]}")
+  run_pass "browser-policy" -p browser-policy ${cargo_args[@]+"${cargo_args[@]}"}
+  pass_lints=("${office_engine_lints[@]}")
   run_pass "opencode-office-engine (standalone)" --locked --manifest-path apps/office-engine/Cargo.toml
+  pass_lints=()
 elif [ "$has_pkg" -eq 1 ]; then
   run_pass "selected packages (${pkgs[*]})" ${cargo_args[@]+"${cargo_args[@]}"}
 else

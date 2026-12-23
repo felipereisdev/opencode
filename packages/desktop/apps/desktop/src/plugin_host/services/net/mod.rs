@@ -250,6 +250,7 @@ fn valid_rpc_segment(seg: &str) -> bool {
 }
 
 /// `Server.RpcAsync(rpcId, method, input?, options?)`: `POST /api/rpc/<rpcId>/<method>`.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn rpc_spec(
     ctx: &mut HostCtx<'_>,
     half: &Half,

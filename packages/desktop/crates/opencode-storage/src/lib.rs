@@ -253,6 +253,7 @@ pub(crate) enum Cmd {
         name: String,
         key: String,
         value: Arc<str>,
+        #[allow(clippy::type_complexity)]
         can_claim: Box<dyn FnOnce(Option<&str>) -> bool + Send>,
         gate: Arc<std::sync::atomic::AtomicU8>,
         done: Box<dyn FnOnce(StateClaim) + Send>,
@@ -477,6 +478,7 @@ impl Storage {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
+    #[allow(clippy::type_complexity)]
     pub(crate) fn claim_state_sync(
         &self,
         name: &str,

@@ -192,7 +192,7 @@ fn estimate_files_row_lower_bound_in(
             .count();
         let run = &steps[i..i + n];
         i += n;
-        // (disc_id, path, patch_add, patch_del, patch_count, all_chain, key_uncertain)
+        #[allow(clippy::type_complexity)] // (disc_id, path, patch_add, patch_del, patch_count, all_chain, key_uncertain)
         let mut items: Vec<(Cow<'_, str>, &str, u64, u64, usize, bool, bool)> = Vec::new();
         let mut deleted_plain: Vec<&str> = Vec::new();
         if is_change {
@@ -254,7 +254,7 @@ fn estimate_files_row_lower_bound_in(
         } else {
             let first_id = run.first().and_then(|st| st.tool_ref().map(|t| t.id))?;
             for st in run {
-                let Some(t) = st.tool_ref() else { return None };
+                let t = st.tool_ref()?;
                 let sum = t.summary();
                 if sum.files_len().unwrap_or(0) == 0 {
                     return None;

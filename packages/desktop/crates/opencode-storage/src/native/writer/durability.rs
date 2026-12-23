@@ -451,7 +451,7 @@ impl Writer {
                 Ok(out)
             }
             Err(e) => {
-                let _ = self.ensure_pragma(PragmaMode::Synced);
+                self.ensure_pragma(PragmaMode::Synced).ok();
                 Err(StorageError(e.to_string()))
             }
         }
@@ -479,7 +479,7 @@ impl Writer {
                 Ok(out)
             }
             Err(e) => {
-                let _ = self.ensure_pragma(PragmaMode::Synced);
+                self.ensure_pragma(PragmaMode::Synced).ok();
                 Err(StorageError(e.to_string()))
             }
         }
@@ -500,7 +500,7 @@ impl Writer {
             false
         };
         if !self.has_pending() && !wal_needs_work {
-            let _ = self.ensure_pragma(PragmaMode::Synced);
+            self.ensure_pragma(PragmaMode::Synced).ok();
             if reason == FlushReason::Hide {
                 self.conn.execute_batch("PRAGMA shrink_memory").ok();
             }
@@ -520,7 +520,7 @@ impl Writer {
         // a clean/checkpointed answer while frames are still unsynced in the WAL.
         let had_wal = !self.wal.is_clean();
         self.quit_checkpoint(reason);
-        let _ = self.ensure_pragma(PragmaMode::Synced);
+        self.ensure_pragma(PragmaMode::Synced).ok();
         if full_quit {
             rune_core::marks::mark("writer.checkpointed");
         } else if update_restart && self.wal.is_durable() {
@@ -594,7 +594,7 @@ impl Writer {
         // against 145-165 µs, `proof\storage-2\first-commit.txt`): the frames are the operating
         // system's once written; the next checkpoint (at NORMAL) syncs them (`commit`).
         let committed = self.commit(batches);
-        let _ = self.ensure_pragma(PragmaMode::Synced);
+        self.ensure_pragma(PragmaMode::Synced).ok();
         if !deferred_docs.is_empty() && !wb::is_closed(&self.docs) {
             for (key, value) in deferred_docs {
                 self.docs_event(WriteBehindEvent::Set { key, value });
@@ -658,7 +658,7 @@ impl Writer {
         // Restore `Synced` explicitly before connection close (`CloseRequested` may have run
         // `with_unsynced`, so invalidate cached mode first).
         self.wal_file.set_pragma(PragmaMode::Unknown);
-        let _ = self.ensure_pragma(PragmaMode::Synced);
+        self.ensure_pragma(PragmaMode::Synced).ok();
     }
 
     /// The reservation's pages reached the file through an unsynced checkpoint that also emptied

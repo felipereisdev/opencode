@@ -170,7 +170,7 @@ fn downcast_plain_mut<T: 'static>(entry: &mut dyn Any) -> &mut T {
 #[inline]
 fn entry_get<T: 'static>(entry: &SlotEntry) -> &T {
     match entry {
-        SlotEntry::Tracked(raw) => &**downcast_tracked::<T>(raw.as_ref()),
+        SlotEntry::Tracked(raw) => downcast_tracked::<T>(raw.as_ref()),
         SlotEntry::Split { value, track } => {
             let _unit: &() = track;
             downcast_plain::<T>(value.as_ref())
@@ -181,7 +181,7 @@ fn entry_get<T: 'static>(entry: &SlotEntry) -> &T {
 #[inline]
 fn entry_get_mut<T: 'static>(entry: &mut SlotEntry) -> &mut T {
     match entry {
-        SlotEntry::Tracked(raw) => &mut **downcast_tracked_mut::<T>(raw.as_mut()),
+        SlotEntry::Tracked(raw) => downcast_tracked_mut::<T>(raw.as_mut()),
         SlotEntry::Split { value, track } => {
             Tracked::touch(track);
             downcast_plain_mut::<T>(value.as_mut())
@@ -207,11 +207,11 @@ fn new_entry<T: 'static>(slot: &'static Slot<T>, value: T) -> SlotEntry {
 }
 
 #[track_caller]
-fn borrow_ordered<'a, Lo: 'static, Hi: 'static>(
-    entries: &'a mut [Option<SlotEntry>],
+fn borrow_ordered<Lo: 'static, Hi: 'static>(
+    entries: &mut [Option<SlotEntry>],
     ilo: usize,
     ihi: usize,
-) -> (&'a mut Lo, &'a mut Hi) {
+) -> (&mut Lo, &mut Hi) {
     if ihi >= entries.len() {
         missing_slot::<Hi>(ihi);
     }

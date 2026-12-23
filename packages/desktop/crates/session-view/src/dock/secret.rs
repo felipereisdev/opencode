@@ -220,6 +220,7 @@ pub(crate) struct SecretFormSpec<'a, S: 'static> {
     pub mut_draft: for<'d> fn(&'d mut S, &str, EnvSecretScope) -> Option<&'d mut Draft>,
     pub on_dismiss: fn(&mut S, &str, &mut Tx),
     pub on_save: fn(&mut S, SaveRequest, &mut Tx),
+    #[allow(clippy::type_complexity)]
     pub guard: Option<std::rc::Rc<dyn Fn(&S) -> bool>>,
 }
 
@@ -254,6 +255,7 @@ fn submit_secret<S: 'static>(
     on_save(s, save_req, tx);
 }
 
+#[allow(clippy::type_complexity)]
 fn guard_ok<S>(g: &Option<std::rc::Rc<dyn Fn(&S) -> bool>>, s: &S) -> bool {
     g.as_ref().is_none_or(|f| f(s))
 }

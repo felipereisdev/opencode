@@ -18,7 +18,7 @@ pub(crate) mod subagents;
 pub mod tabs;
 pub mod view_model;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::rc::Rc;
 
 use opencode_feature_settings::row_layout::RowLayout;
@@ -230,11 +230,11 @@ pub(crate) fn state_mut(s: &mut App) -> &mut NavState {
 }
 
 #[cfg(feature = "perf-monitor")]
-pub(super) fn subagents_rc_bytes(map: &Rc<HashMap<String, model::SubagentView>>, seen_bytes: &mut HashSet<usize>) -> usize {
+pub(super) fn subagents_rc_bytes(map: &Rc<std::collections::HashMap<String, model::SubagentView>>, seen_bytes: &mut HashSet<usize>) -> usize {
     if !seen_bytes.insert(Rc::as_ptr(map).addr()) {
         return 0;
     }
-    let mut total = size_of::<HashMap<String, model::SubagentView>>()
+    let mut total = size_of::<std::collections::HashMap<String, model::SubagentView>>()
         .saturating_add(map.capacity().saturating_mul(size_of::<String>() + size_of::<model::SubagentView>() + 1));
     for k in map.keys() {
         total = total.saturating_add(k.capacity());
@@ -451,15 +451,13 @@ impl Feature<App> for NewNavigationFeature {
             let mut changed = false;
             if !tx.input_waiting()
                 && let DeferredFocus::Row(key) = std::mem::take(&mut *state(s).deferred_focus.borrow_mut())
+                && focus_in_panes(tx)
+                && !s.composer.focused
+                && !s.settings_open()
+                && !s.popup.is_open()
             {
-                if focus_in_panes(tx)
-                    && !s.composer.focused
-                    && !s.settings_open()
-                    && !s.popup.is_open()
-                {
-                    tx.focus(key, true);
-                    changed = true;
-                }
+                tx.focus(key, true);
+                changed = true;
             }
             changed |= pin_drag::poll(s);
             changed | archive::poll(s, now, tx)

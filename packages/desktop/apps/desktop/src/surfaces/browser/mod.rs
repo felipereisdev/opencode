@@ -145,6 +145,7 @@ mod native {
         /// The store generation `plugin.browser/preferences`' mute rules were last read at.
         pub audio_prefs_gen: Option<u64>,
         /// Async preview proxy errors `(tab_id, binding_generation, code)` (e.g. artifact 404).
+        #[allow(clippy::type_complexity)]
         pub preview_errors: Option<(
             std::sync::mpsc::Sender<(u64, u64, String)>,
             std::sync::mpsc::Receiver<(u64, u64, String)>,

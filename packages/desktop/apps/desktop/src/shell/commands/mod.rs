@@ -310,7 +310,7 @@ pub fn register_shell_commands(b: &mut KernelBuilder<App>) {
         )
         .describe(opencode_i18n::key!("command.secret.set.description"))
         .slash("secret")
-        .slash_words(|s, args, tx| crate::session::composer::secrets::open_from_command(s, args, tx))
+        .slash_words(crate::session::composer::secrets::open_from_command)
         .when(|s| s.has_composer() && crate::session::meta::flags::env_secrets_for_composer(s)),
     );
     b.add_command(

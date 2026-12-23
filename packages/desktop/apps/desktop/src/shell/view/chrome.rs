@@ -117,6 +117,7 @@ pub(crate) fn saved_mac_titlebar() -> Titlebar {
 /// every zoom: 44pt zoomed out (`44 / min(zoom, 1)` in the shell, as Desktop's), and 44 shell
 /// points zoomed in.
 /// `notch`: the browser reports a top safe area (a phone's status bar or camera housing).
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn set_chrome(insets: ChromeInsets, zoom: f32, scale: f32, layout: TabLayout, narrow: bool, bottom: bool, notch: bool, reserve_row: bool) {
     // Rune's own frame on Linux reports the titlebar's height, as Windows' does; a native frame
     // reports none.

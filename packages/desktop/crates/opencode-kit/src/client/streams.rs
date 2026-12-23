@@ -157,8 +157,15 @@ impl Stream {
         self.track
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .step(TrackEvent::LineRead { epoch, at, wall: SystemTime::now() });
+            .step(TrackEvent::LineRead { epoch, at, wall: wall_now() });
     }
+}
+
+/// The real wall clock: unlike monotonic `Instant` it advances during sleep, which is how a stale
+/// stream is told apart after a wake. A fixed `--clock` must not replace it.
+#[allow(clippy::disallowed_methods)]
+fn wall_now() -> SystemTime {
+    SystemTime::now()
 }
 
 /// After a network change or a wake: each stream's server is asked once whether it answers. A
@@ -168,7 +175,7 @@ impl Stream {
 /// overlapping probe cannot replace a fresh reader started by a faster probe.
 pub fn verify() {
     let at = Instant::now();
-    let wall = SystemTime::now();
+    let wall = wall_now();
     let streams: Vec<Arc<Stream>> = STREAMS
         .lock()
         .unwrap_or_else(|e| e.into_inner())

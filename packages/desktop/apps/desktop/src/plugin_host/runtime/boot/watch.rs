@@ -35,6 +35,7 @@ pub struct PluginRootWatcher {
     state: ScanState,
 }
 
+#[cfg(feature = "perf-monitor")]
 pub(crate) fn estimated_bytes(app: &App) -> usize {
     #[cfg(target_arch = "wasm32")]
     {

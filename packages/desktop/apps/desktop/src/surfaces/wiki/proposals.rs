@@ -22,8 +22,6 @@ const BODY: TextStyle = TextStyle::new(13.0, 440.0).lh(20.0).tracking(-0.04);
 const META: TextStyle = TextStyle::new(12.0, 440.0).lh(16.0).tracking(-0.02);
 const LABEL: TextStyle = TextStyle::new(12.0, 560.0).lh(16.0);
 
-/// Widest a proposal card grows, so its rationale stays readable on a wide window.
-
 pub(super) fn view(s: &App, p: &Pal, width: f32) -> El {
     let st = s.kernel.slots.get(&WIKI_STATE);
     let list: &[WikiProposal] = match st.filter {

@@ -588,7 +588,7 @@ mod imp {
                 .collect()
         });
         for handle in targets {
-            handle.update_if(|other, tx| reconcile_window(other, tx));
+            handle.update_if(reconcile_window);
         }
         bump();
         crate::windows::wake_all_windows();

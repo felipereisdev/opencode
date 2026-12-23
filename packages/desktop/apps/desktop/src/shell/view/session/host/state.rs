@@ -418,6 +418,7 @@ pub(super) fn find_markdown_highlights<'a>(
 }
 
 #[inline]
+#[allow(clippy::type_complexity)]
 pub(super) fn find_row_hits<'a>(
     app: &'a App,
     row_key: &str,
@@ -674,7 +675,7 @@ fn script_origin(app: &App) -> Option<&str> {
 }
 
 fn can_auto_read_script_file(app: &App, dir: Option<&str>, key: &str) -> bool {
-    match &*rune::Tracked::untracked(&app.source) {
+    match rune::Tracked::untracked(&app.source) {
         Source::Live { .. } => dir.is_some_and(|d| {
             !d.is_empty() || (!crate::files::data::is_virtual(key) && opencode_kit::path::is_absolute(key))
         }),

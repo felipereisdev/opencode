@@ -141,6 +141,7 @@ fn push_global_row(
     }
 }
 
+#[allow(clippy::type_complexity)]
 fn collect_batch(
     state: &OfficialState<'_>,
     items: &[(&str, fn(&str) -> Option<String>)],

@@ -149,6 +149,7 @@ pub enum SlashRun {
     /// Executed synchronously without declining or failing.
     Ran,
     /// Queued on `wasm32` while the owning plugin finishes loading.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     Queued,
     /// Matched an offered command, but synchronous execution declined or failed.
     Failed,
@@ -166,6 +167,7 @@ pub fn run(app: &mut App, id: &str, input: Option<&str>, tx: &mut Tx) -> bool {
 /// `on_ran` only once synchronous execution succeeds (including after `wasm32` cold-load replay).
 /// When `restore_input` is `Some`, `wasm32` cold-load cancellation/failure restores that
 /// unexpanded text instead of `input` (avoiding duplicating preserved composer attachments).
+#[allow(clippy::type_complexity)]
 pub(in crate::plugin_host) fn run_with_on_ran(
     app: &mut App,
     id: &str,

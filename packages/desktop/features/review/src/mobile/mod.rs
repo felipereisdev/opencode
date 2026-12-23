@@ -77,6 +77,7 @@ pub struct NarrowReview {
     /// Cached flattened virtual-list plan keyed by `(sr.stamp, sr.meta_rev, touch, open_diffs_rev_stamp)`
     /// so every frame reuses the sorted `FileSlot` table and encoded file keys without sorting
     /// `sr.meta` or allocating `2N` heap strings.
+    #[allow(clippy::type_complexity)]
     plan_cache: std::cell::RefCell<Option<((u64, u64, bool, u64), Rc<flat::NarrowPlan>)>>,
 }
 

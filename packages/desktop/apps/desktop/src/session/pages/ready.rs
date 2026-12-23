@@ -13,6 +13,7 @@ use rune::time::Instant;
 use super::{DeliveredPage, Key, Page, PageResult, bridge::ReadOf};
 
 /// Owned message payload carried alongside a [`Page`] with guaranteed single ownership.
+#[allow(clippy::large_enum_variant)]
 pub(super) enum OwnedMessages {
     /// Worker-prepared `Transcript` with pre-shrunk `Vec<Message>`, restamped parts, and pre-built `TranscriptIndex`.
     Prepared(opencode_kit::model::Transcript),
@@ -190,6 +191,7 @@ pub(super) fn should_store(ready: &ReadyCache, page: &Page) -> bool {
     })
 }
 
+#[allow(clippy::vec_box)]
 fn remove_id_entries(entries: &mut VecDeque<ReadyEntry>, id: &str, evicted: &mut Vec<Box<OwnedPage>>) {
     let mut i = 0;
     while i < entries.len() {
@@ -203,6 +205,7 @@ fn remove_id_entries(entries: &mut VecDeque<ReadyEntry>, id: &str, evicted: &mut
     }
 }
 
+#[allow(clippy::vec_box)]
 fn evict_cached_over_cap(
     entries: &mut VecDeque<ReadyEntry>,
     body_cap: usize,
@@ -232,6 +235,7 @@ fn evict_cached_over_cap(
 /// Inserts `entry` into the eviction-immune `ready.deliveries` map under a fresh `slot_id`,
 /// records a lightweight `ReadyEntry::AwaitingDelivery` reference in `ready.entries`, and returns
 /// `DeliveredOutcome::Ready`. Oversized pages (`> byte_cap`) bypass caching via `Direct`.
+#[allow(clippy::vec_box)]
 pub(super) fn insert_awaiting(
     ready: &mut ReadyCache,
     protected: &HashSet<String>,
@@ -278,6 +282,7 @@ pub(super) fn take_delivery(ready: &mut ReadyCache, slot_id: u64) -> Option<Pend
 /// Settles an obsolete-epoch or skipped speculative delivery token: removes `slot_id` from
 /// `ready.deliveries`, transitioning its matching `AwaitingDelivery` slot to `Cached` (keeping
 /// stale-while-revalidate warm) or pushing the body to `evicted` if superseded/evicted.
+#[allow(clippy::vec_box)]
 pub(super) fn settle_unadopted_delivery(
     ready: &mut ReadyCache,
     protected: &HashSet<String>,
@@ -309,7 +314,7 @@ pub(super) fn settle_unadopted_delivery(
 
 /// Moves a non-adopted speculative `OwnedPage` into `ReadyEntry::Cached` after `poll_pages`
 /// inspects it for send reconciliation and subagent marks.
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::vec_box)]
 pub(super) fn cache_delivered(
     ready: &mut ReadyCache,
     protected: &HashSet<String>,
@@ -369,6 +374,7 @@ fn trim_meta_keeping(
 
 /// Records or updates the metadata-only `Adopted` stub once a newest page merges into
 /// `App::transcripts`, capping unkept stubs outside `protected` at `META_ENTRIES`.
+#[allow(clippy::vec_box)]
 pub(super) fn adopt_meta(
     ready: &mut ReadyCache,
     protected: &HashSet<String>,
@@ -398,11 +404,13 @@ pub(super) fn adopt_meta(
 
 /// Removes cache entries for session `id` from `ready.entries` without touching `ready.deliveries`,
 /// so an unrelated failed read or invalidation never drops an undelivered newer `slot_id`.
+#[allow(clippy::vec_box)]
 pub(super) fn evict_id(ready: &mut ReadyCache, id: &str, evicted: &mut Vec<Box<OwnedPage>>) {
     remove_id_entries(&mut ready.entries, id, evicted);
 }
 
 /// Removes all ready entries AND pending deliveries for sessions rejected by `keep` (`rest` / `forget`).
+#[allow(clippy::vec_box)]
 pub(super) fn evict_unkept(ready: &mut ReadyCache, keep: impl Fn(&str) -> bool, dropped: &mut Vec<Box<OwnedPage>>) {
     let mut i = 0;
     while i < ready.entries.len() {

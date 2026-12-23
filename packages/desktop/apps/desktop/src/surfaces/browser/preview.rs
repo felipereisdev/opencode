@@ -457,6 +457,7 @@ impl App {
         self.open_resolved_preview_tab_for(None, sid, display_url, spec, target_pane, steal_focus, driver)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn open_resolved_preview_tab_for(
         &mut self, owner: Option<&ServerKey>, sid: Option<&str>, display_url: &str, spec: PreviewSpec,
         target_pane: Option<SessionPane>, steal_focus: bool, driver: Option<browser_pane::TabDriver>,

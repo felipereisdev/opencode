@@ -387,6 +387,7 @@ fn cached_dir_hash(files: &std::sync::Arc<[(String, String)]>) -> String {
     use std::cell::RefCell;
     use std::sync::Weak;
     thread_local! {
+        #[allow(clippy::type_complexity)]
         static CACHE: RefCell<Vec<(Weak<[(String, String)]>, String)>> = const { RefCell::new(Vec::new()) };
     }
     let needle = std::sync::Arc::as_ptr(files);

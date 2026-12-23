@@ -8,6 +8,7 @@ use super::model::{ActivePromptDialog, ActivePromptDialogKind, PromptDialogReque
 /// Explicit state machine for host prompt/confirm/alert/select modals.
 /// `queue` and `return_focus` exist only while `Open`, so `Closed` can never hold queued dialogs.
 #[derive(Default)]
+#[allow(clippy::large_enum_variant)]
 pub enum PromptDialogState {
     #[default]
     Closed,

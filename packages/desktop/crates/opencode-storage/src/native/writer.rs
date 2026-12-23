@@ -460,6 +460,7 @@ impl Writer {
     }
 
 
+    #[allow(clippy::type_complexity)]
     fn claim_state(
         &mut self,
         name: String,

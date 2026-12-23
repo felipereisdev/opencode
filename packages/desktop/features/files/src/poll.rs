@@ -410,6 +410,7 @@ thread_local! {
     /// `stage_size` rather than `pane.images` so clearing the optional `ImageCache` while a
     /// `Body::prepare` image read is queued can never skip a pending decode; holding a `Weak`
     /// prevents pointer-reuse ABA across windows.
+    #[allow(clippy::type_complexity)]
     static SETTLED_IMAGE_DECODES: RefCell<Vec<(Weak<Cell<[f32; 2]>>, u64)>> =
         const { RefCell::new(Vec::new()) };
 }

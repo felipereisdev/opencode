@@ -126,10 +126,12 @@ impl<'de> Visitor<'de> for ProvidersVisitor {
     }
 }
 
+#[allow(clippy::type_complexity)]
 pub(super) fn parse_providers_str(raw: &str) -> (HashMap<String, String>, Box<[String]>, HashMap<String, String>) {
     decode_str(raw, ProvidersVisitor, || (HashMap::new(), Box::new([]), HashMap::new()))
 }
 
+#[allow(clippy::type_complexity)]
 pub(super) fn parse_providers_value(
     providers: &Value,
 ) -> (HashMap<String, String>, Box<[String]>, HashMap<String, String>) {

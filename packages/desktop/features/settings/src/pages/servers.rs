@@ -113,6 +113,7 @@ strict_map!('de, WireShell, WireShell(None), |map| {
 
 /// Streams `GET /api/config/shell` JSON bytes directly into `(path, name, acceptable)` rows without
 /// building a `serde_json::Value` DOM.
+#[allow(clippy::type_complexity)]
 pub fn parse_shells_bytes(bytes: &[u8]) -> Result<Option<Vec<(String, String, bool)>>, String> {
     opencode_kit::json::from_slice::<StrictOptSeq<WireShell>>(bytes)
         .map(|r| r.0)

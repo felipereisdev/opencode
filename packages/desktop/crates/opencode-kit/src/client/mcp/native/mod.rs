@@ -299,6 +299,7 @@ fn prepare_attach(
 }
 
 fn attach_to_reactor(ws: Box<RawWebSocket>, ctx: ConnContext) {
+    #[allow(clippy::large_enum_variant)]
     enum Action {
         Notify(Option<Arc<polling::Poller>>, Option<Waker>),
         Close(Box<RawWebSocket>, Option<ConnContext>),

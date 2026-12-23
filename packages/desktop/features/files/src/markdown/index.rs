@@ -395,6 +395,8 @@ pub(crate) fn precompute_plan(sid: &str, path: &str, raw_text: &str) -> Prebuilt
 }
 
 /// Builds either [`DocPlan::Eager`] or [`DocPlan::Virtual`] for `(sid, path)`'s split Markdown body.
+// `body` stays a `Cow`: `assemble_virtual_doc` keeps an owned body and re-slices a borrowed one.
+#[allow(clippy::ptr_arg)]
 pub(super) fn build_plan(
     sid: &str,
     path: &str,
@@ -419,6 +421,8 @@ pub(super) fn build_plan(
     DocPlan::Virtual(Rc::new(vdoc))
 }
 
+// `body` stays a `Cow`: `assemble_virtual_doc` keeps an owned body and re-slices a borrowed one.
+#[allow(clippy::ptr_arg)]
 fn try_build_virtual(
     sid: &str,
     path: &str,
@@ -518,7 +522,8 @@ fn try_build_virtual(
     assemble_virtual_doc(sid, path, keys_rev, doc_rev, body_rest, body, full_blocks, ref_defs, raw_rows)
 }
 
-#[allow(clippy::too_many_arguments)]
+// `body` stays a `Cow`: whether it is borrowed decides `owned_body`.
+#[allow(clippy::too_many_arguments, clippy::ptr_arg)]
 fn assemble_virtual_doc(
     sid: &str,
     path: &str,

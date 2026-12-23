@@ -34,19 +34,24 @@ type BuildTextFn<'a> = dyn Fn(usize, usize, &str, bool) -> El + 'a;
 
 struct UnmemoHooks<'a> {
     expanded: &'a dyn Fn() -> &'a Disclosures,
+    #[allow(clippy::type_complexity)]
     resolve_plan: &'a dyn Fn(&Rc<GroupLocs>, bool, bool, bool) -> Option<Rc<GroupPlan>>,
+    #[allow(clippy::type_complexity)]
     build_planned: &'a dyn Fn(&Rc<GroupPlan>, Range<usize>, bool) -> El,
     build_group: &'a BuildGroupFn<'a>,
     build_events: &'a dyn Fn(&[Step<'_>]) -> El,
     build_subagent: &'a dyn Fn(&Step<'_>) -> El,
     build_question: &'a dyn Fn(&str, &ToolStatus, &ToolPayload) -> El,
     build_secret: &'a dyn Fn(&str, &ToolStatus, &ToolPayload) -> El,
+    #[allow(clippy::type_complexity)]
     reasoning_meta: &'a dyn Fn(usize, usize, &str, &str, bool, bool) -> ThoughtStreamMeta,
+    #[allow(clippy::type_complexity)]
     build_thought: &'a dyn Fn(&[Step<'_>], &[ThoughtStreamMeta], bool, bool, bool, bool, bool) -> El,
     build_calls: &'a BuildCallsFn<'a>,
     session_revert: &'a dyn Fn() -> Option<&'a str>,
     session_stopped: &'a dyn Fn() -> bool,
     build_text: &'a BuildTextFn<'a>,
+    #[allow(clippy::type_complexity)]
     build_block: &'a dyn Fn(&[Block<'_>], Range<usize>, bool, bool) -> El,
 }
 

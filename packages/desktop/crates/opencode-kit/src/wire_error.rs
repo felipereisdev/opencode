@@ -167,6 +167,8 @@ fn parse_retry_after_date(trimmed: &str) -> Option<Duration> {
 #[cfg(not(target_arch = "wasm32"))]
 fn parse_retry_after_date(trimmed: &str) -> Option<Duration> {
     let target_secs = parse_imf_fixdate(trimmed)?;
+    // opencode-kit sits below opencode-platform; the server's date is compared with the real clock.
+    #[allow(clippy::disallowed_methods)]
     let now_secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .ok()?

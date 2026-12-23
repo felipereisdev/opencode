@@ -242,6 +242,7 @@ impl Backend {
     /// storage thread (`BEGIN IMMEDIATE`). Returns `Unavailable` on writer re-entry, offline, or
     /// 2 s queue timeout (atomically cancelling before SQLite runs; once the writer enters the
     /// transaction, waits for its reply so an in-flight commit can never be orphaned).
+    #[allow(clippy::type_complexity)]
     pub(crate) fn claim_state_sync(
         &self,
         name: &str,
@@ -308,10 +309,10 @@ impl Backend {
     /// (never runs SQLite pragmas synchronously on the UI thread and never spawns a parked writer).
     pub(crate) fn shrink_memory(&self) {
         let w = self.lock();
-        if let Writer::Running { tx, .. } = &*w {
-            if self.enqueue(Cmd::ShrinkMemory) {
-                tx.send(writer::Msg::Wake).ok();
-            }
+        if let Writer::Running { tx, .. } = &*w
+            && self.enqueue(Cmd::ShrinkMemory)
+        {
+            tx.send(writer::Msg::Wake).ok();
         }
     }
 

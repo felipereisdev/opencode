@@ -245,10 +245,12 @@ pub fn cleanup_temp_dirs() {
 
 thread_local! {
     /// Per-(half_token, vm) badge counts paired with owning plugin ID, set via `App:SetBadge(count?)`.
+    #[allow(clippy::type_complexity)]
     static BADGES: RefCell<BTreeMap<(usize, u64), (Rc<str>, u32)>> = const { RefCell::new(BTreeMap::new()) };
     /// Process-wide sequence + history of `App.HostWindowClosed` events: `(seq, remaining_count)`.
     static CLOSED_EVENTS: RefCell<(u64, Vec<(u64, usize)>)> = const { RefCell::new((0, Vec::new())) };
     /// Process-wide sequence + history of `Workspace.Removed` events: `(seq, server, directory)`.
+    #[allow(clippy::type_complexity)]
     static REMOVED_EVENTS: RefCell<(u64, Vec<(u64, String, String)>)> = const { RefCell::new((0, Vec::new())) };
 }
 

@@ -353,7 +353,7 @@ pub fn lines(host: &dyn SessionMenuHost, t: &Target) -> Vec<Line> {
             .chain(copy_sub)
             .chain([item("export", asks(opencode_i18n::t!("common.export")), !exporting(host, &t.server, &t.id))])
             .chain({
-                let extras = (!t.id.is_empty()).then(|| host.session_row_menu_items(&t.id)).unwrap_or_default();
+                let extras = if t.id.is_empty() { Vec::new() } else { host.session_row_menu_items(&t.id) };
                 let mut rows = Vec::new();
                 if !extras.is_empty() {
                     rows.push(Line::Sep);

@@ -343,6 +343,7 @@ impl Server {
     /// `abort.abort()` (including mid-DNS), resolve/connect/header/per-read timeout.
     /// Returns `true` only on clean completion.
     #[inline]
+    #[allow(clippy::too_many_arguments)]
     pub fn preview_stream(
         &self,
         method: &str,
@@ -365,6 +366,7 @@ impl Server {
         )
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn preview_stream_inner(
         &self,
         method: &str,

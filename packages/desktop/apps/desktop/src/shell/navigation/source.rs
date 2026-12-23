@@ -180,7 +180,7 @@ fn resolve_project_in<'a>(
     *dir_cache.entry((info.project.as_str(), info.directory.as_str())).or_insert_with(|| {
         if !dir.is_empty() {
             let at = |p: &&Project| path::same(path::trim(&p.directory), dir) || has_worktree_at(new_worktree, p, dir);
-            if let Some(p) = proj_by_id.get(info.project.as_str()).copied().filter(&at).or_else(|| projects.iter().find(&at)) {
+            if let Some(p) = proj_by_id.get(info.project.as_str()).copied().filter(at).or_else(|| projects.iter().find(&at)) {
                 return Some(p);
             }
         }

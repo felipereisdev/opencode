@@ -79,10 +79,8 @@ pub(crate) fn advance_clocks(s: &mut App, now_ms: i64) -> bool {
     if *s.kernel.slots.untracked(&NOW_MINUTE) != Some(min) {
         *s.kernel.slots.get_mut(&NOW_MINUTE) = Some(min);
     }
-    let next_sec = match {
-        let clock = s.kernel.slots.untracked(&NOW_SECOND);
-        step_second_clock(clock.state, clock.observed_sec.get(), sec)
-    } {
+    let clock = s.kernel.slots.untracked(&NOW_SECOND);
+    let next_sec = match step_second_clock(clock.state, clock.observed_sec.get(), sec) {
         SecondClockTransition::Noop => None,
         SecondClockTransition::Publish { sec } => Some((SecondClockState::Active { sec }, true)),
         SecondClockTransition::SettleIdle => Some((SecondClockState::Idle, false)),
