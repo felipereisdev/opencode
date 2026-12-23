@@ -57,7 +57,7 @@ it.live("reports full_codemode off by default in releases", () =>
       mcp_apps: false,
       env_secrets: false,
       sidebar_multi_select: false,
-      no_project: false,
+      no_project: true,
       wiki_proactive: false,
       task_import: false,
     })
@@ -73,7 +73,7 @@ it.live("follows the project's opencode.json", () =>
       mcp_apps: false,
       env_secrets: false,
       sidebar_multi_select: false,
-      no_project: false,
+      no_project: true,
       wiki_proactive: false,
       task_import: false,
     })
@@ -102,7 +102,7 @@ it.live("lets OPENCODE_FLAGS override config", () =>
       mcp_apps: false,
       env_secrets: false,
       sidebar_multi_select: false,
-      no_project: false,
+      no_project: true,
       wiki_proactive: false,
       task_import: false,
     })

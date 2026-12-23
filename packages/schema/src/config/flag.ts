@@ -80,5 +80,8 @@ export const optInOnly: ReadonlySet<Key> = new Set([
   "idle_compaction",
 ])
 
+/** Flags that are on in every build, releases included, until `OPENCODE_FLAGS` or config turns them off. */
+export const defaultOn: ReadonlySet<Key> = new Set(["no_project"])
+
 /** Flags that stay off outside local and dev builds, whatever `OPENCODE_FLAGS` or config say. */
 export const localOnly: ReadonlySet<Key> = new Set(["opencode_api"])

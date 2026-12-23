@@ -18,6 +18,7 @@ const lines = [
     "Flags only their own name turns on: `all`, `all_flags` and the build default leave them off.",
     ConfigFlag.optInOnly,
   ),
+  ...list("DEFAULT_ON", "Flags that are on in every build until something turns them off.", ConfigFlag.defaultOn),
   ...list("LOCAL_ONLY", "Flags that stay off outside local and dev builds, whatever turns them on.", ConfigFlag.localOnly),
 ]
 

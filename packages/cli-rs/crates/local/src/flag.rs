@@ -3,7 +3,7 @@
 
 use indexmap::IndexMap;
 
-use crate::generated::flags::{FLAGS, LOCAL_ONLY, OPT_IN_ONLY};
+use crate::generated::flags::{DEFAULT_ON, FLAGS, LOCAL_ONLY, OPT_IN_ONLY};
 
 /// The `OPENCODE_FLAGS` entry that turns on every flag but the opt-in-only ones.
 const WILDCARD: &str = "all";
@@ -38,7 +38,7 @@ pub fn enabled(
 }
 
 /// `flagState`: whether the flag is on, and what decided it. `OPENCODE_FLAGS` (`key` or `-key`, then `all`), then
-/// `experimental.<key>`, then `experimental.all_flags`, then on in `local` and `dev` builds. An opt-in-only flag skips
+/// `experimental.<key>`, then `experimental.all_flags`, then on in `local` and `dev` builds, and in every build for a default-on flag. An opt-in-only flag skips
 /// `all`, `all_flags` and the build default, so only its own name turns it on, and a local-only flag is off outside
 /// local and dev builds whatever sets it.
 pub fn state(
@@ -62,7 +62,7 @@ pub fn state(
     let configured = setting(key).or((!opt_in && setting("all_flags") == Some(true)).then_some(true));
     match configured {
         Some(value) => (value, Source::Config),
-        None => (!opt_in && local, Source::Default),
+        None => (DEFAULT_ON.contains(&key) || (!opt_in && local), Source::Default),
     }
 }
 
