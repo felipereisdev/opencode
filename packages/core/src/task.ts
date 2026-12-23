@@ -1,6 +1,6 @@
 export * as Task from "./task.js"
 
-import { asc, count, eq, inArray, isNotNull } from "drizzle-orm"
+import { asc, count, eq, inArray, isNotNull, sql } from "drizzle-orm"
 import {
   Clock,
   Context,
@@ -23,6 +23,7 @@ import { LayerNode } from "@opencode/util/effect/layer-node"
 import { AppProcess } from "@opencode/util/process"
 import { Agent } from "@opencode/schema/agent"
 import type { Model } from "@opencode/schema/model"
+import { Money } from "@opencode/schema/money"
 import type { ProjectID } from "@opencode/schema/project-id"
 import {
   Attachment,
@@ -52,6 +53,7 @@ import {
   Status,
   Subtask,
   UpdateInput,
+  Usage,
 } from "@opencode/schema/task"
 import { BlobStore } from "./blob-store.js"
 import { Credential } from "./credential.js"
@@ -102,6 +104,7 @@ export {
   Status,
   Subtask,
   UpdateInput,
+  Usage,
 }
 
 export class NotFoundError extends Schema.TaggedError<NotFoundError>()("Task.NotFoundError", { taskID: ID }) {
@@ -253,7 +256,17 @@ type Row = typeof TaskTable.$inferSelect
 
 type Counts = { readonly comments: number; readonly attachments: number }
 
-const toInfo = (row: Row, counts: Counts = { comments: 0, attachments: 0 }): Info => ({
+type UsageRow = {
+  readonly task_id: ID
+  readonly cost: number
+  readonly tokens_input: number
+  readonly tokens_output: number
+  readonly tokens_reasoning: number
+  readonly tokens_cache_read: number
+  readonly tokens_cache_write: number
+}
+
+const toInfo = (row: Row, counts: Counts = { comments: 0, attachments: 0 }, usage?: Usage): Info => ({
   id: row.id,
   projectID: row.project_id,
   directory: row.directory,
@@ -280,6 +293,7 @@ const toInfo = (row: Row, counts: Counts = { comments: 0, attachments: 0 }): Inf
   dependsOn: row.depends_on ?? [],
   comments: counts.comments,
   attachments: counts.attachments,
+  usage,
   time: { created: DateTime.makeUnsafe(row.time_created), updated: DateTime.makeUnsafe(row.time_updated) },
 })
 
@@ -493,10 +507,79 @@ const layer = Layer.effect(
         return (id: ID): Counts => ({ comments: comments.get(id) ?? 0, attachments: attachments.get(id) ?? 0 })
       })
 
+    /** Aggregated cost and tokens per task across its surviving Sessions (own, side Sessions and subagent trees). */
+    const usages = (filter: { readonly taskID?: ID; readonly projectID?: ProjectID } = {}) => {
+      const where =
+        filter.taskID !== undefined
+          ? sql`WHERE id = ${filter.taskID}`
+          : filter.projectID !== undefined
+            ? sql`WHERE project_id = ${filter.projectID}`
+            : sql.empty()
+      return db
+        .all<UsageRow>(
+          sql`WITH RECURSIVE scope(id, session_id, wiki_session_id) AS (
+            SELECT id, session_id, wiki_session_id
+            FROM task
+            ${where}
+          ),
+          seed(task_id, session_id) AS (
+            SELECT id, session_id FROM scope WHERE nullif(session_id, '') IS NOT NULL
+            UNION
+            SELECT id, wiki_session_id FROM scope WHERE nullif(wiki_session_id, '') IS NOT NULL
+            UNION
+            SELECT scope.id, s.id
+            FROM session_v2 s
+            -- CASE short-circuits so json_extract never sees invalid JSON from an unrelated row.
+            JOIN scope ON (CASE WHEN json_valid(s.metadata) THEN json_extract(s.metadata, '$.task') END) = scope.id
+            WHERE s.metadata IS NOT NULL
+          ),
+          tree(task_id, session_id) AS (
+            SELECT task_id, session_id FROM seed
+            UNION
+            SELECT tree.task_id, child.id
+            FROM tree
+            JOIN session_v2 child ON child.parent_id = tree.session_id
+          )
+          SELECT
+            tree.task_id AS task_id,
+            COALESCE(SUM(s.cost), 0) AS cost,
+            COALESCE(SUM(s.tokens_input), 0) AS tokens_input,
+            COALESCE(SUM(s.tokens_output), 0) AS tokens_output,
+            COALESCE(SUM(s.tokens_reasoning), 0) AS tokens_reasoning,
+            COALESCE(SUM(s.tokens_cache_read), 0) AS tokens_cache_read,
+            COALESCE(SUM(s.tokens_cache_write), 0) AS tokens_cache_write
+          FROM tree
+          JOIN session_v2 s ON s.id = tree.session_id
+          GROUP BY tree.task_id`,
+        )
+        .pipe(
+          Effect.orDie,
+          Effect.map(
+            (rows) =>
+              new Map<ID, Usage>(
+                rows.map((entry) => [
+                  entry.task_id,
+                  {
+                    cost: Money.USD.make(entry.cost),
+                    tokens: {
+                      input: entry.tokens_input,
+                      output: entry.tokens_output,
+                      reasoning: entry.tokens_reasoning,
+                      cache: { read: entry.tokens_cache_read, write: entry.tokens_cache_write },
+                    },
+                  },
+                ]),
+              ),
+          ),
+        )
+    }
+
     const get = Effect.fn("Task.get")(function* (id: ID) {
       const found = yield* row(id)
       if (!found) return yield* new NotFoundError({ taskID: id })
-      return toInfo(found, (yield* counts([id]))(id))
+      const of = yield* counts([id])
+      const spent = yield* usages({ taskID: id })
+      return toInfo(found, of(id), spent.get(id))
     })
 
     /** Applies a change to the stored task. Writes are serialized so a run and an API call never interleave. */
@@ -1600,8 +1683,10 @@ const layer = Layer.effect(
         .orderBy(asc(TaskTable.position), asc(TaskTable.time_created))
         .all()
         .pipe(Effect.orDie)
+      if (rows.length === 0) return []
       const of = yield* counts()
-      return rows.map((entry) => toInfo(entry, of(entry.id)))
+      const spent = yield* usages(project ? { projectID: project.id } : {})
+      return rows.map((entry) => toInfo(entry, of(entry.id), spent.get(entry.id)))
     })
 
     const create = Effect.fn("Task.create")(function* (input: CreateInput) {
