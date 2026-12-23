@@ -2208,7 +2208,7 @@ pub fn experimental_task_git_host_delete(input: &ExperimentalTaskGitHostDeleteIn
 
 /// `GET /api/experimental/board/issue` (`task.issue.list`)
 pub fn experimental_task_issue_list(input: &ExperimentalTaskIssueListInput) -> Call<ExperimentalTaskIssueListOutput> {
-    let mut call = Call::new("GET", "/api/experimental/board/issue".to_owned(), Reply::Data, 200, &[400, 401]);
+    let mut call = Call::new("GET", "/api/experimental/board/issue".to_owned(), Reply::Data, 200, &[400, 401, 409]);
     call.query("directory", &input.directory);
     if let Some(value) = &input.search {
         call.query("search", value);
@@ -2229,7 +2229,8 @@ pub fn experimental_task_issue_list(input: &ExperimentalTaskIssueListInput) -> C
 pub fn experimental_task_issue_import(
     input: &ExperimentalTaskIssueImportInput,
 ) -> Call<ExperimentalTaskIssueImportOutput> {
-    let mut call = Call::new("POST", "/api/experimental/board/issue/import".to_owned(), Reply::Data, 200, &[400, 401]);
+    let mut call =
+        Call::new("POST", "/api/experimental/board/issue/import".to_owned(), Reply::Data, 200, &[400, 401, 409]);
     call.object();
     call.field("directory", &input.directory);
     call.field("number", &input.number);

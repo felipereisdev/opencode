@@ -1,6 +1,6 @@
 import { GitHost } from "@opencode/core/git-host"
 import { Task } from "@opencode/core/task"
-import { GitHostConnectionNotFoundError, InvalidRequestError, TaskNotFoundError } from "@opencode/protocol/errors"
+import { GitHostConnectionNotFoundError, InvalidRequestError, TaskNotFoundError, TaskRepositoryError } from "@opencode/protocol/errors"
 import type {
   AttachmentPayload,
   CommentPayload,
@@ -152,7 +152,7 @@ function mapIssueErrors<A>(effect: Effect.Effect<A, Task.InvalidError | Task.Rep
       "Task.InvalidError": (error) => Effect.fail(new InvalidRequestError({ message: error.message, kind: "task" })),
       // The client sends the person to choose the project's repository.
       "Task.RepositoryError": (error) =>
-        Effect.fail(new InvalidRequestError({ message: error.message, kind: "task_repository" })),
+        Effect.fail(new TaskRepositoryError({ message: error.message })),
     }),
   )
 }

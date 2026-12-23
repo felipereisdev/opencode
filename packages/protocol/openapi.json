@@ -16449,6 +16449,16 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "TaskRepositoryError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskRepositoryErrorEncoded"
+                }
+              }
+            }
           }
         },
         "description": "List the open issues of the project's GitHub or GitLab repository, most recently updated first. The repository is the one chosen in the project's settings, or its origin remote. Experimental: may change without compatibility guarantees.",
@@ -16495,6 +16505,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "TaskRepositoryError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskRepositoryErrorEncoded"
                 }
               }
             }
@@ -36177,6 +36197,20 @@
           }
         },
         "required": ["_tag", "taskID", "message"],
+        "additionalProperties": false
+      },
+      "TaskRepositoryErrorEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["TaskRepositoryError"]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": ["_tag", "message"],
         "additionalProperties": false
       },
       "TokenUsage.Info": {

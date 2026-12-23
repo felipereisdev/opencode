@@ -16715,6 +16715,17 @@ impl crate::TaggedError for GitHostConnectionNotFoundError {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct TaskRepositoryError {
+    #[serde(rename = "_tag")]
+    pub tag: String,
+    pub message: String,
+}
+
+impl crate::TaggedError for TaskRepositoryError {
+    const TAG: &'static str = "TaskRepositoryError";
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct WikiNotFoundError {
     #[serde(rename = "_tag")]
     pub tag: String,

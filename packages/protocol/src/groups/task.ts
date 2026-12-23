@@ -2,7 +2,7 @@ import { ProjectID } from "@opencode/schema/project-id"
 import { Task } from "@opencode/schema/task"
 import { Schema } from "effect"
 import { HttpApiEndpoint, HttpApiSchema, OpenApi } from "effect/http-api"
-import { GitHostConnectionNotFoundError, InvalidRequestError, TaskNotFoundError } from "../errors.js"
+import { GitHostConnectionNotFoundError, InvalidRequestError, TaskNotFoundError, TaskRepositoryError } from "../errors.js"
 
 const EXPERIMENTAL = "Experimental: may change without compatibility guarantees."
 const params = { taskID: Task.ID }
@@ -267,7 +267,7 @@ export const TaskEndpoints = [
   HttpApiEndpoint.get("task.issue.list", "/api/experimental/board/issue", {
     query: IssueListQuery,
     success: Schema.Struct({ data: Task.IssuePage }),
-    error: InvalidRequestError,
+    error: [InvalidRequestError, TaskRepositoryError],
   }).annotateMerge(
     annotations(
       "issue.list",
@@ -278,7 +278,7 @@ export const TaskEndpoints = [
   HttpApiEndpoint.post("task.issue.import", "/api/experimental/board/issue/import", {
     payload: IssueImportPayload,
     success,
-    error: InvalidRequestError,
+    error: [InvalidRequestError, TaskRepositoryError],
   }).annotateMerge(
     annotations(
       "issue.import",

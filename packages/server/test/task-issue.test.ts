@@ -35,12 +35,12 @@ it.live("tells a project without a repository apart from other import errors", (
       })
 
     const listed = yield* send(`?directory=${encodeURIComponent(project)}&assigned=true&page=1`)
-    expect(listed.status).toBe(400)
-    expect(listed.body.kind).toBe("task_repository")
+    expect(listed.status).toBe(409)
+    expect(listed.body._tag).toBe("TaskRepositoryError")
     expect(listed.body.message).toContain("git.example")
 
     const imported = yield* send("/import", { method: "POST", body: JSON.stringify({ directory: project, number: 1 }) })
-    expect(imported.status).toBe(400)
-    expect(imported.body.kind).toBe("task_repository")
+    expect(imported.status).toBe(409)
+    expect(imported.body._tag).toBe("TaskRepositoryError")
   }),
 )

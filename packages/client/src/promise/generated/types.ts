@@ -4271,6 +4271,10 @@ export type GitHostConnectionNotFoundError = {
 export const isGitHostConnectionNotFoundError = (value: unknown): value is GitHostConnectionNotFoundError =>
   typeof value === "object" && value !== null && "_tag" in value && value["_tag"] === "GitHostConnectionNotFoundError"
 
+export type TaskRepositoryError = { readonly _tag: "TaskRepositoryError"; readonly message: string }
+export const isTaskRepositoryError = (value: unknown): value is TaskRepositoryError =>
+  typeof value === "object" && value !== null && "_tag" in value && value["_tag"] === "TaskRepositoryError"
+
 export type WikiNotFoundError = { readonly _tag: "WikiNotFoundError"; readonly message: string }
 export const isWikiNotFoundError = (value: unknown): value is WikiNotFoundError =>
   typeof value === "object" && value !== null && "_tag" in value && value["_tag"] === "WikiNotFoundError"

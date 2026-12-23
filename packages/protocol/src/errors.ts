@@ -18,6 +18,13 @@ export class InvalidRequestError extends Schema.TaggedError<InvalidRequestError>
   { httpApiStatus: 400 },
 ) {}
 
+/** The project has no repository to import issues from; the client sends the person to choose one. */
+export class TaskRepositoryError extends Schema.TaggedError<TaskRepositoryError>()(
+  "TaskRepositoryError",
+  { message: Schema.String },
+  { httpApiStatus: 409 },
+) {}
+
 export class RpcError extends Schema.TaggedError<RpcError>()(
   "RpcError",
   {
