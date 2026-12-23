@@ -31,10 +31,6 @@ impl ProjectSwitcherHost for App {
         App::used_projects(self)
     }
 
-    fn other_projects(&self) -> Vec<&Project> {
-        App::other_projects(self)
-    }
-
     fn project_worktrees(&self, id: &str, root: &str) -> Vec<String> {
         App::project_worktrees(self, id, root)
     }

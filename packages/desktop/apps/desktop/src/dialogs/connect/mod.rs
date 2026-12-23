@@ -65,7 +65,7 @@ fn connected_start_dir(s: &App) -> Option<String> {
         .or_else(|| {
             s.home_selected()
                 .or_else(|| s.last_used_project())
-                .or_else(|| s.projects.first())
+                .or_else(|| s.used_projects().into_iter().next())
                 .map(|p| crate::start_location::Here::Page(p.directory.clone()))
         });
     crate::start_location::resolve(s, here)

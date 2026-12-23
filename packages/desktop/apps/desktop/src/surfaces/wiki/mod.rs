@@ -303,10 +303,10 @@ pub fn toggle(s: &mut App, tx: &mut Tx) {
 /// The project the wiki shows: the one picked before while it is still open, else the last used.
 pub fn project_id(s: &App) -> Option<String> {
     let picked = s.kernel.slots.get(&WIKI_STATE).project.as_ref();
-    if let Some(id) = picked.filter(|id| s.projects.iter().any(|p| &p.id == *id)) {
+    if let Some(id) = picked.filter(|id| s.used_projects().iter().any(|p| &p.id == *id)) {
         return Some(id.clone());
     }
-    s.last_used_project().or_else(|| s.projects.first()).map(|p| p.id.clone())
+    s.last_used_project().or_else(|| s.used_projects().into_iter().next()).map(|p| p.id.clone())
 }
 
 pub fn pick_project(s: &mut App, id: String, tx: &mut Tx) {

@@ -736,7 +736,7 @@ impl App {
     /// `+`, ⌘T and New session: a new "New session" draft tab, as Desktop's `openDraft`, where
     /// Settings › New sessions start in says (`start_location`): the server's default directory,
     /// or the open session's or draft's project. On Home and in Settings that's Home's project,
-    /// else a fresh scratch folder when enabled, or the last used or first listed project.
+    /// else a fresh scratch folder when enabled, or the last used or first added project.
     pub fn new_session(&mut self, tx: &mut Tx) {
         let home = self.settings_open() || self.route == Route::Home;
         if home && crate::projects::home::is_verifying(self) {
@@ -748,7 +748,7 @@ impl App {
         } else if home && scratch {
             self.home_selected().map(|p| start_location::Here::Page(p.directory.clone()))
         } else if home {
-            self.home_selected().or_else(|| self.last_used_project()).or_else(|| self.projects.first()).map(|p| start_location::Here::Page(p.directory.clone()))
+            self.home_selected().or_else(|| self.last_used_project()).or_else(|| self.used_projects().into_iter().next()).map(|p| start_location::Here::Page(p.directory.clone()))
         } else {
             match &*self.route {
                 Route::Session { id, .. } => self.session(id).map(|s| start_location::Here::Page(s.directory.clone())),

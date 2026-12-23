@@ -329,7 +329,7 @@ pub fn toggle(s: &mut App, tx: &mut Tx) {
 
 /// The project a new task goes to: the last one used, else the first.
 pub(super) fn default_directory(s: &App) -> Option<String> {
-    s.last_used_project().or_else(|| s.projects.first()).map(|p| p.directory.clone())
+    s.last_used_project().or_else(|| s.used_projects().into_iter().next()).map(|p| p.directory.clone())
 }
 
 pub fn pick_column(s: &mut App, column: Column, tx: &mut Tx) {

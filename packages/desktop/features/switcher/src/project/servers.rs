@@ -36,6 +36,7 @@ pub struct Listed {
     pub hint: Option<String>,
     pub kind: Kind,
     pub used: Vec<Project>,
+    /// The projects this client has not added: never listed, but a session there still names its own.
     pub others: Vec<Project>,
     /// Each drilled project's worktrees.
     pub worktrees: HashMap<String, Vec<String>>,
@@ -117,38 +118,30 @@ pub fn server_rows(host: &dyn ProjectSwitcherHost, q: &str) -> Vec<SwitcherRow> 
 }
 
 /// The projects step across servers, or the other projects (`projectEntries`).
-pub fn project_rows(host: &dyn ProjectSwitcherHost, q: &str, others: bool) -> Vec<SwitcherRow> {
-    let mut all: Vec<(&Listed, &Project, bool)> = Vec::new();
-    for l in host.project_switcher().servers() {
-        all.extend(l.used.iter().map(|p| (l, p, true)));
-        all.extend(l.others.iter().map(|p| (l, p, false)));
-    }
-    // Used first, then by recent activity (`selector.tsx:60-66`).
-    all.sort_by(|a, b| b.2.cmp(&a.2).then(b.1.active.cmp(&a.1.active)));
-    let other_count = all.iter().filter(|(_, _, used)| !used).count();
+pub fn project_rows(host: &dyn ProjectSwitcherHost, q: &str) -> Vec<SwitcherRow> {
+    let mut all: Vec<(&Listed, &Project)> = host.project_switcher().servers().iter().flat_map(|l| l.used.iter().map(move |p| (l, p))).collect();
+    // By recent activity (`selector.tsx:60-66`).
+    all.sort_by_key(|(_, p)| std::cmp::Reverse(p.active));
     let mut out: Vec<SwitcherRow> = all
         .into_iter()
-        .filter(|(_, _, used)| if others { !used } else { *used || !q.is_empty() })
-        .filter(|(l, p, _)| matches_query(q, &[&p.name, &p.directory, if l.kind == Kind::Current { "" } else { &l.name }]))
-        .map(|(l, p, used)| {
+        .filter(|(l, p)| matches_query(q, &[&p.name, &p.directory, if l.kind == Kind::Current { "" } else { &l.name }]))
+        .map(|(l, p)| {
             let drillable = opencode_kit::project::with_project_scope(l.key.as_str(), || project_git(&p.id))
                 || l.worktrees.get(&p.id).is_some_and(|w| !w.is_empty());
-            build_project_row(p, format!("project:{}:{}", l.key, p.directory), used, drillable, Some(l.key.clone()))
+            build_project_row(p, format!("project:{}:{}", l.key, p.directory), drillable, Some(l.key.clone()))
         })
         .collect();
-    if !others {
-        push_project_footer_rows(host, &mut out, q, other_count);
-    }
+    push_project_footer_rows(host, &mut out, q);
     out
 }
 
-pub(super) fn build_project_row(p: &Project, key: String, used: bool, drillable: bool, server: Option<ServerKey>) -> SwitcherRow {
+pub(super) fn build_project_row(p: &Project, key: String, drillable: bool, server: Option<ServerKey>) -> SwitcherRow {
     SwitcherRow {
         key,
         title: p.name.clone(),
         subtitle: p.directory.clone(),
-        section: if used { "Projects" } else { "Other projects" },
-        kind: RowKind::Project { id: p.id.clone(), directory: p.directory.clone(), used, drillable, server },
+        section: "Projects",
+        kind: RowKind::Project { id: p.id.clone(), directory: p.directory.clone(), drillable, server },
     }
 }
 
@@ -179,16 +172,7 @@ pub(super) fn build_worktree_rows(project: &Project, dirs: impl IntoIterator<Ite
     [main, create].into_iter().chain(worktrees).collect()
 }
 
-pub(super) fn push_project_footer_rows(host: &dyn ProjectSwitcherHost, out: &mut Vec<SwitcherRow>, q: &str, other_count: usize) {
-    if q.is_empty() && other_count > 0 {
-        out.push(SwitcherRow {
-            key: "other".into(),
-            title: t!("session.new.location.otherProjects").into(),
-            subtitle: other_count.to_string(),
-            section: "Projects",
-            kind: RowKind::Other { count: other_count },
-        });
-    }
+pub(super) fn push_project_footer_rows(host: &dyn ProjectSwitcherHost, out: &mut Vec<SwitcherRow>, q: &str) {
     let title = t!("navigation.section.noProject");
     if host.offers_scratch() && matches_query(q, &[title]) {
         out.push(SwitcherRow {

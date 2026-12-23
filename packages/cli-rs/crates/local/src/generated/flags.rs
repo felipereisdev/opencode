@@ -45,6 +45,11 @@ pub const OPT_IN_ONLY: &[&str] = &[
     "idle_compaction",
 ];
 
+/// Flags that are on in every build until something turns them off.
+pub const DEFAULT_ON: &[&str] = &[
+    "no_project",
+];
+
 /// Flags that stay off outside local and dev builds, whatever turns them on.
 pub const LOCAL_ONLY: &[&str] = &[
     "opencode_api",

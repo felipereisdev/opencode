@@ -53,7 +53,6 @@ fn devbox() -> RemoteSeed {
         known: Vec::new(),
         indexed: Default::default(),
         used: projects.clone(),
-        other: Vec::new(),
         projects,
     }
 }

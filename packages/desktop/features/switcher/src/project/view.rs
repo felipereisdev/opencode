@@ -77,13 +77,7 @@ pub fn view<H: ProjectSwitcherHost + 'static>(s: &H, p: &Pal, cx: &Cx<H>) -> [El
         content_h += dlg::COMPACT_EMPTY_H;
     }
     let numbered = host.offers_scratch();
-    let mut shown_other_heading = false;
     for (idx, r) in list_rows.iter().enumerate() {
-        if !q.is_empty() && open.mode == StepMode::Projects && r.section == "Other projects" && !shown_other_heading {
-            shown_other_heading = true;
-            list = list.child(dlg::compact_group_heading(p, "psw-other-heading", t!("session.new.location.otherProjects")));
-            content_h += 32.0;
-        }
         // A hairline across the dialog before Add project, and between New worktree and the
         // worktrees (`dialog.tsx:371-382`).
         let after_actions = idx > 0 && matches!(r.kind, RowKind::Worktree { main: false, .. }) && !matches!(list_rows[idx - 1].kind, RowKind::Worktree { main: false, .. });
@@ -120,7 +114,6 @@ pub fn view<H: ProjectSwitcherHost + 'static>(s: &H, p: &Pal, cx: &Cx<H>) -> [El
 fn step_meta(mode: &StepMode) -> (&'static str, Option<&'static str>) {
     match mode {
         StepMode::Projects => (t!("session.new.project.search"), None),
-        StepMode::Others => (t!("session.new.project.other.search"), None),
         StepMode::Servers => (t!("session.new.location.servers.search"), None),
         StepMode::Branches { .. } => (t!("session.new.workspace.branch.search.placeholder"), Some(t!("session.new.workspace.runIn"))),
         StepMode::Worktrees { .. } => (t!("session.new.workspace.search.placeholder"), Some(t!("session.new.workspace.runIn"))),
@@ -163,7 +156,6 @@ fn draw_row<H: ProjectSwitcherHost + 'static>(s: &H, p: &Pal, r: &SwitcherRow, a
         .on_press(move |s: &mut H, tx: &mut Tx| super::choose(s, &key, tx));
     match &r.kind {
         RowKind::Add => line.children(multi.then(|| drill(p, "psw-drill-servers", t!("session.new.location.servers"), |s: &mut H, tx: &mut Tx| super::choose(s, "+add", tx)))),
-        RowKind::Other { .. } => line.child(drill(p, "psw-drill-other", t!("session.new.location.otherProjects"), |s: &mut H, tx: &mut Tx| super::choose(s, "other", tx))),
         RowKind::Project { id, drillable: true, server, .. } => {
             let (pid, server, key) = (id.clone(), server.clone(), r.key.clone());
             let button = drill(p, &format!("psw-drill-{id}"), t!("session.new.location.worktrees"), move |s: &mut H, tx: &mut Tx| {
@@ -176,7 +168,7 @@ fn draw_row<H: ProjectSwitcherHost + 'static>(s: &H, p: &Pal, r: &SwitcherRow, a
 }
 
 fn row_main(s: &dyn ProjectSwitcherHost, p: &Pal, r: &SwitcherRow, q: &str, w: f32) -> El {
-    let option = matches!(r.kind, RowKind::Other { .. } | RowKind::Add);
+    let option = r.kind == RowKind::Add;
     let title_ink = if option { p.muted } else { p.text };
     let title = dlg::highlight_folded(&r.title, q, UI, title_ink, p.accent);
     let description = |t: &str| dlg::highlight_folded(t, q, UI, p.faint, p.accent).grow(1.0).shrink().min_w(0.0);
@@ -221,10 +213,6 @@ fn row_main(s: &dyn ProjectSwitcherHost, p: &Pal, r: &SwitcherRow, q: &str, w: f
             main.child(icon(glyph, 16.0).color(p.icon_muted))
                 .child(row().key("text").grow(1.0).shrink().min_w(0.0).gap(6.0).center_y().child(named(title, 0.6)).child(description(&r.subtitle)))
         }
-        RowKind::Other { count } => main
-            .child(icon(&ic::MENU, 16.0).color(p.icon_muted))
-            .child(title.shrink().min_w(0.0))
-            .child(text(count.to_string()).font(UI.features("\"tnum\"")).color(p.faint)),
         RowKind::NoProject => main
             .child(icon(&DASHED_SQUARE, 16.0).color(p.icon_muted))
             .child(title.shrink().min_w(0.0))

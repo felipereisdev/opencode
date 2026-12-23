@@ -30,7 +30,7 @@ const document = (experimental?: ConstructorParameters<typeof ConfigExperimental
     info: new Info(experimental === undefined ? {} : { experimental: new ConfigExperimental.Info(experimental) }),
   })
 
-// Build defaults and both wildcards leave opt-in flags off.
+// Build defaults and both wildcards leave opt-in flags off, and no build default turns default-on flags off.
 const every = (
   state: Flag.State,
   local: Flag.State = { enabled: false, source: "default" },
@@ -42,6 +42,7 @@ const every = (
   model_speeds: { enabled: false, source: "default" },
   idle_compaction: { enabled: false, source: "default" },
   opencode_api: local,
+  ...(state.source === "default" ? { no_project: { enabled: true, source: "default" } } : {}),
 })
 
 describe("Flag.resolve", () => {
@@ -73,6 +74,14 @@ describe("Flag.resolve", () => {
       })
     },
   )
+
+  test("no_project defaults to on in every build, and OPENCODE_FLAGS and config turn it off", () => {
+    const resolve = (overrides?: string, experimental?: { no_project?: boolean }) =>
+      Flag.resolve({ entries: experimental ? [document(experimental)] : [], channel: "latest", overrides }).no_project
+    expect(resolve()).toEqual({ enabled: true, source: "default" })
+    expect(resolve("-no_project")).toEqual({ enabled: false, source: "env" })
+    expect(resolve(undefined, { no_project: false })).toEqual({ enabled: false, source: "config" })
+  })
 
   test("opencode_api defaults to on in local and dev builds and stays unavailable in releases", () => {
     const resolve = (channel: string, overrides?: string, experimental?: { opencode_api?: boolean }) =>
