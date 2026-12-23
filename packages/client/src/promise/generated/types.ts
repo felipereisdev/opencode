@@ -480,6 +480,8 @@ export type TaskDescribe = { state: "running" | "failed"; error?: string }
 
 export type TaskMode = "direct" | "split"
 
+export type TaskRun = "orchestrated" | "direct"
+
 export type TaskSubtaskState = "pending" | "implementing" | "reviewing" | "succeeded" | "failed"
 
 export type TaskCommentID = string
@@ -2976,6 +2978,7 @@ export type TaskInfo = {
   error?: string
   describe?: TaskDescribe
   sizing?: TaskSizing
+  run?: TaskRun
   plan?: string
   subtasks: Array<TaskSubtask>
   report?: string
@@ -5797,7 +5800,10 @@ export type ExperimentalTaskUpdateInput = {
 
 export type ExperimentalTaskUpdateOutput = { data: TaskInfo }["data"]
 
-export type ExperimentalTaskStartInput = { readonly taskID: string }
+export type ExperimentalTaskStartInput = {
+  readonly taskID: string
+  readonly run?: ("orchestrated" | "direct") | undefined
+}
 
 export type ExperimentalTaskStartOutput = { data: TaskInfo }["data"]
 

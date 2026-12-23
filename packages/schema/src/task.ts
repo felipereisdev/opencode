@@ -43,6 +43,13 @@ export interface Stages extends Schema.Schema.Type<typeof Stages> {}
 export const Mode = Schema.Literals(["direct", "split"]).annotate({ identifier: "Task.Mode" })
 export type Mode = typeof Mode.Type
 
+/**
+ * How Start runs the task. `orchestrated` is the board's pipeline: plan, implement, review and QA, through the
+ * orchestrator Session. `direct` skips those stages: one Session solves what the task asks, then the board publishes.
+ */
+export const Run = Schema.Literals(["orchestrated", "direct"]).annotate({ identifier: "Task.Run" })
+export type Run = typeof Run.Type
+
 /** Who chose the mode: Jev, judging the task before the plan, or the planning agent when Jev could not tell. */
 export const Sizing = Schema.Struct({
   mode: Mode,
@@ -130,6 +137,8 @@ export const Info = Schema.Struct({
   error: Schema.String.pipe(optional),
   describe: Describe.pipe(optional),
   sizing: Sizing.pipe(optional),
+  /** How Start ran the task. Absent until it starts; a task started before this field is orchestrated. */
+  run: Run.pipe(optional),
   /** The approved plan, as the planning agent wrote it. */
   plan: Schema.String.pipe(optional),
   /** The plan's subtasks, in order. Empty unless the task is split. */
@@ -153,6 +162,12 @@ export const CreateInput = Schema.Struct({
   describe: Schema.Boolean.pipe(optional),
 }).annotate({ identifier: "Task.CreateInput" })
 export interface CreateInput extends Schema.Schema.Type<typeof CreateInput> {}
+
+export const StartInput = Schema.Struct({
+  /** How to run the task. Absent starts orchestrated, unless the task already chose a run. */
+  run: Run.pipe(optional),
+}).annotate({ identifier: "Task.StartInput" })
+export interface StartInput extends Schema.Schema.Type<typeof StartInput> {}
 
 export const UpdateInput = Schema.Struct({
   title: Schema.String.check(Schema.isMinLength(1)).pipe(optional),

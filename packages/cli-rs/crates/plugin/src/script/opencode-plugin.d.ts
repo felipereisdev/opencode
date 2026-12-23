@@ -4508,6 +4508,7 @@ declare module "opencode:plugin" {
     error?: string
     describe?: TaskDescribe
     sizing?: TaskSizing
+    run?: TaskRun
     plan?: string
     subtasks: TaskSubtask[]
     report?: string
@@ -4535,6 +4536,8 @@ declare module "opencode:plugin" {
     url: string
     number?: number
   }
+
+  export type TaskRun = "orchestrated" | "direct"
 
   export type TaskSettings = {
     orchestratorModel?: ModelRef
@@ -5854,6 +5857,7 @@ declare module "opencode:plugin" {
         }
         start: (input: {
           taskID: string
+          run?: TaskRun
         }) => Promise<TaskInfo>
         stop: (input: {
           taskID: string

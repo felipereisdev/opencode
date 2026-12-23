@@ -2,7 +2,7 @@
 //! the subtasks with their state and commit, then the plan the planning agent wrote.
 
 use opencode_i18n::t;
-use opencode_kit::model::{SubtaskState, TaskInfo, TaskMode, TaskSubtask};
+use opencode_kit::model::{SubtaskState, TaskInfo, TaskMode, TaskRun, TaskSubtask};
 use opencode_ui::palette::{Pal, kit};
 use rune::{Cursor, El, TextStyle, Tx, col, icon, row, spacer, text};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant};
@@ -22,13 +22,16 @@ pub fn view(s: &App, p: &Pal, task: &TaskInfo, inner: f32) -> El {
     }
     match task.plan.as_deref() {
         Some(src) => out.child(col().w_full().gap(8.0).child(text(t!("board.plan.heading")).role("heading").level(2).font(HEADING).color(p.text)).child(super::editor::markdown(s, p, src, inner))),
+        None if task.run == Some(TaskRun::Direct) => out,
         None => out.child(text(t!("board.plan.empty")).font(BODY).color(p.muted)),
     }
 }
 
 /// How the task runs and who chose it.
 fn mode(p: &Pal, task: &TaskInfo) -> El {
-    let words = match &task.sizing {
+    let words = if task.run == Some(TaskRun::Direct) {
+        t!("board.plan.directRun").to_owned()
+    } else { match &task.sizing {
         None => t!("board.plan.unsized").to_owned(),
         Some(sizing) => {
             let how = match sizing.mode {
@@ -42,7 +45,7 @@ fn mode(p: &Pal, task: &TaskInfo) -> El {
             };
             format!("{how} {who}")
         }
-    };
+    } };
     row()
         .key("board-plan-mode")
         .w_full()

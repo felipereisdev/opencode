@@ -199,8 +199,18 @@ impl Server {
 
     /// `POST /api/experimental/task/:id/{start,approve,stop}`.
     pub async fn task_action(&self, id: &str, action: TaskAction) -> Result<Option<TaskInfo>, WireError> {
+        self.task_action_run(id, action, None).await
+    }
+
+    /// Start a task in `run` (`orchestrated` or `direct`). Other actions ignore `run`.
+    pub async fn task_action_run(&self, id: &str, action: TaskAction, run: Option<&str>) -> Result<Option<TaskInfo>, WireError> {
         let path = format!("/api/experimental/task/{}/{}", encode_component(id), action.path());
-        self.write("POST", &path, None).await.map(|v| model::parse_task(&v))
+        let body = match (action, run) {
+            (TaskAction::Start, Some(run)) => Some(json!({ "run": run })),
+            (TaskAction::Start, None) => Some(json!({})),
+            _ => None,
+        };
+        self.write("POST", &path, body).await.map(|v| model::parse_task(&v))
     }
 
     /// `DELETE /api/experimental/task/:id` (`experimental.task.delete`, 204).

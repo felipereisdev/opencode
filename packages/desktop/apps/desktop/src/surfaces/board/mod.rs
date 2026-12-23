@@ -53,7 +53,16 @@ pub const COLUMNS: [Column; 4] = [Column::Todo, Column::Progress, Column::Review
 
 impl Column {
     /// Where `task` sits: stages before review are "in progress", review and QA "in review".
+    /// A direct run has no stages: it stays in progress until it is ready to publish.
     pub fn of(task: &TaskInfo) -> Self {
+        if task.run == Some(opencode_kit::model::TaskRun::Direct) {
+            return match task.status {
+                TaskStatus::Todo | TaskStatus::Queued => Self::Todo,
+                TaskStatus::Done => Self::Done,
+                TaskStatus::AwaitingPublish | TaskStatus::Publishing => Self::Review,
+                _ => Self::Progress,
+            };
+        }
         let late = matches!(task.stage, Some(TaskStage::Review | TaskStage::Qa) | None);
         match task.status {
             TaskStatus::Todo | TaskStatus::Queued if task.stages[0] == TaskStageState::Pending => Self::Todo,
@@ -425,6 +434,10 @@ pub fn delete_attachment(s: &mut App, attachment: &str, tx: &mut Tx) {
 
 pub fn act(s: &mut App, id: &str, action: TaskAction, tx: &mut Tx) {
     source::act(s, id, action, tx);
+}
+
+pub fn start(s: &mut App, id: &str, run: &'static str, tx: &mut Tx) {
+    source::start(s, id, TaskAction::Start, Some(run), tx);
 }
 
 pub fn delete(s: &mut App, id: &str, tx: &mut Tx) {

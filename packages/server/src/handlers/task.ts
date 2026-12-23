@@ -7,6 +7,7 @@ import type {
   ListQuery,
   ProjectSettingsPayload,
   SettingsPayload,
+  StartPayload,
   UpdatePayload,
 } from "@opencode/protocol/groups/task"
 import type { ProjectID } from "@opencode/schema/project-id"
@@ -37,8 +38,8 @@ export const makeTask = Effect.gen(function* () {
         Effect.map((data) => ({ data })),
         mapErrors,
       ),
-    start: (id: Task.ID) =>
-      tasks.start(id).pipe(
+    start: (id: Task.ID, payload: StartPayload) =>
+      tasks.start(id, payload).pipe(
         Effect.map((data) => ({ data })),
         mapErrors,
       ),

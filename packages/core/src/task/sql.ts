@@ -28,6 +28,7 @@ export const TaskTable = sqliteTable(
     error: text(),
     describe: text({ mode: "json" }).$type<Task.Describe>(),
     sizing: text({ mode: "json" }).$type<Task.Sizing>(),
+    run: text().$type<Task.Run>(),
     plan: text(),
     subtasks: text({ mode: "json" }).$type<ReadonlyArray<Task.Subtask>>(),
     report: text(),

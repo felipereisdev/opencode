@@ -2,8 +2,8 @@
 //! with `--scene board --snap`.
 
 use opencode_kit::model::{
-    SubtaskState, TaskAttachment, TaskAuthor, TaskComment, TaskInfo, TaskMode, TaskSizing, TaskStage, TaskStageState as S, TaskStatus,
-    TaskSubtask,
+    SubtaskState, TaskAttachment, TaskAuthor, TaskComment, TaskInfo, TaskMode, TaskRun, TaskSizing, TaskStage, TaskStageState as S,
+    TaskStatus, TaskSubtask,
 };
 use opencode_kit::servers::ServerKey;
 
@@ -33,6 +33,7 @@ fn task(id: &str, title: &str, project: (&str, &str), status: TaskStatus, stage:
         model: None,
         describe: None,
         sizing: None,
+        run: None,
         plan: None,
         subtasks: Vec::new(),
         comments: 0,
@@ -58,8 +59,12 @@ pub(in crate::surfaces) fn setup_default(s: &mut App) {
         task("tsk_f", "Retry webhook deliveries with backoff", pick(1), T::Failed, Some(TaskStage::Review), [S::Succeeded, S::Succeeded, S::Failed, S::Pending]),
         task("tsk_g", "Show branch name in the session header", pick(0), T::AwaitingPublish, None, [S::Succeeded; 4]),
         task("tsk_h", "Remove the legacy onboarding flow", pick(1), T::Done, None, [S::Succeeded; 4]),
+        task("tsk_i", "Rename the health check endpoint", pick(0), T::Running, None, [S::Pending; 4]),
     ];
     let mut tasks = tasks;
+    if let Some(task) = tasks.iter_mut().find(|t| t.id == "tsk_i") {
+        task.run = Some(TaskRun::Direct);
+    }
     if let Some(task) = tasks.iter_mut().find(|t| t.id == "tsk_e") {
         task.sizing = Some(TaskSizing { mode: TaskMode::Split, by_jev: true, detail: Some("split 84%".to_owned()) });
         task.subtasks = vec![
