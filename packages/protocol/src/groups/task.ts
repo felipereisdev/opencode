@@ -2,12 +2,12 @@ import { ProjectID } from "@opencode/schema/project-id"
 import { Task } from "@opencode/schema/task"
 import { Schema } from "effect"
 import { HttpApiEndpoint, HttpApiSchema, OpenApi } from "effect/http-api"
-import { GitLabConnectionNotFoundError, InvalidRequestError, TaskNotFoundError } from "../errors.js"
+import { GitHostConnectionNotFoundError, InvalidRequestError, TaskNotFoundError } from "../errors.js"
 
 const EXPERIMENTAL = "Experimental: may change without compatibility guarantees."
 const params = { taskID: Task.ID }
 const errors = [TaskNotFoundError, InvalidRequestError] as const
-const gitlabErrors = [GitLabConnectionNotFoundError, InvalidRequestError] as const
+const gitHostErrors = [GitHostConnectionNotFoundError, InvalidRequestError] as const
 const success = Schema.Struct({ data: Task.Info })
 const annotations = (identifier: string, summary: string, description: string) =>
   OpenApi.annotations({
@@ -38,15 +38,15 @@ export type SettingsPayload = typeof SettingsPayload.Type
 export const ProjectSettingsPayload = Task.ProjectSettingsInput.annotate({ identifier: "Task.ProjectSettingsPayload" })
 export type ProjectSettingsPayload = typeof ProjectSettingsPayload.Type
 
-export const GitLabConnectionCreatePayload = Task.GitLabConnectionCreateInput.annotate({
-  identifier: "Task.GitLabConnectionCreatePayload",
+export const GitHostConnectionCreatePayload = Task.GitHostConnectionCreateInput.annotate({
+  identifier: "Task.GitHostConnectionCreatePayload",
 })
-export type GitLabConnectionCreatePayload = typeof GitLabConnectionCreatePayload.Type
+export type GitHostConnectionCreatePayload = typeof GitHostConnectionCreatePayload.Type
 
-export const GitLabConnectionUpdatePayload = Task.GitLabConnectionUpdateInput.annotate({
-  identifier: "Task.GitLabConnectionUpdatePayload",
+export const GitHostConnectionUpdatePayload = Task.GitHostConnectionUpdateInput.annotate({
+  identifier: "Task.GitHostConnectionUpdatePayload",
 })
-export type GitLabConnectionUpdatePayload = typeof GitLabConnectionUpdatePayload.Type
+export type GitHostConnectionUpdatePayload = typeof GitHostConnectionUpdatePayload.Type
 
 export const ListQuery = Schema.Struct({
   directory: Schema.String.pipe(Schema.optional).annotate({
@@ -208,40 +208,40 @@ export const TaskEndpoints = [
       "Change a project's own models, which override the board's role by role. Null clears an override.",
     ),
   ),
-  HttpApiEndpoint.get("task.gitlab.list", "/api/experimental/board/gitlab", {
-    success: Schema.Struct({ data: Schema.Array(Task.GitLabConnection) }),
-    error: gitlabErrors,
+  HttpApiEndpoint.get("task.gitHost.list", "/api/experimental/board/git-host", {
+    success: Schema.Struct({ data: Schema.Array(Task.GitHostConnection) }),
+    error: gitHostErrors,
   }).annotateMerge(
-    annotations("gitlab.list", "List GitLab connections", "List saved GitLab instances for publishing board tasks."),
+    annotations("gitHost.list", "List git host connections", "List saved GitHub and GitLab hosts for board tasks."),
   ),
-  HttpApiEndpoint.post("task.gitlab.create", "/api/experimental/board/gitlab", {
-    payload: GitLabConnectionCreatePayload,
-    success: Schema.Struct({ data: Task.GitLabConnection }),
-    error: gitlabErrors,
-  }).annotateMerge(
-    annotations(
-      "gitlab.create",
-      "Add GitLab connection",
-      "Test a personal access token against a GitLab instance and save the connection. The token is never returned.",
-    ),
-  ),
-  HttpApiEndpoint.patch("task.gitlab.update", "/api/experimental/board/gitlab/:connectionID", {
-    params: { connectionID: Task.GitLabConnectionID },
-    payload: GitLabConnectionUpdatePayload,
-    success: Schema.Struct({ data: Task.GitLabConnection }),
-    error: gitlabErrors,
+  HttpApiEndpoint.post("task.gitHost.create", "/api/experimental/board/git-host", {
+    payload: GitHostConnectionCreatePayload,
+    success: Schema.Struct({ data: Task.GitHostConnection }),
+    error: gitHostErrors,
   }).annotateMerge(
     annotations(
-      "gitlab.update",
-      "Update GitLab connection",
-      "Rename a GitLab connection or replace its token after verifying it.",
+      "gitHost.create",
+      "Add git host connection",
+      "Test a personal access token against a GitHub or GitLab host and save the connection. The token is never returned.",
     ),
   ),
-  HttpApiEndpoint.delete("task.gitlab.delete", "/api/experimental/board/gitlab/:connectionID", {
-    params: { connectionID: Task.GitLabConnectionID },
+  HttpApiEndpoint.patch("task.gitHost.update", "/api/experimental/board/git-host/:connectionID", {
+    params: { connectionID: Task.GitHostConnectionID },
+    payload: GitHostConnectionUpdatePayload,
+    success: Schema.Struct({ data: Task.GitHostConnection }),
+    error: gitHostErrors,
+  }).annotateMerge(
+    annotations(
+      "gitHost.update",
+      "Update git host connection",
+      "Rename a git host connection or replace its token after verifying it.",
+    ),
+  ),
+  HttpApiEndpoint.delete("task.gitHost.delete", "/api/experimental/board/git-host/:connectionID", {
+    params: { connectionID: Task.GitHostConnectionID },
     success: HttpApiSchema.NoContent,
-    error: gitlabErrors,
+    error: gitHostErrors,
   }).annotateMerge(
-    annotations("gitlab.delete", "Remove GitLab connection", "Remove a saved GitLab connection and its token."),
+    annotations("gitHost.delete", "Remove git host connection", "Remove a saved git host connection and its token."),
   ),
 ] as const

@@ -36,10 +36,10 @@ import {
   CommentID,
   CommentInput,
   CreateInput,
-  GitLabConnection,
-  GitLabConnectionCreateInput,
-  GitLabConnectionID,
-  GitLabConnectionUpdateInput,
+  GitHostConnection,
+  GitHostConnectionCreateInput,
+  GitHostConnectionID,
+  GitHostConnectionUpdateInput,
   Host,
   ID,
   Info,
@@ -82,7 +82,7 @@ import { Jev } from "./task/jev.js"
 import { TaskOrchestration } from "./task/orchestration.js"
 import * as Prompts from "./task/prompts.js"
 import { TaskPrWatch } from "./task/pr-watch.js"
-import { PullRequestHost } from "./task/pull-request.js"
+import type { PullRequestHost } from "./task/pull-request.js"
 import {
   type Autopilot,
   type StoredPullRequest,
@@ -104,10 +104,10 @@ export {
   CommentID,
   CommentInput,
   CreateInput,
-  GitLabConnection,
-  GitLabConnectionCreateInput,
-  GitLabConnectionID,
-  GitLabConnectionUpdateInput,
+  GitHostConnection,
+  GitHostConnectionCreateInput,
+  GitHostConnectionID,
+  GitHostConnectionUpdateInput,
   Host,
   ID,
   Info,
@@ -1115,7 +1115,7 @@ const layer = Layer.effect(
           ...(pr.host !== undefined ? { host: pr.host } : {}),
         }
         const enabled = yield* prWatchEnabled(task)
-        const reader = enabled ? PullRequestHost.readerFor(pr.url, exec) : undefined
+        const reader = enabled ? yield* gitHost.readerFor(pr.url) : undefined
         if (!reader) return { pull_request: base, pr_watch: null }
         const now = yield* Clock.currentTimeMillis
         return {
@@ -1247,7 +1247,7 @@ const layer = Layer.effect(
       Effect.gen(function* () {
         if (trigger.failedChecks.length === 0 || !task.pullRequest)
           return [] as ReadonlyArray<PullRequestHost.FailureLog>
-        const reader = PullRequestHost.readerFor(task.pullRequest.url, exec)
+        const reader = yield* gitHost.readerFor(task.pullRequest.url)
         if (!reader) return [] as ReadonlyArray<PullRequestHost.FailureLog>
         const checks: ReadonlyArray<PullRequestHost.CheckRun> = trigger.failedChecks.map((check) => ({
           id: check.id,
@@ -2063,7 +2063,7 @@ const layer = Layer.effect(
       if (!options?.force && watch.nextPollAt > now) return
       const info = toInfo(entry)
       if (!(yield* prWatchEnabled(info))) return
-      const reader = PullRequestHost.readerFor(pr.url, exec)
+      const reader = yield* gitHost.readerFor(pr.url)
       if (!reader) return
       const ref: PullRequestHost.Ref = { url: pr.url, directory: entry.directory, base: entry.base ?? undefined }
       const readResult = yield* reader.read(ref).pipe(Effect.result)

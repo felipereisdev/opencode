@@ -2,7 +2,7 @@
 //! with `--scene board --snap`.
 
 use opencode_kit::model::{
-    GitLabConnection, SubtaskState, TaskAttachment, TaskAuthor, TaskComment, TaskHost, TaskInfo, TaskKind, TaskMode,
+    GitHostConnection, SubtaskState, TaskAttachment, TaskAuthor, TaskComment, TaskHost, TaskInfo, TaskKind, TaskMode,
     TaskPullRequestChecks, TaskPullRequestState, TaskRun, TaskSizing, TaskStage, TaskStageState as S, TaskStatus,
     TaskSubtask, TaskUsage, Tokens,
 };
@@ -369,7 +369,7 @@ pub(in crate::surfaces) fn setup_settings(s: &mut App) {
         jev_key: false,
     });
     st.settings.wiki = Some(opencode_kit::model::WikiSettings { auto_curate: false });
-    st.settings.gitlab.load = super::gitlab::Load::Loaded(Vec::new());
+    st.settings.git_hosts.load = super::git_hosts::Load::Loaded(Vec::new());
     crate::session::meta::flags::set_fixture(s, None, "wiki_proactive", true);
     s.open_settings_at(opencode_feature_settings::pages::Page::Plugin(super::source::SETTINGS_PAGE.to_owned()));
 }
@@ -523,99 +523,103 @@ pub(in crate::surfaces) fn setup_detail_gitlab(s: &mut App) {
     open_other(s, "tsk_k");
 }
 
-fn gitlab_conn(id: &str, name: &str, url: &str, username: &str) -> GitLabConnection {
-    GitLabConnection { id: id.to_owned(), name: name.to_owned(), url: url.to_owned(), username: username.to_owned() }
+fn git_host_conn(id: &str, provider: TaskHost, name: &str, url: &str, username: &str) -> GitHostConnection {
+    GitHostConnection { id: id.to_owned(), provider, name: name.to_owned(), url: url.to_owned(), username: username.to_owned() }
 }
 
-fn setup_settings_gitlab(s: &mut App, connections: Vec<GitLabConnection>, editor: super::gitlab::Editor) {
+fn setup_settings_git_hosts(s: &mut App, connections: Vec<GitHostConnection>, editor: super::git_hosts::Editor) {
     setup_settings(s);
     let st = s.kernel.slots.get_mut(&BOARD_STATE);
-    st.settings.gitlab.load = super::gitlab::Load::Loaded(connections);
-    st.settings.gitlab.editor = editor;
-    st.settings.scroll = super::SettingsScroll::GitLab;
+    st.settings.git_hosts.load = super::git_hosts::Load::Loaded(connections);
+    st.settings.git_hosts.editor = editor;
+    st.settings.scroll = super::SettingsScroll::GitHosts;
 }
 
-/// Settings › Board › GitLab with no saved connections.
-pub(in crate::surfaces) fn setup_settings_gitlab_empty(s: &mut App) {
-    setup_settings_gitlab(s, Vec::new(), super::gitlab::Editor::Closed);
+/// Settings › Board › Git hosts with no saved connections.
+pub(in crate::surfaces) fn setup_settings_git_hosts_empty(s: &mut App) {
+    setup_settings_git_hosts(s, Vec::new(), super::git_hosts::Editor::Closed);
 }
 
-/// Settings › Board › GitLab with one saved connection.
-pub(in crate::surfaces) fn setup_settings_gitlab_one(s: &mut App) {
-    setup_settings_gitlab(
+/// Settings › Board › Git hosts with one saved connection.
+pub(in crate::surfaces) fn setup_settings_git_hosts_one(s: &mut App) {
+    setup_settings_git_hosts(
         s,
-        vec![gitlab_conn("glc_1", "Client Alpha", "https://gitlab.alpha.example", "alice")],
-        super::gitlab::Editor::Closed,
+        vec![git_host_conn("ghc_1", TaskHost::GitHub, "GitHub", "https://github.com", "alice")],
+        super::git_hosts::Editor::Closed,
     );
 }
 
-/// Settings › Board › GitLab with multiple saved connections (SaaS, subpath/port, internal).
-pub(in crate::surfaces) fn setup_settings_gitlab_many(s: &mut App) {
-    setup_settings_gitlab(
+/// Settings › Board › Git hosts with multiple saved GitHub and GitLab connections.
+pub(in crate::surfaces) fn setup_settings_git_hosts_many(s: &mut App) {
+    setup_settings_git_hosts(
         s,
         vec![
-            gitlab_conn("glc_1", "GitLab.com", "https://gitlab.com", "dev-ops"),
-            gitlab_conn("glc_2", "Work Self-Hosted", "https://git.corp.example:8443/gitlab", "a.silva"),
-            gitlab_conn("glc_3", "Client Beta Internal", "https://gitlab.beta-internal.example", "release-bot"),
+            git_host_conn("ghc_1", TaskHost::GitHub, "GitHub", "https://github.com", "octocat"),
+            git_host_conn("ghc_2", TaskHost::GitLab, "Work Self-Hosted", "https://git.corp.example:8443/gitlab", "a.silva"),
+            git_host_conn("ghc_3", TaskHost::GitHub, "Enterprise GitHub", "https://github.corp.example", "release-bot"),
         ],
-        super::gitlab::Editor::Closed,
+        super::git_hosts::Editor::Closed,
     );
 }
 
-/// Settings › Board › GitLab with the Add form testing a token over http://.
-pub(in crate::surfaces) fn setup_settings_gitlab_testing(s: &mut App) {
-    setup_settings_gitlab(
+/// Settings › Board › Git hosts with the Add form testing a token over http://.
+pub(in crate::surfaces) fn setup_settings_git_hosts_testing(s: &mut App) {
+    setup_settings_git_hosts(
         s,
-        vec![gitlab_conn("glc_1", "Client Alpha", "https://gitlab.alpha.example", "alice")],
-        super::gitlab::Editor::Adding(Box::new(super::gitlab::AddDraft {
+        vec![git_host_conn("ghc_1", TaskHost::GitHub, "GitHub", "https://github.com", "alice")],
+        super::git_hosts::Editor::Adding(Box::new(super::git_hosts::AddDraft {
+            provider: TaskHost::GitLab,
             name: rune::TextEdit::new("Local GitLab"),
             url: rune::TextEdit::new("http://gitlab.local:8080"),
             token: rune::TextEdit::new("glpat-example-redacted"),
-            submit: super::gitlab::Submit::Testing,
+            submit: super::git_hosts::Submit::Testing,
         })),
     );
 }
 
-/// Settings › Board › GitLab with the Add form showing the unencrypted http:// warning while editing.
-pub(in crate::surfaces) fn setup_settings_gitlab_http(s: &mut App) {
-    setup_settings_gitlab(
+/// Settings › Board › Git hosts with the Add form showing the unencrypted http:// warning while editing.
+pub(in crate::surfaces) fn setup_settings_git_hosts_http(s: &mut App) {
+    setup_settings_git_hosts(
         s,
         Vec::new(),
-        super::gitlab::Editor::Adding(Box::new(super::gitlab::AddDraft {
+        super::git_hosts::Editor::Adding(Box::new(super::git_hosts::AddDraft {
+            provider: TaskHost::GitLab,
             name: rune::TextEdit::new("Internal Mirror"),
             url: rune::TextEdit::new("http://gitlab.internal.example:8080"),
             token: rune::TextEdit::new("glpat-example-redacted"),
-            submit: super::gitlab::Submit::Editing,
+            submit: super::git_hosts::Submit::Editing,
         })),
     );
 }
 
-/// Settings › Board › GitLab with the Add form showing a refused token error inline.
-pub(in crate::surfaces) fn setup_settings_gitlab_refused(s: &mut App) {
-    setup_settings_gitlab(
+/// Settings › Board › Git hosts with the Add form showing a refused token error inline.
+pub(in crate::surfaces) fn setup_settings_git_hosts_refused(s: &mut App) {
+    setup_settings_git_hosts(
         s,
-        vec![gitlab_conn("glc_1", "Client Alpha", "https://gitlab.alpha.example", "alice")],
-        super::gitlab::Editor::Adding(Box::new(super::gitlab::AddDraft {
-            name: rune::TextEdit::new("Work GitLab"),
-            url: rune::TextEdit::new("https://gitlab.work.example"),
-            token: rune::TextEdit::new("glpat-invalid-example"),
-            submit: super::gitlab::Submit::Error(
-                "The GitLab token was refused. Check that it is valid and has the api scope.".to_owned(),
+        vec![git_host_conn("ghc_1", TaskHost::GitLab, "Client Alpha", "https://gitlab.alpha.example", "alice")],
+        super::git_hosts::Editor::Adding(Box::new(super::git_hosts::AddDraft {
+            provider: TaskHost::GitHub,
+            name: rune::TextEdit::new("GitHub"),
+            url: rune::TextEdit::new("https://github.com"),
+            token: rune::TextEdit::new("ghp_invalid_example"),
+            submit: super::git_hosts::Submit::Error(
+                "GitHub refused the token. Check that it is valid and has the required permissions.".to_owned(),
             ),
         })),
     );
 }
 
-/// Settings › Board › GitLab with the Add form showing an unreachable host / VPN error inline.
-pub(in crate::surfaces) fn setup_settings_gitlab_unreachable(s: &mut App) {
-    setup_settings_gitlab(
+/// Settings › Board › Git hosts with the Add form showing an unreachable host / VPN error inline.
+pub(in crate::surfaces) fn setup_settings_git_hosts_unreachable(s: &mut App) {
+    setup_settings_git_hosts(
         s,
         Vec::new(),
-        super::gitlab::Editor::Adding(Box::new(super::gitlab::AddDraft {
+        super::git_hosts::Editor::Adding(Box::new(super::git_hosts::AddDraft {
+            provider: TaskHost::GitLab,
             name: rune::TextEdit::new("Corporate GitLab"),
             url: rune::TextEdit::new("https://git.corp.example"),
             token: rune::TextEdit::new("glpat-example-redacted"),
-            submit: super::gitlab::Submit::Error(
+            submit: super::git_hosts::Submit::Error(
                 "Could not reach https://git.corp.example. Check the address, VPN connection, or network settings.".to_owned(),
             ),
         })),

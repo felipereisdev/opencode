@@ -5,7 +5,7 @@ import { Effect, Option, Result } from "effect"
 import { ChildProcess } from "effect/process"
 import type { AppProcess } from "@opencode/util/process"
 
-export interface NormalizedGitLabUrl {
+export interface NormalizedHostUrl {
   readonly url: string
   readonly origin: string
   readonly host: string
@@ -33,12 +33,12 @@ export const isProjectPath = (value: string) => {
   return parts.length >= 2 && parts.every((part) => part.length > 0)
 }
 
-export function normalizeGitLabUrl(raw: string): Result.Result<NormalizedGitLabUrl, string> {
+export function normalizeHostUrl(raw: string): Result.Result<NormalizedHostUrl, string> {
   const trimmed = raw.trim()
-  if (!trimmed) return Result.fail("GitLab address is empty.")
-  if (trimmed.startsWith("//")) return Result.fail("GitLab address must include a hostname.")
+  if (!trimmed) return Result.fail("Host address is empty.")
+  if (trimmed.startsWith("//")) return Result.fail("Host address must include a hostname.")
   if (trimmed.includes("?") || trimmed.includes("#")) {
-    return Result.fail("GitLab address must not include a query string or fragment.")
+    return Result.fail("Host address must not include a query string or fragment.")
   }
 
   const hasScheme = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(trimmed)
@@ -47,25 +47,25 @@ export function normalizeGitLabUrl(raw: string): Result.Result<NormalizedGitLabU
   const slashIndex = afterScheme.indexOf("/")
   const authority = slashIndex === -1 ? afterScheme : afterScheme.slice(0, slashIndex)
   if (authority.includes("@")) {
-    return Result.fail("GitLab address must not contain a username or password.")
+    return Result.fail("Host address must not contain a username or password.")
   }
 
   const parsed = parseUrl(candidate)
-  if (Option.isNone(parsed)) return Result.fail("Invalid GitLab address.")
+  if (Option.isNone(parsed)) return Result.fail("Invalid host address.")
 
   const url = parsed.value
   if (url.protocol !== "http:" && url.protocol !== "https:") {
-    return Result.fail("GitLab address must use http:// or https://.")
+    return Result.fail("Host address must use http:// or https://.")
   }
   if (url.username || url.password) {
-    return Result.fail("GitLab address must not contain a username or password.")
+    return Result.fail("Host address must not contain a username or password.")
   }
   if (url.search || url.hash) {
-    return Result.fail("GitLab address must not include a query string or fragment.")
+    return Result.fail("Host address must not include a query string or fragment.")
   }
 
   const host = url.hostname.toLowerCase()
-  if (!host) return Result.fail("GitLab address must include a hostname.")
+  if (!host) return Result.fail("Host address must include a hostname.")
 
   const port = url.port
   const basePath = url.pathname.replace(/^\/+|\/+$/g, "")
@@ -153,7 +153,7 @@ export function resolveSshHost(
   )
 }
 
-export function matchGitLabConnection<T extends NormalizedGitLabUrl>(
+export function matchHostConnection<T extends NormalizedHostUrl>(
   remote: ParsedRemote,
   connections: ReadonlyArray<T>,
 ): { readonly connection: T; readonly projectPath: string } | undefined {

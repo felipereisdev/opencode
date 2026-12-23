@@ -14,15 +14,17 @@ import { KV } from "./kv.js"
 import { GitHub } from "./git-host/github.js"
 import { GitLab } from "./git-host/gitlab.js"
 import {
-  matchGitLabConnection,
-  normalizeGitLabUrl,
+  matchHostConnection,
+  normalizeHostUrl,
   parseRemote,
   resolveSshHost,
-  type NormalizedGitLabUrl,
+  type NormalizedHostUrl,
 } from "./git-host/remote.js"
+import { PullRequestHost } from "./task/pull-request.js"
 
-export const GITLAB_INTEGRATION = Integration.ID.make("board.gitlab")
-export const GITLAB_CONNECTIONS_KEY = "board:gitlab:connections"
+export const GIT_HOST_INTEGRATION = Integration.ID.make("board.git-host")
+export const GIT_HOST_CONNECTIONS_KEY = "board:git-host:connections"
+const LEGACY_GITLAB_CONNECTIONS_KEY = "board:gitlab:connections"
 
 export class UnconfiguredHostError extends Schema.TaggedError<UnconfiguredHostError>()(
   "GitHost.UnconfiguredHostError",
@@ -37,10 +39,10 @@ export class UnconfiguredHostError extends Schema.TaggedError<UnconfiguredHostEr
 }
 
 export class NotFoundError extends Schema.TaggedError<NotFoundError>()("GitHost.NotFoundError", {
-  connectionID: Task.GitLabConnectionID,
+  connectionID: Task.GitHostConnectionID,
 }) {
   override get message() {
-    return `GitLab connection not found: ${this.connectionID}`
+    return `Git host connection not found: ${this.connectionID}`
   }
 }
 
@@ -52,14 +54,12 @@ export class Error extends Schema.TaggedError<Error>()("GitHost.Error", {
   }
 }
 
-export type Target =
-  | { readonly host: "github"; readonly hostname: string }
-  | {
-      readonly host: "gitlab"
-      readonly connectionID: Task.GitLabConnectionID
-      readonly url: string
-      readonly projectPath: string
-    }
+export interface Target {
+  readonly host: Task.Host
+  readonly connectionID: Task.GitHostConnectionID
+  readonly url: string
+  readonly projectPath: string
+}
 
 export interface PublishInput {
   readonly directory: string
@@ -70,27 +70,29 @@ export interface PublishInput {
   readonly draft: boolean
 }
 
-export interface GitLabConnections {
-  readonly list: Effect.Effect<ReadonlyArray<Task.GitLabConnection>>
-  readonly create: (input: Task.GitLabConnectionCreateInput) => Effect.Effect<Task.GitLabConnection, Error>
+export interface HostConnections {
+  readonly list: Effect.Effect<ReadonlyArray<Task.GitHostConnection>>
+  readonly create: (input: Task.GitHostConnectionCreateInput) => Effect.Effect<Task.GitHostConnection, Error>
   readonly update: (
-    id: Task.GitLabConnectionID,
-    input: Task.GitLabConnectionUpdateInput,
-  ) => Effect.Effect<Task.GitLabConnection, NotFoundError | Error>
-  readonly remove: (id: Task.GitLabConnectionID) => Effect.Effect<void, NotFoundError>
+    id: Task.GitHostConnectionID,
+    input: Task.GitHostConnectionUpdateInput,
+  ) => Effect.Effect<Task.GitHostConnection, NotFoundError | Error>
+  readonly remove: (id: Task.GitHostConnectionID) => Effect.Effect<void, NotFoundError>
 }
 
 export interface Interface {
   readonly resolve: (directory: string, remoteUrl?: string) => Effect.Effect<Target, UnconfiguredHostError | Error>
   readonly publish: (target: Target, input: PublishInput) => Effect.Effect<Task.PullRequest, Error>
   readonly merged: (dep: Pick<Task.Info, "directory" | "pullRequest">) => Effect.Effect<boolean>
-  readonly gitlab: GitLabConnections
+  readonly readerFor: (url: string) => Effect.Effect<PullRequestHost.Reader | undefined>
+  readonly connections: HostConnections
 }
 
 export class Service extends Context.Service<Service, Interface>()("@opencode/GitHost") {}
 
-const StoredGitLabConnection = Schema.Struct({
-  id: Task.GitLabConnectionID,
+const StoredGitHostConnection = Schema.Struct({
+  id: Task.GitHostConnectionID,
+  provider: Task.Host,
   name: Schema.String,
   url: Schema.String,
   username: Schema.String,
@@ -98,15 +100,27 @@ const StoredGitLabConnection = Schema.Struct({
   created: Schema.Finite,
   updated: Schema.Finite,
 })
-type StoredGitLabConnection = typeof StoredGitLabConnection.Type
+type StoredGitHostConnection = typeof StoredGitHostConnection.Type
 
-const StoredGitLabConnections = Schema.Array(StoredGitLabConnection)
-const isStoredGitLabConnections = Schema.is(StoredGitLabConnections)
+const StoredGitHostConnections = Schema.Array(StoredGitHostConnection)
+const isStoredGitHostConnections = Schema.is(StoredGitHostConnections)
 
-type IndexedConnection = StoredGitLabConnection & NormalizedGitLabUrl
+const LegacyGitLabConnection = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  url: Schema.String,
+  username: Schema.String,
+  credentialID: Credential.ID,
+  created: Schema.Finite,
+  updated: Schema.Finite,
+})
+const isLegacyGitLabConnections = Schema.is(Schema.Array(LegacyGitLabConnection))
 
-const toPublic = (entry: StoredGitLabConnection): Task.GitLabConnection => ({
+type IndexedConnection = StoredGitHostConnection & NormalizedHostUrl
+
+const toPublic = (entry: StoredGitHostConnection): Task.GitHostConnection => ({
   id: entry.id,
+  provider: entry.provider,
   name: entry.name,
   url: entry.url,
   username: entry.username,
@@ -116,11 +130,27 @@ const toPublic = (entry: StoredGitLabConnection): Task.GitLabConnection => ({
   },
 })
 
-const indexConnections = (entries: ReadonlyArray<StoredGitLabConnection>): ReadonlyArray<IndexedConnection> =>
+const indexConnections = (entries: ReadonlyArray<StoredGitHostConnection>): ReadonlyArray<IndexedConnection> =>
   entries.flatMap((entry) => {
-    const normalized = normalizeGitLabUrl(entry.url)
+    const normalized = normalizeHostUrl(entry.url)
     return Result.isSuccess(normalized) ? [{ ...entry, ...normalized.success }] : []
   })
+
+const migrateLegacyId = (id: string): Task.GitHostConnectionID =>
+  Task.GitHostConnectionID.make(id.startsWith("ghc_") ? id : `ghc_${id.replace(/^glc_/, "")}`)
+
+const testProviderToken = (provider: Task.Host, url: string, token: string, http: HttpClient.HttpClient) => {
+  if (provider === "github") {
+    return GitHub.testToken(url, token).pipe(
+      Effect.provideService(HttpClient.HttpClient, http),
+      Effect.mapError((error) => new Error({ reason: error.message })),
+    )
+  }
+  return GitLab.testToken(url, token).pipe(
+    Effect.provideService(HttpClient.HttpClient, http),
+    Effect.mapError((error) => new Error({ reason: error.message })),
+  )
+}
 
 const layer = Layer.effect(
   Service,
@@ -131,27 +161,45 @@ const layer = Layer.effect(
     const http = yield* HttpClient.HttpClient
     const lock = yield* Semaphore.make(1)
 
-    const readConnections = kv.get(GITLAB_CONNECTIONS_KEY).pipe(
-      Effect.map((value): ReadonlyArray<StoredGitLabConnection> =>
-        isStoredGitLabConnections(value) ? value : [],
-      ),
-    )
+    const readConnections = Effect.gen(function* () {
+      const value = yield* kv.get(GIT_HOST_CONNECTIONS_KEY)
+      if (isStoredGitHostConnections(value)) return value
+      const legacy = yield* kv.get(LEGACY_GITLAB_CONNECTIONS_KEY)
+      if (!isLegacyGitLabConnections(legacy) || legacy.length === 0) return [] as ReadonlyArray<StoredGitHostConnection>
+      const migrated: ReadonlyArray<StoredGitHostConnection> = legacy.map((entry) => ({
+        ...entry,
+        id: migrateLegacyId(entry.id),
+        provider: "gitlab" as const,
+      }))
+      yield* kv.set(GIT_HOST_CONNECTIONS_KEY, migrated)
+      return migrated
+    })
 
-    const writeConnections = (entries: ReadonlyArray<StoredGitLabConnection>) =>
-      kv.set(GITLAB_CONNECTIONS_KEY, entries)
+    const writeConnections = (entries: ReadonlyArray<StoredGitHostConnection>) =>
+      kv.set(GIT_HOST_CONNECTIONS_KEY, entries)
 
-    const readToken = (credentialID: Credential.ID) =>
+    const readToken = (credentialID: Credential.ID, provider: Task.Host) =>
       credentials.get(credentialID).pipe(
         Effect.flatMap((credential) =>
           credential?.value.type === "key"
             ? Effect.succeed(credential.value.key)
-            : Effect.fail(new Error({ reason: "The saved GitLab token is missing. Update it in Settings › Board." })),
+            : Effect.fail(
+                new Error({
+                  reason: `The saved ${provider === "github" ? "GitHub" : "GitLab"} token is missing. Update it in Settings › Board.`,
+                }),
+              ),
         ),
       )
 
     const originRemote = (directory: string) =>
       processes
-        .run(ChildProcess.make("git", ["remote", "get-url", "origin"], { cwd: directory, extendEnv: true, stdin: "ignore" }))
+        .run(
+          ChildProcess.make("git", ["remote", "get-url", "origin"], {
+            cwd: directory,
+            extendEnv: true,
+            stdin: "ignore",
+          }),
+        )
         .pipe(
           Effect.mapError((error) => new Error({ reason: `git failed to start: ${error.message}` })),
           Effect.flatMap((result) => {
@@ -173,10 +221,10 @@ const layer = Layer.effect(
 
       const indexed = indexConnections(yield* readConnections)
       for (const candidate of hosts) {
-        const matched = matchGitLabConnection({ ...parsed, host: candidate }, indexed)
+        const matched = matchHostConnection({ ...parsed, host: candidate }, indexed)
         if (matched) {
           return {
-            host: "gitlab",
+            host: matched.connection.provider,
             connectionID: matched.connection.id,
             url: matched.connection.url,
             projectPath: matched.projectPath,
@@ -184,43 +232,34 @@ const layer = Layer.effect(
         }
       }
 
-      if (hosts.includes("github.com")) {
-        return { host: "github", hostname: "github.com" } satisfies Target
-      }
-
-      for (const candidate of hosts) {
-        if (yield* GitHub.signedIn(processes, directory, candidate)) {
-          return { host: "github", hostname: candidate } satisfies Target
-        }
-      }
-
       return yield* new UnconfiguredHostError({
         host: effectiveHost,
-        reason: `Cannot publish to ${effectiveHost}: this host is not configured. Add it in Settings › Board, or sign in with gh.`,
+        reason: `Cannot publish to ${effectiveHost}: this host is not configured. Add it in Settings › Board.`,
       })
     })
 
     const publish = Effect.fn("GitHost.publish")(function* (target: Target, input: PublishInput) {
-      if (target.host === "github") {
-        return yield* GitHub.publish(processes, input).pipe(
-          Effect.mapError((error) => new Error({ reason: error.message })),
-        )
-      }
-
       const entries = yield* readConnections
       const connection = entries.find((entry) => entry.id === target.connectionID)
       if (!connection) {
-        return yield* new Error({ reason: "The configured GitLab connection was removed." })
+        return yield* new Error({ reason: "The configured git host connection was removed." })
       }
-      const token = yield* readToken(connection.credentialID)
-      return yield* GitLab.publish(connection.url, token, {
+      const token = yield* readToken(connection.credentialID, connection.provider)
+      const payload = {
         projectPath: target.projectPath,
         branch: input.branch,
         base: input.base,
         title: input.title,
         body: input.body,
         draft: input.draft,
-      }).pipe(
+      }
+      if (connection.provider === "github") {
+        return yield* GitHub.publish(connection.url, token, payload).pipe(
+          Effect.provideService(HttpClient.HttpClient, http),
+          Effect.mapError((error) => new Error({ reason: error.message })),
+        )
+      }
+      return yield* GitLab.publish(connection.url, token, payload).pipe(
         Effect.provideService(HttpClient.HttpClient, http),
         Effect.mapError((error) => new Error({ reason: error.message })),
       )
@@ -229,36 +268,62 @@ const layer = Layer.effect(
     const merged = Effect.fn("GitHost.merged")(function* (dep: Pick<Task.Info, "directory" | "pullRequest">) {
       const pr = dep.pullRequest
       if (!pr) return false
-      if ((pr.host ?? "github") === "github") {
-        return yield* GitHub.merged(processes, dep.directory, pr.url)
-      }
-
       const entries = yield* readConnections
       const indexed = indexConnections(entries)
-      const fromUrl = GitLab.parseMergeRequestUrl(pr.url, indexed)
-      if (fromUrl) {
-        return yield* readToken(fromUrl.connection.credentialID).pipe(
-          Effect.flatMap((token) =>
-            GitLab.merged(fromUrl.connection.url, token, fromUrl.projectPath, fromUrl.iid).pipe(
-              Effect.provideService(HttpClient.HttpClient, http),
-            ),
-          ),
-          Effect.orElseSucceed(() => false),
+      const host = pr.host ?? "github"
+
+      if (host === "github") {
+        const fromUrl = GitHub.parsePullRequestUrl(
+          pr.url,
+          indexed.filter((entry) => entry.provider === "github"),
         )
+        if (fromUrl) {
+          return yield* readToken(fromUrl.connection.credentialID, "github").pipe(
+            Effect.flatMap((token) =>
+              GitHub.merged(fromUrl.connection.url, token, fromUrl.projectPath, fromUrl.number).pipe(
+                Effect.provideService(HttpClient.HttpClient, http),
+              ),
+            ),
+            Effect.orElseSucceed(() => false),
+          )
+        }
+      }
+
+      if (host === "gitlab") {
+        const fromUrl = GitLab.parseMergeRequestUrl(
+          pr.url,
+          indexed.filter((entry) => entry.provider === "gitlab"),
+        )
+        if (fromUrl) {
+          return yield* readToken(fromUrl.connection.credentialID, "gitlab").pipe(
+            Effect.flatMap((token) =>
+              GitLab.merged(fromUrl.connection.url, token, fromUrl.projectPath, fromUrl.iid).pipe(
+                Effect.provideService(HttpClient.HttpClient, http),
+              ),
+            ),
+            Effect.orElseSucceed(() => false),
+          )
+        }
       }
 
       const number = pr.number
       if (number === undefined) return false
       return yield* resolve(dep.directory).pipe(
         Effect.flatMap((target) => {
-          if (target.host !== "gitlab") return Effect.succeed(false)
+          if (target.host !== host) return Effect.succeed(false)
           const connection = entries.find((entry) => entry.id === target.connectionID)
           if (!connection) return Effect.succeed(false)
-          return readToken(connection.credentialID).pipe(
+          return readToken(connection.credentialID, connection.provider).pipe(
             Effect.flatMap((token) =>
-              GitLab.merged(connection.url, token, target.projectPath, number).pipe(
-                Effect.provideService(HttpClient.HttpClient, http),
-              ),
+              connection.provider === "github"
+                ? GitHub.merged(connection.url, token, target.projectPath, number).pipe(
+                    Effect.provideService(HttpClient.HttpClient, http),
+                    Effect.orElseSucceed(() => false),
+                  )
+                : GitLab.merged(connection.url, token, target.projectPath, number).pipe(
+                    Effect.provideService(HttpClient.HttpClient, http),
+                    Effect.orElseSucceed(() => false),
+                  ),
             ),
           )
         }),
@@ -266,41 +331,57 @@ const layer = Layer.effect(
       )
     })
 
+    const readerFor = Effect.fn("GitHost.readerFor")(function* (url: string) {
+      const entries = yield* readConnections
+      const githubConnections = indexConnections(entries).filter((entry) => entry.provider === "github")
+      const matched = GitHub.parsePullRequestUrl(url, githubConnections)
+      if (!matched) return undefined
+      const token = yield* readToken(matched.connection.credentialID, "github").pipe(
+        Effect.orElseSucceed(() => undefined),
+      )
+      if (!token) return undefined
+      return PullRequestHost.githubReader({
+        connectionUrl: matched.connection.url,
+        token,
+        projectPath: matched.projectPath,
+        number: matched.number,
+        http,
+      })
+    })
+
     const list = readConnections.pipe(Effect.map((entries) => entries.map(toPublic)))
 
-    const create = Effect.fn("GitHost.gitlab.create")(function* (input: Task.GitLabConnectionCreateInput) {
+    const create = Effect.fn("GitHost.connections.create")(function* (input: Task.GitHostConnectionCreateInput) {
       return yield* lock.withPermit(
         Effect.gen(function* () {
           const name = input.name.trim()
           const token = input.token.trim()
           if (!name) return yield* new Error({ reason: "Connection name is required." })
-          if (!token) return yield* new Error({ reason: "GitLab token is required." })
+          if (!token) return yield* new Error({ reason: "Access token is required." })
 
-          const normalized = normalizeGitLabUrl(input.url)
+          const normalized = normalizeHostUrl(input.url)
           if (Result.isFailure(normalized)) return yield* new Error({ reason: normalized.failure })
 
           const existing = yield* readConnections
           if (existing.some((entry) => entry.url === normalized.success.url)) {
             return yield* new Error({
-              reason: `A GitLab connection for ${normalized.success.url} already exists.`,
+              reason: `A connection for ${normalized.success.url} already exists.`,
             })
           }
 
-          const verified = yield* GitLab.testToken(normalized.success.url, token).pipe(
-            Effect.provideService(HttpClient.HttpClient, http),
-            Effect.mapError((error) => new Error({ reason: error.message })),
-          )
+          const verified = yield* testProviderToken(input.provider, normalized.success.url, token, http)
 
           const credential = yield* credentials.create({
-            integrationID: GITLAB_INTEGRATION,
+            integrationID: GIT_HOST_INTEGRATION,
             label: name,
             activate: false,
             value: { type: "key", key: token },
           })
 
           const now = yield* Clock.currentTimeMillis
-          const entry: StoredGitLabConnection = {
-            id: Task.GitLabConnectionID.create(),
+          const entry: StoredGitHostConnection = {
+            id: Task.GitHostConnectionID.create(),
+            provider: input.provider,
             name,
             url: normalized.success.url,
             username: verified.username,
@@ -314,9 +395,9 @@ const layer = Layer.effect(
       )
     })
 
-    const update = Effect.fn("GitHost.gitlab.update")(function* (
-      id: Task.GitLabConnectionID,
-      input: Task.GitLabConnectionUpdateInput,
+    const update = Effect.fn("GitHost.connections.update")(function* (
+      id: Task.GitHostConnectionID,
+      input: Task.GitHostConnectionUpdateInput,
     ) {
       return yield* lock.withPermit(
         Effect.gen(function* () {
@@ -329,15 +410,10 @@ const layer = Layer.effect(
 
           const nextToken = input.token !== undefined ? input.token.trim() : undefined
           if (input.token !== undefined && !nextToken) {
-            return yield* new Error({ reason: "GitLab token is required." })
+            return yield* new Error({ reason: "Access token is required." })
           }
 
-          const verified = nextToken
-            ? yield* GitLab.testToken(current.url, nextToken).pipe(
-                Effect.provideService(HttpClient.HttpClient, http),
-                Effect.mapError((error) => new Error({ reason: error.message })),
-              )
-            : undefined
+          const verified = nextToken ? yield* testProviderToken(current.provider, current.url, nextToken, http) : undefined
 
           const credentialID = yield* Effect.gen(function* () {
             if (!nextToken) {
@@ -355,7 +431,7 @@ const layer = Layer.effect(
               return current.credentialID
             }
             const created = yield* credentials.create({
-              integrationID: GITLAB_INTEGRATION,
+              integrationID: GIT_HOST_INTEGRATION,
               label: name,
               activate: false,
               value: { type: "key", key: nextToken },
@@ -363,7 +439,7 @@ const layer = Layer.effect(
             return created.id
           })
 
-          const updated: StoredGitLabConnection = {
+          const updated: StoredGitHostConnection = {
             ...current,
             name,
             username: verified?.username ?? current.username,
@@ -376,7 +452,7 @@ const layer = Layer.effect(
       )
     })
 
-    const remove = Effect.fn("GitHost.gitlab.remove")(function* (id: Task.GitLabConnectionID) {
+    const remove = Effect.fn("GitHost.connections.remove")(function* (id: Task.GitHostConnectionID) {
       return yield* lock.withPermit(
         Effect.gen(function* () {
           const existing = yield* readConnections
@@ -392,7 +468,8 @@ const layer = Layer.effect(
       resolve,
       publish,
       merged,
-      gitlab: { list, create, update, remove },
+      readerFor,
+      connections: { list, create, update, remove },
     })
   }),
 )

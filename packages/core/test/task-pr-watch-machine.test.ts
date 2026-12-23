@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test"
-import { Effect } from "effect"
+import { Effect, Result } from "effect"
+import { HttpClient, HttpClientResponse } from "effect/http"
+import { GitHub } from "../src/git-host/github.js"
+import { normalizeHostUrl } from "../src/git-host/remote.js"
 import { PullRequestHost } from "../src/task/pull-request.js"
 import { TaskPrWatch } from "../src/task/pr-watch.js"
 
@@ -433,124 +436,150 @@ describe("TaskPrWatch.step", () => {
 })
 
 describe("PullRequestHost.githubReader", () => {
-  const noopExec: PullRequestHost.Exec = () => Effect.succeed("")
+  const makeHttp = (handler: (url: string, headers: Record<string, string>) => Response) =>
+    HttpClient.make((req) => Effect.succeed(HttpClientResponse.fromWeb(req, handler(req.url, req.headers))))
 
-  test("handles only GitHub pull request URLs", () => {
-    const reader = PullRequestHost.githubReader(noopExec)
-    expect(reader.handles("https://github.com/acme/widget/pull/42")).toBe(true)
-    expect(reader.handles("https://www.github.com/acme/widget/pull/42/files")).toBe(true)
-    expect(reader.handles("https://github.com/acme/widget/issues/42")).toBe(false)
-    expect(reader.handles("https://gitlab.com/acme/widget/-/merge_requests/42")).toBe(false)
-    expect(reader.handles("https://codeberg.org/acme/widget/pulls/42")).toBe(false)
-    expect(reader.handles("not a url")).toBe(false)
+  const makeReader = (handler: (url: string, headers: Record<string, string>) => Response) =>
+    PullRequestHost.githubReader({
+      connectionUrl: "https://github.com",
+      token: "ghp_UnitTestToken0001",
+      projectPath: "acme/widget",
+      number: 42,
+      http: makeHttp(handler),
+    })
 
-    expect(PullRequestHost.readerFor("https://github.com/acme/widget/pull/42", noopExec)).toBeDefined()
-    expect(PullRequestHost.readerFor("https://gitlab.example.com/g/p/-/merge_requests/1", noopExec)).toBeUndefined()
+  test("GitHub.parsePullRequestUrl matches saved GitHub hosts only", () => {
+    const conn = (raw: string) => {
+      const normalized = normalizeHostUrl(raw)
+      if (Result.isFailure(normalized)) throw new Error(normalized.failure)
+      return normalized.success
+    }
+    const connections = [conn("https://github.com"), conn("https://ghe.corp.example")]
+    expect(GitHub.parsePullRequestUrl("https://github.com/acme/widget/pull/42", connections)).toMatchObject({
+      projectPath: "acme/widget",
+      number: 42,
+    })
+    expect(GitHub.parsePullRequestUrl("https://ghe.corp.example/acme/widget/pull/7/files", connections)).toMatchObject({
+      projectPath: "acme/widget",
+      number: 7,
+    })
+    expect(GitHub.parsePullRequestUrl("https://github.com/acme/widget/issues/42", connections)).toBeUndefined()
+    expect(GitHub.parsePullRequestUrl("https://gitlab.com/acme/widget/-/merge_requests/42", connections)).toBeUndefined()
+    expect(GitHub.parsePullRequestUrl("https://codeberg.org/acme/widget/pulls/42", connections)).toBeUndefined()
+    expect(GitHub.parsePullRequestUrl("not a url", connections)).toBeUndefined()
   })
 
-  test("parses CheckRun, StatusContext, and trusted/untrusted reviews from gh pr view", async () => {
-    const payload = {
-      state: "OPEN",
-      isDraft: true,
-      headRefOid: "abc1234",
-      baseRefName: "dev",
-      statusCheckRollup: [
-        {
-          __typename: "CheckRun",
-          databaseId: 101,
-          name: "typecheck",
-          status: "COMPLETED",
-          conclusion: "SUCCESS",
-          detailsUrl: "https://github.com/acme/widget/actions/runs/500/job/101",
-        },
-        {
-          __typename: "CheckRun",
-          databaseId: 102,
-          name: "unit",
-          status: "COMPLETED",
-          conclusion: "FAILURE",
-          detailsUrl: "https://github.com/acme/widget/actions/runs/500/job/102",
-        },
-        {
-          __typename: "CheckRun",
-          databaseId: 103,
-          name: "lint",
-          status: "IN_PROGRESS",
-          conclusion: null,
-          detailsUrl: "https://github.com/acme/widget/actions/runs/500/job/103",
-        },
-        {
-          __typename: "CheckRun",
-          databaseId: 104,
-          name: "optional-check",
-          status: "COMPLETED",
-          conclusion: "SKIPPED",
-          detailsUrl: "",
-        },
-        {
-          __typename: "StatusContext",
-          context: "ci/buildkite",
-          state: "ERROR",
-          targetUrl: "https://buildkite.com/acme/builds/9",
-        },
-        {
-          __typename: "StatusContext",
-          context: "ci/deploy-preview",
-          state: "EXPECTED",
-          targetUrl: "https://preview.example.com/1",
-        },
-      ],
-      reviews: [
-        {
-          id: "PRR_1",
-          author: { login: "maintainer" },
-          authorAssociation: "MEMBER",
-          state: "CHANGES_REQUESTED",
-          body: "Fix edge case",
-          submittedAt: "2026-01-01T00:00:00Z",
-        },
-        {
-          id: "PRR_2",
-          author: { login: "driveby" },
-          authorAssociation: "NONE",
-          state: "CHANGES_REQUESTED",
-          body: "Ignore this",
-          submittedAt: "2026-01-01T00:01:00Z",
-        },
-        {
-          id: "PRR_3",
-          author: { login: "owner" },
-          authorAssociation: "OWNER",
-          state: "APPROVED",
-          body: "Looks good",
-        },
-        {
-          id: "PRR_4",
-          author: { login: "collab" },
-          authorAssociation: "COLLABORATOR",
-          state: "DISMISSED",
-          body: "",
-        },
-      ],
-    }
-
-    const calls: Array<ReadonlyArray<string>> = []
-    const reader = PullRequestHost.githubReader((_cwd, _cmd, args) => {
-      calls.push(args)
-      return Effect.succeed(JSON.stringify(payload))
+  test("parses CheckRun, StatusContext, and trusted/untrusted reviews from GitHub REST API", async () => {
+    const urls: Array<string> = []
+    const reader = makeReader((url) => {
+      urls.push(url)
+      if (url === "https://api.github.com/repos/acme/widget/pulls/42") {
+        return Response.json({
+          number: 42,
+          html_url: "https://github.com/acme/widget/pull/42",
+          state: "open",
+          draft: true,
+          merged: false,
+          head: { sha: "abc1234" },
+          base: { ref: "dev" },
+        })
+      }
+      if (url === "https://api.github.com/repos/acme/widget/commits/abc1234/check-runs?filter=latest&per_page=100") {
+        return Response.json({
+          check_runs: [
+            {
+              id: 101,
+              name: "typecheck",
+              status: "completed",
+              conclusion: "success",
+              html_url: "https://github.com/acme/widget/actions/runs/500/job/101",
+            },
+            {
+              id: 102,
+              name: "unit",
+              status: "completed",
+              conclusion: "failure",
+              html_url: "https://github.com/acme/widget/actions/runs/500/job/102",
+            },
+            {
+              id: 103,
+              name: "lint",
+              status: "in_progress",
+              conclusion: null,
+              html_url: "https://github.com/acme/widget/actions/runs/500/job/103",
+            },
+            {
+              id: 104,
+              name: "optional-check",
+              status: "completed",
+              conclusion: "skipped",
+              html_url: "",
+            },
+          ],
+        })
+      }
+      if (url === "https://api.github.com/repos/acme/widget/commits/abc1234/status") {
+        return Response.json({
+          statuses: [
+            {
+              context: "ci/buildkite",
+              state: "error",
+              target_url: "https://buildkite.com/acme/builds/9",
+            },
+            {
+              context: "ci/deploy-preview",
+              state: "expected",
+              target_url: "https://preview.example.com/1",
+            },
+          ],
+        })
+      }
+      if (url === "https://api.github.com/repos/acme/widget/pulls/42/reviews?per_page=100") {
+        return Response.json([
+          {
+            id: "PRR_1",
+            user: { login: "maintainer" },
+            author_association: "MEMBER",
+            state: "CHANGES_REQUESTED",
+            body: "Fix edge case",
+            submitted_at: "2026-01-01T00:00:00Z",
+          },
+          {
+            id: "PRR_2",
+            user: { login: "driveby" },
+            author_association: "NONE",
+            state: "CHANGES_REQUESTED",
+            body: "Ignore this",
+            submitted_at: "2026-01-01T00:01:00Z",
+          },
+          {
+            id: "PRR_3",
+            user: { login: "owner" },
+            author_association: "OWNER",
+            state: "APPROVED",
+            body: "Looks good",
+          },
+          {
+            id: "PRR_4",
+            user: { login: "collab" },
+            author_association: "COLLABORATOR",
+            state: "DISMISSED",
+            body: "",
+          },
+        ])
+      }
+      return Response.json({ message: "Not Found" }, { status: 404 })
     })
+
     const snapshot = await Effect.runPromise(
       reader.read({ url: "https://github.com/acme/widget/pull/42", directory: "/repo" }),
     )
-    expect(calls).toEqual([
-      [
-        "pr",
-        "view",
-        "https://github.com/acme/widget/pull/42",
-        "--json",
-        "state,isDraft,headRefOid,baseRefName,statusCheckRollup,reviews",
-      ],
-    ])
+    expect(urls).toContain("https://api.github.com/repos/acme/widget/pulls/42")
+    expect(urls).toContain(
+      "https://api.github.com/repos/acme/widget/commits/abc1234/check-runs?filter=latest&per_page=100",
+    )
+    expect(urls).toContain("https://api.github.com/repos/acme/widget/commits/abc1234/status")
+    expect(urls).toContain("https://api.github.com/repos/acme/widget/pulls/42/reviews?per_page=100")
     expect(snapshot.state).toBe("open")
     expect(snapshot.draft).toBe(true)
     expect(snapshot.headSha).toBe("abc1234")
@@ -633,13 +662,16 @@ describe("PullRequestHost.githubReader", () => {
   })
 
   test("fetches bounded tail failure logs for job and run URLs and skips failing fetches", async () => {
-    const calls: Array<ReadonlyArray<string>> = []
-    const reader = PullRequestHost.githubReader((_cwd, _cmd, args) => {
-      calls.push(args)
-      if (args.includes("101")) return Effect.succeed("A".repeat(5000) + "TAIL_MARKER_101")
-      if (args.includes("202")) return Effect.fail({ message: "gh run view failed" })
-      if (args.includes("303")) return Effect.succeed("RUN_LOG_303")
-      return Effect.succeed("")
+    const calls: Array<string> = []
+    const reader = makeReader((url) => {
+      calls.push(url)
+      if (url.endsWith("/actions/jobs/101/logs")) return new Response("A".repeat(5000) + "TAIL_MARKER_101")
+      if (url.endsWith("/actions/jobs/202/logs")) return new Response("forbidden", { status: 403 })
+      if (url.includes("/actions/runs/303/jobs")) {
+        return Response.json({ jobs: [{ id: 3030, status: "completed", conclusion: "failure" }] })
+      }
+      if (url.endsWith("/actions/jobs/3030/logs")) return new Response("RUN_LOG_303")
+      return new Response("Not Found", { status: 404 })
     })
     const logs = await Effect.runPromise(
       reader.failureLogs(
@@ -654,9 +686,10 @@ describe("PullRequestHost.githubReader", () => {
       ),
     )
     expect(calls).toEqual([
-      ["run", "view", "--job", "101", "--log-failed", "--repo", "acme/widget"],
-      ["run", "view", "--job", "202", "--log-failed", "--repo", "acme/widget"],
-      ["run", "view", "303", "--log-failed", "--repo", "acme/widget"],
+      "https://api.github.com/repos/acme/widget/actions/jobs/101/logs",
+      "https://api.github.com/repos/acme/widget/actions/jobs/202/logs",
+      "https://api.github.com/repos/acme/widget/actions/runs/303/jobs?filter=latest&per_page=100",
+      "https://api.github.com/repos/acme/widget/actions/jobs/3030/logs",
     ])
     expect(logs.length).toBe(2)
     expect(logs[0]?.name).toBe("job-check")
@@ -667,10 +700,10 @@ describe("PullRequestHost.githubReader", () => {
     expect(logs[1]?.log).toBe("RUN_LOG_303")
 
     // Total maxBytes cap stops fetching further checks once exhausted.
-    const cappedCalls: Array<ReadonlyArray<string>> = []
-    const cappedReader = PullRequestHost.githubReader((_cwd, _cmd, args) => {
-      cappedCalls.push(args)
-      return Effect.succeed("B".repeat(200) + "END")
+    const cappedCalls: Array<string> = []
+    const cappedReader = makeReader((url) => {
+      cappedCalls.push(url)
+      return new Response("B".repeat(200) + "END")
     })
     const cappedLogs = await Effect.runPromise(
       cappedReader.failureLogs(
@@ -689,38 +722,34 @@ describe("PullRequestHost.githubReader", () => {
   })
 
   test("extracts base branch failing check-runs (filter=latest) and commit statuses, falling back to empty set on error", async () => {
-    const calls: Array<ReadonlyArray<string>> = []
-    const reader = PullRequestHost.githubReader((_cwd, _cmd, args) => {
-      calls.push(args)
-      if (args[1]?.includes("fail")) return Effect.fail({ message: "api error" })
-      if (args[1]?.endsWith("/status")) {
-        return Effect.succeed(
-          JSON.stringify({
-            statuses: [
-              { context: "ci/buildkite", state: "error" },
-              { context: "ci/ok", state: "success" },
-            ],
-          }),
-        )
-      }
-      return Effect.succeed(
-        JSON.stringify({
-          check_runs: [
-            { name: "lint", status: "completed", conclusion: "success" },
-            { name: "flaky", status: "completed", conclusion: "failure" },
-            { name: "timed", status: "completed", conclusion: "timed_out" },
-            { name: "skipped", status: "completed", conclusion: "skipped" },
-            { name: "running", status: "in_progress", conclusion: null },
+    const calls: Array<string> = []
+    const reader = makeReader((url) => {
+      calls.push(url)
+      if (url.includes("fail")) return new Response("error", { status: 500 })
+      if (url.endsWith("/status")) {
+        return Response.json({
+          statuses: [
+            { context: "ci/buildkite", state: "error" },
+            { context: "ci/ok", state: "success" },
           ],
-        }),
-      )
+        })
+      }
+      return Response.json({
+        check_runs: [
+          { name: "lint", status: "completed", conclusion: "success" },
+          { name: "flaky", status: "completed", conclusion: "failure" },
+          { name: "timed", status: "completed", conclusion: "timed_out" },
+          { name: "skipped", status: "completed", conclusion: "skipped" },
+          { name: "running", status: "in_progress", conclusion: null },
+        ],
+      })
     })
     const failing = await Effect.runPromise(
       reader.baseFailingChecks({ url: "https://github.com/acme/widget/pull/42", directory: "/repo" }, "main"),
     )
     expect(calls).toEqual([
-      ["api", "repos/acme/widget/commits/main/check-runs?filter=latest&per_page=100"],
-      ["api", "repos/acme/widget/commits/main/status"],
+      "https://api.github.com/repos/acme/widget/commits/main/check-runs?filter=latest&per_page=100",
+      "https://api.github.com/repos/acme/widget/commits/main/status",
     ])
     expect([...failing].sort()).toEqual(["ci/buildkite", "flaky", "timed"])
 

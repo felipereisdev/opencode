@@ -329,13 +329,13 @@ import type {
   ExperimentalTaskProjectSettingsGetOutput,
   ExperimentalTaskProjectSettingsUpdateInput,
   ExperimentalTaskProjectSettingsUpdateOutput,
-  ExperimentalTaskGitlabListOutput,
-  ExperimentalTaskGitlabCreateInput,
-  ExperimentalTaskGitlabCreateOutput,
-  ExperimentalTaskGitlabUpdateInput,
-  ExperimentalTaskGitlabUpdateOutput,
-  ExperimentalTaskGitlabDeleteInput,
-  ExperimentalTaskGitlabDeleteOutput,
+  ExperimentalTaskGitHostListOutput,
+  ExperimentalTaskGitHostCreateInput,
+  ExperimentalTaskGitHostCreateOutput,
+  ExperimentalTaskGitHostUpdateInput,
+  ExperimentalTaskGitHostUpdateOutput,
+  ExperimentalTaskGitHostDeleteInput,
+  ExperimentalTaskGitHostDeleteOutput,
   ExperimentalWikiSettingsGetOutput,
   ExperimentalWikiSettingsUpdateInput,
   ExperimentalWikiSettingsUpdateOutput,
@@ -2252,27 +2252,29 @@ const EndpointExperimentalTaskProjectSettingsUpdate =
       ),
     )
 
-const EndpointExperimentalTaskGitlabList = (raw: RawClient["server.experimental"]) => () =>
-  preserveEffect<ExperimentalTaskGitlabListOutput>()(
-    raw["task.gitlab.list"]({}).pipe(
+const EndpointExperimentalTaskGitHostList = (raw: RawClient["server.experimental"]) => () =>
+  preserveEffect<ExperimentalTaskGitHostListOutput>()(
+    raw["task.gitHost.list"]({}).pipe(
       Effect.mapError(mapClientError),
       Effect.map((value) => value.data),
     ),
   )
 
-const EndpointExperimentalTaskGitlabCreate =
-  (raw: RawClient["server.experimental"]) => (input: ExperimentalTaskGitlabCreateInput) =>
-    preserveEffect<ExperimentalTaskGitlabCreateOutput>()(
-      raw["task.gitlab.create"]({ payload: { name: input["name"], url: input["url"], token: input["token"] } }).pipe(
+const EndpointExperimentalTaskGitHostCreate =
+  (raw: RawClient["server.experimental"]) => (input: ExperimentalTaskGitHostCreateInput) =>
+    preserveEffect<ExperimentalTaskGitHostCreateOutput>()(
+      raw["task.gitHost.create"]({
+        payload: { provider: input["provider"], name: input["name"], url: input["url"], token: input["token"] },
+      }).pipe(
         Effect.mapError(mapClientError),
         Effect.map((value) => value.data),
       ),
     )
 
-const EndpointExperimentalTaskGitlabUpdate =
-  (raw: RawClient["server.experimental"]) => (input: ExperimentalTaskGitlabUpdateInput) =>
-    preserveEffect<ExperimentalTaskGitlabUpdateOutput>()(
-      raw["task.gitlab.update"]({
+const EndpointExperimentalTaskGitHostUpdate =
+  (raw: RawClient["server.experimental"]) => (input: ExperimentalTaskGitHostUpdateInput) =>
+    preserveEffect<ExperimentalTaskGitHostUpdateOutput>()(
+      raw["task.gitHost.update"]({
         params: { connectionID: input["connectionID"] },
         payload: { name: input["name"], token: input["token"] },
       }).pipe(
@@ -2281,10 +2283,10 @@ const EndpointExperimentalTaskGitlabUpdate =
       ),
     )
 
-const EndpointExperimentalTaskGitlabDelete =
-  (raw: RawClient["server.experimental"]) => (input: ExperimentalTaskGitlabDeleteInput) =>
-    preserveEffect<ExperimentalTaskGitlabDeleteOutput>()(
-      raw["task.gitlab.delete"]({ params: { connectionID: input["connectionID"] } }).pipe(
+const EndpointExperimentalTaskGitHostDelete =
+  (raw: RawClient["server.experimental"]) => (input: ExperimentalTaskGitHostDeleteInput) =>
+    preserveEffect<ExperimentalTaskGitHostDeleteOutput>()(
+      raw["task.gitHost.delete"]({ params: { connectionID: input["connectionID"] } }).pipe(
         Effect.mapError(mapClientError),
       ),
     )
@@ -2799,11 +2801,11 @@ const adaptGroupExperimental = (raw: RawClient["server.experimental"]) => ({
       get: EndpointExperimentalTaskProjectSettingsGet(raw),
       update: EndpointExperimentalTaskProjectSettingsUpdate(raw),
     },
-    gitlab: {
-      list: EndpointExperimentalTaskGitlabList(raw),
-      create: EndpointExperimentalTaskGitlabCreate(raw),
-      update: EndpointExperimentalTaskGitlabUpdate(raw),
-      delete: EndpointExperimentalTaskGitlabDelete(raw),
+    gitHost: {
+      list: EndpointExperimentalTaskGitHostList(raw),
+      create: EndpointExperimentalTaskGitHostCreate(raw),
+      update: EndpointExperimentalTaskGitHostUpdate(raw),
+      delete: EndpointExperimentalTaskGitHostDelete(raw),
     },
   },
   wiki: {

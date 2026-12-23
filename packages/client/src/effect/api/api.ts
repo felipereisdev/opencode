@@ -2816,30 +2816,35 @@ export type ExperimentalTaskProjectSettingsUpdateOperation<E = never> = (
   input: ExperimentalTaskProjectSettingsUpdateInput,
 ) => Effect.Effect<ExperimentalTaskProjectSettingsUpdateOutput, E>
 
-export type ExperimentalTaskGitlabListOutput = ReadonlyArray<Task.GitLabConnection>
-export type ExperimentalTaskGitlabListOperation<E = never> = () => Effect.Effect<ExperimentalTaskGitlabListOutput, E>
+export type ExperimentalTaskGitHostListOutput = ReadonlyArray<Task.GitHostConnection>
+export type ExperimentalTaskGitHostListOperation<E = never> = () => Effect.Effect<ExperimentalTaskGitHostListOutput, E>
 
-export type ExperimentalTaskGitlabCreateInput = { readonly name: string; readonly url: string; readonly token: string }
-export type ExperimentalTaskGitlabCreateOutput = Task.GitLabConnection
-export type ExperimentalTaskGitlabCreateOperation<E = never> = (
-  input: ExperimentalTaskGitlabCreateInput,
-) => Effect.Effect<ExperimentalTaskGitlabCreateOutput, E>
+export type ExperimentalTaskGitHostCreateInput = {
+  readonly provider: Task.Host
+  readonly name: string
+  readonly url: string
+  readonly token: string
+}
+export type ExperimentalTaskGitHostCreateOutput = Task.GitHostConnection
+export type ExperimentalTaskGitHostCreateOperation<E = never> = (
+  input: ExperimentalTaskGitHostCreateInput,
+) => Effect.Effect<ExperimentalTaskGitHostCreateOutput, E>
 
-export type ExperimentalTaskGitlabUpdateInput = {
-  readonly connectionID: Task.GitLabConnectionID
+export type ExperimentalTaskGitHostUpdateInput = {
+  readonly connectionID: Task.GitHostConnectionID
   readonly name?: string | undefined
   readonly token?: string | undefined
 }
-export type ExperimentalTaskGitlabUpdateOutput = Task.GitLabConnection
-export type ExperimentalTaskGitlabUpdateOperation<E = never> = (
-  input: ExperimentalTaskGitlabUpdateInput,
-) => Effect.Effect<ExperimentalTaskGitlabUpdateOutput, E>
+export type ExperimentalTaskGitHostUpdateOutput = Task.GitHostConnection
+export type ExperimentalTaskGitHostUpdateOperation<E = never> = (
+  input: ExperimentalTaskGitHostUpdateInput,
+) => Effect.Effect<ExperimentalTaskGitHostUpdateOutput, E>
 
-export type ExperimentalTaskGitlabDeleteInput = { readonly connectionID: Task.GitLabConnectionID }
-export type ExperimentalTaskGitlabDeleteOutput = void
-export type ExperimentalTaskGitlabDeleteOperation<E = never> = (
-  input: ExperimentalTaskGitlabDeleteInput,
-) => Effect.Effect<ExperimentalTaskGitlabDeleteOutput, E>
+export type ExperimentalTaskGitHostDeleteInput = { readonly connectionID: Task.GitHostConnectionID }
+export type ExperimentalTaskGitHostDeleteOutput = void
+export type ExperimentalTaskGitHostDeleteOperation<E = never> = (
+  input: ExperimentalTaskGitHostDeleteInput,
+) => Effect.Effect<ExperimentalTaskGitHostDeleteOutput, E>
 
 export type ExperimentalWikiSettingsGetOutput = Wiki.Settings
 export type ExperimentalWikiSettingsGetOperation<E = never> = () => Effect.Effect<ExperimentalWikiSettingsGetOutput, E>
@@ -3357,11 +3362,11 @@ export interface ExperimentalApi<E = never> {
       readonly get: ExperimentalTaskProjectSettingsGetOperation<E>
       readonly update: ExperimentalTaskProjectSettingsUpdateOperation<E>
     }
-    readonly gitlab: {
-      readonly list: ExperimentalTaskGitlabListOperation<E>
-      readonly create: ExperimentalTaskGitlabCreateOperation<E>
-      readonly update: ExperimentalTaskGitlabUpdateOperation<E>
-      readonly delete: ExperimentalTaskGitlabDeleteOperation<E>
+    readonly gitHost: {
+      readonly list: ExperimentalTaskGitHostListOperation<E>
+      readonly create: ExperimentalTaskGitHostCreateOperation<E>
+      readonly update: ExperimentalTaskGitHostUpdateOperation<E>
+      readonly delete: ExperimentalTaskGitHostDeleteOperation<E>
     }
   }
   readonly wiki: {

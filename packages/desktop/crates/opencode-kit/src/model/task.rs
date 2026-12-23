@@ -190,15 +190,30 @@ impl TaskHost {
         }
     }
 
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::GitHub => "github",
+            Self::GitLab => "gitlab",
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::GitHub => "GitHub",
+            Self::GitLab => "GitLab",
+        }
+    }
+
     pub const fn is_gitlab(self) -> bool {
         matches!(self, Self::GitLab)
     }
 }
 
-/// A saved GitLab instance connection for publishing board tasks. The token is never returned.
+/// A saved GitHub or GitLab host connection for board tasks. The token is never returned.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct GitLabConnection {
+pub struct GitHostConnection {
     pub id: String,
+    pub provider: TaskHost,
     pub name: String,
     pub url: String,
     pub username: String,
@@ -673,18 +688,19 @@ pub fn parse_wiki_settings(v: &Value) -> WikiSettings {
     WikiSettings { auto_curate: v.get("autoCurate").and_then(Value::as_bool).unwrap_or(false) }
 }
 
-/// Parses one `Task.GitLabConnection`, unwrapping `{ data: ... }`.
-pub fn parse_gitlab_connection(v: &Value) -> Option<GitLabConnection> {
+/// Parses one `Task.GitHostConnection`, unwrapping `{ data: ... }`.
+pub fn parse_git_host_connection(v: &Value) -> Option<GitHostConnection> {
     let v = v.get("data").filter(|d| d.is_object()).unwrap_or(v);
-    Some(GitLabConnection {
+    Some(GitHostConnection {
         id: string(v, "id")?,
+        provider: string(v, "provider").as_deref().map(TaskHost::parse).unwrap_or_default(),
         name: string(v, "name").unwrap_or_default(),
         url: string(v, "url")?,
         username: string(v, "username").unwrap_or_default(),
     })
 }
 
-/// Parses `{ data: Task.GitLabConnection[] }` (or a bare array).
-pub fn parse_gitlab_connections(v: &Value) -> Vec<GitLabConnection> {
-    items(v).iter().filter_map(parse_gitlab_connection).collect()
+/// Parses `{ data: Task.GitHostConnection[] }` (or a bare array).
+pub fn parse_git_host_connections(v: &Value) -> Vec<GitHostConnection> {
+    items(v).iter().filter_map(parse_git_host_connection).collect()
 }

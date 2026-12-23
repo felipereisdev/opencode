@@ -498,7 +498,7 @@ export type TaskAttachmentID = string
 
 export type TaskAutonomy = "off" | "cautious" | "balanced" | "high"
 
-export type TaskGitLabConnectionID = string
+export type TaskGitHostConnectionID = string
 
 export type WikiSettings = { autoCurate: boolean }
 
@@ -1427,8 +1427,9 @@ export type TaskAttachment = {
   time: { created: number }
 }
 
-export type TaskGitLabConnection = {
-  id: TaskGitLabConnectionID
+export type TaskGitHostConnection = {
+  id: TaskGitHostConnectionID
+  provider: TaskHost
   name: string
   url: string
   username: string
@@ -4235,13 +4236,13 @@ export type TaskNotFoundError = {
 export const isTaskNotFoundError = (value: unknown): value is TaskNotFoundError =>
   typeof value === "object" && value !== null && "_tag" in value && value["_tag"] === "TaskNotFoundError"
 
-export type GitLabConnectionNotFoundError = {
-  readonly _tag: "GitLabConnectionNotFoundError"
+export type GitHostConnectionNotFoundError = {
+  readonly _tag: "GitHostConnectionNotFoundError"
   readonly connectionID: string
   readonly message: string
 }
-export const isGitLabConnectionNotFoundError = (value: unknown): value is GitLabConnectionNotFoundError =>
-  typeof value === "object" && value !== null && "_tag" in value && value["_tag"] === "GitLabConnectionNotFoundError"
+export const isGitHostConnectionNotFoundError = (value: unknown): value is GitHostConnectionNotFoundError =>
+  typeof value === "object" && value !== null && "_tag" in value && value["_tag"] === "GitHostConnectionNotFoundError"
 
 export type WikiNotFoundError = { readonly _tag: "WikiNotFoundError"; readonly message: string }
 export const isWikiNotFoundError = (value: unknown): value is WikiNotFoundError =>
@@ -6003,23 +6004,28 @@ export type ExperimentalTaskProjectSettingsUpdateInput = {
 
 export type ExperimentalTaskProjectSettingsUpdateOutput = { data: TaskProjectSettings }["data"]
 
-export type ExperimentalTaskGitlabListOutput = { data: Array<TaskGitLabConnection> }["data"]
+export type ExperimentalTaskGitHostListOutput = { data: Array<TaskGitHostConnection> }["data"]
 
-export type ExperimentalTaskGitlabCreateInput = { readonly name: string; readonly url: string; readonly token: string }
+export type ExperimentalTaskGitHostCreateInput = {
+  readonly provider: "github" | "gitlab"
+  readonly name: string
+  readonly url: string
+  readonly token: string
+}
 
-export type ExperimentalTaskGitlabCreateOutput = { data: TaskGitLabConnection }["data"]
+export type ExperimentalTaskGitHostCreateOutput = { data: TaskGitHostConnection }["data"]
 
-export type ExperimentalTaskGitlabUpdateInput = {
+export type ExperimentalTaskGitHostUpdateInput = {
   readonly connectionID: string
   readonly name?: string | undefined
   readonly token?: string | undefined
 }
 
-export type ExperimentalTaskGitlabUpdateOutput = { data: TaskGitLabConnection }["data"]
+export type ExperimentalTaskGitHostUpdateOutput = { data: TaskGitHostConnection }["data"]
 
-export type ExperimentalTaskGitlabDeleteInput = { readonly connectionID: string }
+export type ExperimentalTaskGitHostDeleteInput = { readonly connectionID: string }
 
-export type ExperimentalTaskGitlabDeleteOutput = void
+export type ExperimentalTaskGitHostDeleteOutput = void
 
 export type ExperimentalWikiSettingsGetOutput = { data: WikiSettings }["data"]
 

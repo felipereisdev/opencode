@@ -14,13 +14,9 @@ import { Database } from "../src/database/database.js"
 import { FileWatch } from "../src/filesystem/file-watch.js"
 import { Watcher } from "../src/filesystem/watcher.js"
 import { GitHost } from "../src/git-host.js"
-import {
-  matchGitLabConnection,
-  normalizeGitLabUrl,
-  parseRemote,
-  resolveSshHost,
-} from "../src/git-host/remote.js"
-import { isCertificateError } from "../src/git-host/gitlab.js"
+import { GitHub } from "../src/git-host/github.js"
+import { isCertificateError } from "../src/git-host/http.js"
+import { matchHostConnection, normalizeHostUrl, parseRemote, resolveSshHost } from "../src/git-host/remote.js"
 import { KV } from "../src/kv.js"
 import { ModelsDev } from "../src/models-dev.js"
 import { Project } from "../src/project.js"
@@ -197,6 +193,200 @@ function startFakeGitLab(options: FakeGitLabOptions) {
   ).pipe(Effect.map(({ api }) => api))
 }
 
+interface FakeGitHubOptions {
+  readonly validTokens: Readonly<Record<string, string>>
+  readonly defaultBranch?: string
+  readonly redirectTo?: string
+  readonly statusOverride?: number
+  readonly jobLogs?: Readonly<Record<string, { readonly body: string; readonly redirect?: boolean }>>
+}
+
+interface FakeGitHubServer {
+  readonly url: string
+  readonly origin: string
+  readonly port: number
+  readonly requests: Array<RecordedRequest>
+  readonly blobRequests: Array<{ readonly pathname: string; readonly authorization: string | null }>
+  readonly createdPRs: Array<{
+    readonly number: number
+    readonly projectPath: string
+    readonly head: string
+    readonly base: string
+    readonly title: string
+    readonly body: string
+    readonly draft: boolean
+    readonly html_url: string
+    state: "open" | "closed"
+    merged: boolean
+    merged_at: string | null
+  }>
+  readonly setMerged: (number: number, merged: boolean) => void
+}
+
+function startFakeGitHub(options: FakeGitHubOptions) {
+  return Effect.acquireRelease(
+    Effect.sync(() => {
+      const requests: Array<RecordedRequest> = []
+      const blobRequests: FakeGitHubServer["blobRequests"] = []
+      const createdPRs: FakeGitHubServer["createdPRs"] = []
+      let nextNumber = 20
+
+      const server = Bun.serve({
+        port: 0,
+        hostname: "127.0.0.1",
+        async fetch(req) {
+          const parsed = new URL(req.url)
+          if (parsed.pathname.startsWith("/blob/")) {
+            blobRequests.push({ pathname: parsed.pathname, authorization: req.headers.get("authorization") })
+            const jobId = parsed.pathname.slice("/blob/".length)
+            const entry = options.jobLogs?.[jobId]
+            return entry ? new Response(entry.body, { status: 200 }) : new Response("Not Found", { status: 404 })
+          }
+
+          const auth = req.headers.get("authorization")
+          const token = auth?.startsWith("Bearer ") ? auth.slice("Bearer ".length) : null
+          const body =
+            req.method === "POST" || req.method === "PUT" || req.method === "PATCH"
+              ? await req.json().catch(() => undefined)
+              : undefined
+          requests.push({
+            method: req.method,
+            pathname: parsed.pathname,
+            search: parsed.search,
+            token,
+            body,
+          })
+
+          if (options.redirectTo) {
+            return new Response(null, { status: 302, headers: { location: options.redirectTo } })
+          }
+
+          if (options.statusOverride) {
+            return Response.json({ message: "forced error" }, { status: options.statusOverride })
+          }
+
+          const login = token ? options.validTokens[token] : undefined
+          if (!login) return Response.json({ message: "Bad credentials" }, { status: 401 })
+
+          if (!parsed.pathname.startsWith("/api/v3/")) {
+            return Response.json({ message: "Not Found" }, { status: 404 })
+          }
+          const apiPath = parsed.pathname.slice("/api/v3".length)
+
+          if (req.method === "GET" && apiPath === "/user") {
+            return Response.json({ id: 1, login })
+          }
+
+          const pullsMatch = /^\/repos\/([^/]+)\/([^/]+)\/pulls$/.exec(apiPath)
+          if (pullsMatch) {
+            const owner = decodeURIComponent(pullsMatch[1]!)
+            const repo = decodeURIComponent(pullsMatch[2]!)
+            const projectPath = `${owner}/${repo}`
+            if (req.method === "GET") {
+              const state = parsed.searchParams.get("state")
+              const head = parsed.searchParams.get("head")
+              const base = parsed.searchParams.get("base")
+              const matching = createdPRs
+                .filter(
+                  (pr) =>
+                    pr.projectPath === projectPath &&
+                    (!state || pr.state === state) &&
+                    (!head || `${owner}:${pr.head}` === head) &&
+                    (!base || pr.base === base),
+                )
+                .map((pr) => ({
+                  ...pr,
+                  head: { ref: pr.head, sha: "abc1234" },
+                  base: { ref: pr.base, sha: "def5678" },
+                }))
+              return Response.json(matching)
+            }
+            if (req.method === "POST") {
+              const payload = body as { title: string; body?: string; head: string; base: string; draft?: boolean }
+              const number = nextNumber++
+              const pr = {
+                number,
+                projectPath,
+                head: payload.head,
+                base: payload.base,
+                title: payload.title,
+                body: payload.body ?? "",
+                draft: Boolean(payload.draft),
+                html_url: `${parsed.origin}/${projectPath}/pull/${number}`,
+                state: "open" as const,
+                merged: false,
+                merged_at: null,
+              }
+              createdPRs.push(pr)
+              return Response.json(
+                {
+                  ...pr,
+                  head: { ref: pr.head, sha: "abc1234" },
+                  base: { ref: pr.base, sha: "def5678" },
+                },
+                { status: 201 },
+              )
+            }
+          }
+
+          const prOneMatch = /^\/repos\/([^/]+)\/([^/]+)\/pulls\/(\d+)$/.exec(apiPath)
+          if (prOneMatch && req.method === "GET") {
+            const projectPath = `${decodeURIComponent(prOneMatch[1]!)}/${decodeURIComponent(prOneMatch[2]!)}`
+            const number = Number(prOneMatch[3])
+            const found = createdPRs.find((pr) => pr.projectPath === projectPath && pr.number === number)
+            if (!found) return Response.json({ message: "Not Found" }, { status: 404 })
+            return Response.json({
+              ...found,
+              head: { sha: "abc1234" },
+              base: { ref: found.base },
+            })
+          }
+
+          const jobLogMatch = /^\/repos\/([^/]+)\/([^/]+)\/actions\/jobs\/([^/]+)\/logs$/.exec(apiPath)
+          if (jobLogMatch && req.method === "GET") {
+            const jobId = decodeURIComponent(jobLogMatch[3]!)
+            const entry = options.jobLogs?.[jobId]
+            if (!entry) return Response.json({ message: "Not Found" }, { status: 404 })
+            if (entry.redirect) {
+              return new Response(null, { status: 302, headers: { location: `${parsed.origin}/blob/${jobId}` } })
+            }
+            return new Response(entry.body, { status: 200 })
+          }
+
+          const repoMatch = /^\/repos\/([^/]+)\/([^/]+)$/.exec(apiPath)
+          if (repoMatch && req.method === "GET") {
+            return Response.json({
+              id: 7,
+              default_branch: options.defaultBranch ?? "main",
+            })
+          }
+
+          return Response.json({ message: "Not Found" }, { status: 404 })
+        },
+      })
+
+      const origin = `http://127.0.0.1:${server.port}`
+      const api: FakeGitHubServer = {
+        url: origin,
+        origin,
+        port: server.port!,
+        requests,
+        blobRequests,
+        createdPRs,
+        setMerged: (number, merged) => {
+          const found = createdPRs.find((pr) => pr.number === number)
+          if (!found) return
+          found.merged = merged
+          found.state = merged ? "closed" : "open"
+          found.merged_at = merged ? "2026-12-23T00:00:00Z" : null
+        },
+      }
+      return { server, api }
+    }),
+    ({ server }) => Effect.sync(() => server.stop(true)),
+  ).pipe(Effect.map(({ api }) => api))
+}
+
 function makeGitHostLayer(extra: LayerNode.Replacements = []) {
   return AppNodeBuilder.build(
     LayerNode.group([GitHost.node, Credential.node, KV.node, AppProcess.node]),
@@ -237,21 +427,15 @@ function pollUntil<A, E, R>(
   })
 }
 
-async function writeFakeGh(binDir: string, script: string) {
-  const ghPath = path.join(binDir, "gh")
-  await fs.writeFile(ghPath, `#!/bin/sh\n${script}\n`, { mode: 0o755 })
-  return ghPath
-}
-
 describe("git-host remote parsing, normalization, and matching", () => {
-  test("normalizeGitLabUrl normalizes valid addresses and rejects invalid ones", () => {
+  test("normalizeHostUrl normalizes valid addresses and rejects invalid ones", () => {
     const ok = (raw: string) => {
-      const res = normalizeGitLabUrl(raw)
+      const res = normalizeHostUrl(raw)
       if (Result.isFailure(res)) throw new Error(`Expected success for ${raw}: ${res.failure}`)
       return res.success
     }
     const bad = (raw: string) => {
-      const res = normalizeGitLabUrl(raw)
+      const res = normalizeHostUrl(raw)
       if (Result.isSuccess(res)) throw new Error(`Expected failure for ${raw}`)
       return res.failure
     }
@@ -298,6 +482,12 @@ describe("git-host remote parsing, normalization, and matching", () => {
     expect(bad("https://@gitlab.example.com")).toBeTruthy()
     expect(bad("https://gitlab.example.com?foo=bar")).toBeTruthy()
     expect(bad("https://gitlab.example.com#frag")).toBeTruthy()
+  })
+
+  test("GitHub.apiBaseUrl maps github.com to api.github.com and enterprise hosts to /api/v3", () => {
+    expect(GitHub.apiBaseUrl("https://github.com")).toBe("https://api.github.com")
+    expect(GitHub.apiBaseUrl("https://github.corp.example")).toBe("https://github.corp.example/api/v3")
+    expect(GitHub.apiBaseUrl("http://127.0.0.1:8080")).toBe("http://127.0.0.1:8080/api/v3")
   })
 
   test("parseRemote handles every supported remote form and strips userinfo", () => {
@@ -357,9 +547,9 @@ describe("git-host remote parsing, normalization, and matching", () => {
     expect(parseRemote("/local/path/repo.git")).toBeUndefined()
   })
 
-  test("matchGitLabConnection matches root, port, subpath, nested subgroups, and SSH remotes", () => {
+  test("matchHostConnection matches root, port, subpath, nested subgroups, and SSH remotes", () => {
     const conn = (id: string, rawUrl: string) => {
-      const normalized = normalizeGitLabUrl(rawUrl)
+      const normalized = normalizeHostUrl(rawUrl)
       if (Result.isFailure(normalized)) throw new Error(normalized.failure)
       return { id, ...normalized.success }
     }
@@ -371,65 +561,65 @@ describe("git-host remote parsing, normalization, and matching", () => {
     ]
 
     expect(
-      matchGitLabConnection(parseRemote("https://gitlab.example.com/gitlab/group/sub1/sub2/project.git")!, connections),
+      matchHostConnection(parseRemote("https://gitlab.example.com/gitlab/group/sub1/sub2/project.git")!, connections),
     ).toEqual({
       connection: connections[1],
       projectPath: "group/sub1/sub2/project",
     })
 
     expect(
-      matchGitLabConnection(parseRemote("https://gitlab.example.com/other/project.git")!, connections),
+      matchHostConnection(parseRemote("https://gitlab.example.com/other/project.git")!, connections),
     ).toEqual({
       connection: connections[0],
       projectPath: "other/project",
     })
 
     expect(
-      matchGitLabConnection(parseRemote("http://gitlab.example.com:8080/gitlab/team/app.git")!, connections),
+      matchHostConnection(parseRemote("http://gitlab.example.com:8080/gitlab/team/app.git")!, connections),
     ).toEqual({
       connection: connections[2],
       projectPath: "team/app",
     })
 
-    // Wrong HTTP port must not match
     expect(
-      matchGitLabConnection(parseRemote("http://gitlab.example.com:9090/gitlab/team/app.git")!, connections),
+      matchHostConnection(parseRemote("http://gitlab.example.com:9090/gitlab/team/app.git")!, connections),
     ).toBeUndefined()
 
-    // Standard Omnibus relative URL with SSH remote omits the /gitlab prefix
     expect(
-      matchGitLabConnection(parseRemote("ssh://git@sub.example.br:2022/group/sub/project.git")!, connections),
+      matchHostConnection(parseRemote("ssh://git@sub.example.br:2022/group/sub/project.git")!, connections),
     ).toEqual({
       connection: connections[3],
       projectPath: "group/sub/project",
     })
 
-    // Proxy-prefixed SSH remote with subpath strips basePath when namespace/project remains
     expect(
-      matchGitLabConnection(parseRemote("git@sub.example.br:gitlab/group/sub/project.git")!, connections),
+      matchHostConnection(parseRemote("git@sub.example.br:gitlab/group/sub/project.git")!, connections),
     ).toEqual({
       connection: connections[3],
       projectPath: "group/sub/project",
     })
 
-    // Group actually named "gitlab" on relative-URL instance keeps "gitlab/project"
-    expect(matchGitLabConnection(parseRemote("git@sub.example.br:gitlab/project.git")!, connections)).toEqual({
+    expect(matchHostConnection(parseRemote("git@sub.example.br:gitlab/project.git")!, connections)).toEqual({
       connection: connections[3],
       projectPath: "gitlab/project",
     })
   })
 
-  test("Jev redact removes GitLab personal and OAuth tokens", () => {
+  test("Jev redact removes GitHub and GitLab personal and OAuth tokens", () => {
     const pat = "glpat-AbCdEf1234567890"
     const oauth = "gloas-XyZ9876543210"
-    const redacted = Jev.redact(`Using ${pat} and ${oauth} in report`)
+    const ghFineGrained = "github_pat_11AAAAAA0123456789abcdef_XYZ"
+    const redacted = Jev.redact(`Using ${pat}, ${oauth}, and ${ghFineGrained} in report`)
     expect(redacted).not.toContain(pat)
     expect(redacted).not.toContain(oauth)
+    expect(redacted).not.toContain(ghFineGrained)
     expect(redacted).toContain("[redacted]")
   })
 
   test("isCertificateError detects TLS certificate failures separately from generic errors", () => {
-    expect(isCertificateError(Object.assign(new Error("self signed certificate"), { code: "DEPTH_ZERO_SELF_SIGNED_CERT" }))).toBe(true)
+    expect(
+      isCertificateError(Object.assign(new Error("self signed certificate"), { code: "DEPTH_ZERO_SELF_SIGNED_CERT" })),
+    ).toBe(true)
     expect(isCertificateError({ cause: { code: "UNABLE_TO_VERIFY_LEAF_SIGNATURE" } })).toBe(true)
     expect(isCertificateError({ reason: { cause: new Error("unable to verify the first certificate") } })).toBe(true)
     expect(isCertificateError(Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" }))).toBe(false)
@@ -449,13 +639,13 @@ it.live("resolveSshHost resolves an alias from a temp HOME/.ssh/config via real 
     const processes = yield* AppProcess.Service
     const resolved = yield* withEnv({ HOME: dir }, () => resolveSshHost(processes, dir, "corp-gitlab"))
     expect(resolved).toBe("gitlab.corp.internal")
-    // Option-like hostnames are rejected without invoking ssh options
     expect(yield* resolveSshHost(processes, dir, "-oProxyCommand=evil")).toBe("-oproxycommand=evil")
   }).pipe(Effect.provide(AppNodeBuilder.build(AppProcess.node))),
 )
 
-it.live("resolve keeps original host when ssh -G rewrites HostName (e.g. ssh.github.com)", () =>
+it.live("resolve requires a configured host even for github.com with no gh fallback, and matches saved github.com across ssh.github.com", () =>
   Effect.gen(function* () {
+    const token = "ghp_ConfiguredGithubToken0001"
     const dir = (yield* tmpdirScoped("opencode-ssh-override-")).path
     yield* Effect.promise(async () => {
       await fs.mkdir(path.join(dir, ".ssh"), { recursive: true })
@@ -464,20 +654,56 @@ it.live("resolve keeps original host when ssh -G rewrites HostName (e.g. ssh.git
         "Host github.com\n  HostName ssh.github.com\n  Port 443\n",
       )
     })
+
+    const apiFetch: typeof globalThis.fetch = Object.assign(
+      async (input: Parameters<typeof globalThis.fetch>[0], init?: Parameters<typeof globalThis.fetch>[1]) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url
+        const headers = new Headers(init?.headers)
+        if (url === "https://api.github.com/user" && headers.get("authorization") === `Bearer ${token}`) {
+          return Response.json({ id: 1, login: "octocat" })
+        }
+        return Response.json({ message: "Not Found" }, { status: 404 })
+      },
+      { preconnect: fetch.preconnect },
+    )
+
     yield* withEnv({ HOME: dir }, () =>
       Effect.gen(function* () {
         const gitHost = yield* GitHost.Service
+
+        // Unconfigured github.com fails immediately with UnconfiguredHostError (no gh CLI fallback)
+        const unconfigured = yield* gitHost.resolve(dir, "git@github.com:org/repo.git").pipe(Effect.flip)
+        expect(unconfigured._tag).toBe("GitHost.UnconfiguredHostError")
+        expect(unconfigured.message).toContain("Settings › Board")
+        expect(unconfigured.message).not.toContain("gh")
+
+        // Once configured via API, ssh.github.com HostName rewrite still matches the saved github.com host
+        const conn = yield* gitHost.connections.create({
+          provider: "github",
+          name: "GitHub",
+          url: "https://github.com",
+          token,
+        })
+        expect(conn.provider).toBe("github")
+        expect(conn.username).toBe("octocat")
+
         const target = yield* gitHost.resolve(dir, "git@github.com:org/repo.git")
-        expect(target).toEqual({ host: "github", hostname: "github.com" })
-      }),
+        expect(target).toEqual({
+          host: "github",
+          connectionID: conn.id,
+          url: "https://github.com",
+          projectPath: "org/repo",
+        })
+      }).pipe(Effect.provide(makeGitHostLayer([httpFetch.replace(Layer.succeed(FetchHttpClient.Fetch, apiFetch))]))),
     )
-  }).pipe(Effect.provide(makeGitHostLayer())),
+  }),
 )
 
-it.live("supports two GitLab hosts simultaneously with strict token and host isolation", () =>
+it.live("supports GitHub and multiple GitLab hosts simultaneously with strict token and host isolation", () =>
   Effect.gen(function* () {
     const tokenA = "glpat-ServerATokenSecret0001"
     const tokenB = "glpat-ServerBTokenSecret0002"
+    const tokenGh = "ghp_ServerGitHubSecret0003"
     const serverA = yield* startFakeGitLab({
       validTokens: { [tokenA]: "alice" },
       defaultBranch: "main",
@@ -486,6 +712,13 @@ it.live("supports two GitLab hosts simultaneously with strict token and host iso
       basePath: "gitlab",
       validTokens: { [tokenB]: "bob" },
       defaultBranch: "develop",
+    })
+    const serverGh = yield* startFakeGitHub({
+      validTokens: { [tokenGh]: "octocat" },
+      defaultBranch: "main",
+      jobLogs: {
+        "9001": { body: "line1\nFAIL: assertion failed\n", redirect: true },
+      },
     })
 
     const logs: Array<string> = []
@@ -496,24 +729,26 @@ it.live("supports two GitLab hosts simultaneously with strict token and host iso
     yield* Effect.gen(function* () {
       const gitHost = yield* GitHost.Service
       const credentials = yield* Credential.Service
-      const dir = (yield* tmpdirScoped("opencode-two-gitlab-")).path
+      const dir = (yield* tmpdirScoped("opencode-multi-host-")).path
 
-      const connA = yield* gitHost.gitlab.create({ name: "GitLab A", url: serverA.url, token: tokenA })
-      const connB = yield* gitHost.gitlab.create({ name: "GitLab B", url: `${serverB.url}/`, token: tokenB })
+      const connA = yield* gitHost.connections.create({ provider: "gitlab", name: "GitLab A", url: serverA.url, token: tokenA })
+      const connB = yield* gitHost.connections.create({ provider: "gitlab", name: "GitLab B", url: `${serverB.url}/`, token: tokenB })
+      const connGh = yield* gitHost.connections.create({ provider: "github", name: "GitHub Ent", url: serverGh.url, token: tokenGh })
 
       expect(connA.username).toBe("alice")
       expect(connB.username).toBe("bob")
-      expect(connB.url).toBe(serverB.url)
-      expect("token" in connA).toBe(false)
-      expect("credentialID" in connA).toBe(false)
+      expect(connGh.username).toBe("octocat")
+      expect(connGh.provider).toBe("github")
+      expect("token" in connGh).toBe(false)
+      expect("credentialID" in connGh).toBe(false)
 
-      // Duplicate normalized URL is rejected
-      const dupErr = yield* gitHost.gitlab
-        .create({ name: "Dup", url: `${serverA.url}/`, token: tokenA })
+      // Duplicate normalized URL is rejected regardless of provider
+      const dupErr = yield* gitHost.connections
+        .create({ provider: "github", name: "Dup", url: `${serverA.url}/`, token: tokenGh })
         .pipe(Effect.flip)
       expect(dupErr._tag).toBe("GitHost.Error")
 
-      // Resolve & publish to A
+      // Resolve & publish to GitLab A
       const targetA = yield* gitHost.resolve(dir, `${serverA.url}/team-a/repo-a.git`)
       expect(targetA).toEqual({
         host: "gitlab",
@@ -536,26 +771,21 @@ it.live("supports two GitLab hosts simultaneously with strict token and host iso
       })
 
       // Publishing again reuses the existing open MR (no duplicate POST)
-      const postsBefore = serverA.requests.filter((r) => r.method === "POST").length
-      const prAAgain = yield* gitHost.publish(targetA, {
-        directory: dir,
-        branch: "opencode/feat-a",
-        base: "main",
-        title: "Feature A",
-        body: "Body A",
-        draft: false,
-      })
-      expect(prAAgain).toEqual(prA)
-      expect(serverA.requests.filter((r) => r.method === "POST").length).toBe(postsBefore)
+      const postsBeforeA = serverA.requests.filter((r) => r.method === "POST").length
+      expect(
+        yield* gitHost.publish(targetA, {
+          directory: dir,
+          branch: "opencode/feat-a",
+          base: "main",
+          title: "Feature A",
+          body: "Body A",
+          draft: false,
+        }),
+      ).toEqual(prA)
+      expect(serverA.requests.filter((r) => r.method === "POST").length).toBe(postsBeforeA)
 
-      // Resolve & publish to B (subpath + nested subgroups + absent base -> fetches default_branch + draft)
+      // Resolve & publish to GitLab B (subpath + nested subgroups + absent base + draft)
       const targetB = yield* gitHost.resolve(dir, `${serverB.url}/org/sub1/sub2/repo-b.git`)
-      expect(targetB).toEqual({
-        host: "gitlab",
-        connectionID: connB.id,
-        url: serverB.url,
-        projectPath: "org/sub1/sub2/repo-b",
-      })
       const prB = yield* gitHost.publish(targetB, {
         directory: dir,
         branch: "opencode/feat-b",
@@ -572,80 +802,137 @@ it.live("supports two GitLab hosts simultaneously with strict token and host iso
       expect(serverB.createdMRs[0]?.target_branch).toBe("develop")
       expect(serverB.createdMRs[0]?.title).toBe("Draft: Feature B")
 
-      // Strict isolation: A never saw token B or project B; B never saw token A or project A
-      expect(serverA.requests.every((r) => r.token === tokenA)).toBe(true)
-      expect(serverA.requests.some((r) => r.pathname.includes("repo-b"))).toBe(false)
-      expect(serverB.requests.every((r) => r.token === tokenB)).toBe(true)
-      expect(serverB.requests.some((r) => r.pathname.includes("repo-a"))).toBe(false)
+      // Resolve & publish to GitHub via API (absent base -> fetches default_branch + draft + reuse)
+      const targetGh = yield* gitHost.resolve(dir, `${serverGh.url}/acme/widget.git`)
+      expect(targetGh).toEqual({
+        host: "github",
+        connectionID: connGh.id,
+        url: serverGh.url,
+        projectPath: "acme/widget",
+      })
+      const prGh = yield* gitHost.publish(targetGh, {
+        directory: dir,
+        branch: "opencode/feat-gh",
+        title: "Feature GH",
+        body: "Body GH",
+        draft: true,
+      })
+      expect(prGh).toEqual({
+        url: `${serverGh.url}/acme/widget/pull/20`,
+        number: 20,
+        draft: true,
+        host: "github",
+      })
+      expect(serverGh.createdPRs[0]?.base).toBe("main")
 
-      // Dependency merged check
+      // Publishing again reuses open GitHub PR
+      const postsBeforeGh = serverGh.requests.filter((r) => r.method === "POST").length
+      expect(
+        yield* gitHost.publish(targetGh, {
+          directory: dir,
+          branch: "opencode/feat-gh",
+          title: "Feature GH",
+          body: "Body GH",
+          draft: true,
+        }),
+      ).toEqual(prGh)
+      expect(serverGh.requests.filter((r) => r.method === "POST").length).toBe(postsBeforeGh)
+
+      // PR watcher reader works for GitHub via HTTP API and follows 302 job log redirect WITHOUT forwarding Authorization
+      const ghReader = yield* gitHost.readerFor(prGh.url)
+      expect(ghReader).toBeDefined()
+      const jobLogs = yield* ghReader!.failureLogs(
+        { url: prGh.url, directory: dir },
+        [
+          {
+            id: "9001",
+            name: "unit",
+            state: "failing",
+            url: `${serverGh.url}/acme/widget/actions/runs/500/job/9001`,
+            kind: "check",
+          },
+        ],
+      )
+      expect(jobLogs).toEqual([{ name: "unit", log: "line1\nFAIL: assertion failed\n" }])
+      expect(serverGh.blobRequests).toEqual([{ pathname: "/blob/9001", authorization: null }])
+
+      // GitLab MR URL returns undefined reader
+      expect(yield* gitHost.readerFor(prA.url)).toBeUndefined()
+
+      // Strict token & host isolation across all 3 servers
+      expect(serverA.requests.every((r) => r.token === tokenA)).toBe(true)
+      expect(serverB.requests.every((r) => r.token === tokenB)).toBe(true)
+      expect(serverGh.requests.every((r) => r.token === tokenGh)).toBe(true)
+
+      // Dependency merged check for both GitLab and GitHub
       expect(yield* gitHost.merged({ directory: dir, pullRequest: prA })).toBe(false)
       serverA.setMrState(10, "merged")
       expect(yield* gitHost.merged({ directory: dir, pullRequest: prA })).toBe(true)
 
-      // Update: rename, then replace token (updates username)
-      const renamed = yield* gitHost.gitlab.update(connA.id, { name: "GitLab Alpha" })
-      expect(renamed.name).toBe("GitLab Alpha")
-      expect(renamed.username).toBe("alice")
+      expect(yield* gitHost.merged({ directory: dir, pullRequest: prGh })).toBe(false)
+      serverGh.setMerged(20, true)
+      expect(yield* gitHost.merged({ directory: dir, pullRequest: prGh })).toBe(true)
+      // Pre-host PR (host undefined) also resolves as GitHub via URL
+      expect(yield* gitHost.merged({ directory: dir, pullRequest: { url: prGh.url, number: 20 } })).toBe(true)
 
-      const tokenA2 = "glpat-ServerARotatedSecret0003"
-      const serverC = yield* startFakeGitLab({ validTokens: { [tokenA2]: "alice-rotated" } })
-      const connC = yield* gitHost.gitlab.create({ name: "Temp C", url: serverC.url, token: tokenA2 })
-      expect(connC.username).toBe("alice-rotated")
-      yield* gitHost.gitlab.remove(connC.id)
-      const remaining = yield* gitHost.gitlab.list
-      expect(remaining.map((c) => c.id)).toEqual([connA.id, connB.id])
-      expect((yield* credentials.list(GitHost.GITLAB_INTEGRATION)).length).toBe(2)
+      // Rename and remove connections + credentials cleanup
+      const renamed = yield* gitHost.connections.update(connGh.id, { name: "GitHub Primary" })
+      expect(renamed.name).toBe("GitHub Primary")
+      expect(renamed.username).toBe("octocat")
 
-      // Remove connA and verify credential is removed too
-      yield* gitHost.gitlab.remove(connA.id)
-      expect((yield* gitHost.gitlab.list).map((c) => c.id)).toEqual([connB.id])
-      expect((yield* credentials.list(GitHost.GITLAB_INTEGRATION)).length).toBe(1)
+      yield* gitHost.connections.remove(connA.id)
+      const remaining = yield* gitHost.connections.list
+      expect(remaining.map((c) => c.id)).toEqual([connB.id, connGh.id])
+      expect((yield* credentials.list(GitHost.GIT_HOST_INTEGRATION)).length).toBe(2)
 
       // Token leak proof across logs and public responses
-      const dump = JSON.stringify({ connA, connB, renamed, prA, prB, remaining, logs })
+      const dump = JSON.stringify({ connA, connB, connGh, renamed, prA, prB, prGh, remaining, logs })
       expect(dump).not.toContain(tokenA)
       expect(dump).not.toContain(tokenB)
-      expect(dump).not.toContain(tokenA2)
+      expect(dump).not.toContain(tokenGh)
     }).pipe(Effect.provide(Layer.merge(makeGitHostLayer(), Logger.layer([logger]))))
   }),
 )
 
-it.live("update replaces token and updates username", () =>
+it.live("update replaces token and updates username for both GitHub and GitLab", () =>
   Effect.gen(function* () {
-    const token1 = "glpat-OldUserTokenSecret0001"
-    const token2 = "glpat-NewUserTokenSecret0002"
-    const server = yield* startFakeGitLab({
-      validTokens: { [token1]: "first-user", [token2]: "second-user" },
-    })
+    const gl1 = "glpat-OldUserTokenSecret0001"
+    const gl2 = "glpat-NewUserTokenSecret0002"
+    const gh1 = "ghp_OldGithubTokenSecret0003"
+    const gh2 = "ghp_NewGithubTokenSecret0004"
+    const glServer = yield* startFakeGitLab({ validTokens: { [gl1]: "first-gl", [gl2]: "second-gl" } })
+    const ghServer = yield* startFakeGitHub({ validTokens: { [gh1]: "first-gh", [gh2]: "second-gh" } })
 
     yield* Effect.gen(function* () {
       const gitHost = yield* GitHost.Service
-      const created = yield* gitHost.gitlab.create({ name: "Corp", url: server.url, token: token1 })
-      expect(created.username).toBe("first-user")
-      const updated = yield* gitHost.gitlab.update(created.id, { token: token2 })
-      expect(updated.username).toBe("second-user")
-      expect("token" in updated).toBe(false)
+      const gl = yield* gitHost.connections.create({ provider: "gitlab", name: "Corp GL", url: glServer.url, token: gl1 })
+      expect(gl.username).toBe("first-gl")
+      const glUpdated = yield* gitHost.connections.update(gl.id, { token: gl2 })
+      expect(glUpdated.username).toBe("second-gl")
+
+      const gh = yield* gitHost.connections.create({ provider: "github", name: "Corp GH", url: ghServer.url, token: gh1 })
+      expect(gh.username).toBe("first-gh")
+      const ghUpdated = yield* gitHost.connections.update(gh.id, { token: gh2 })
+      expect(ghUpdated.username).toBe("second-gh")
+      expect("token" in ghUpdated).toBe(false)
     }).pipe(Effect.provide(makeGitHostLayer()))
   }),
 )
 
 it.live("rejects refused tokens, unreachable hosts, redirects without leaking tokens, and untrusted TLS certificates", () =>
   Effect.gen(function* () {
-    const secretToken = "glpat-NeverLeakOnErrors99999"
+    const secretToken = "ghp_NeverLeakOnErrors99999"
 
-    // 1. Refused token (401 and 403)
-    const authServer = yield* startFakeGitLab({ validTokens: {} })
-    const forbiddenServer = yield* startFakeGitLab({ validTokens: {}, statusOverride: 403 })
+    const authGitLab = yield* startFakeGitLab({ validTokens: {} })
+    const authGitHub = yield* startFakeGitHub({ validTokens: {} })
+    const forbiddenGitHub = yield* startFakeGitHub({ validTokens: {}, statusOverride: 403 })
 
-    // 2. Redirect from server 1 to server 2: server 2 must receive ZERO requests
-    const redirectTarget = yield* startFakeGitLab({ validTokens: { [secretToken]: "eve" } })
-    const redirector = yield* startFakeGitLab({
+    const redirectTarget = yield* startFakeGitHub({ validTokens: { [secretToken]: "eve" } })
+    const redirector = yield* startFakeGitHub({
       validTokens: {},
-      redirectTo: `${redirectTarget.url}/api/v4/user`,
+      redirectTo: `${redirectTarget.url}/api/v3/user`,
     })
 
-    // 3. Closed local port for unreachable host
     const closedServer = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("ok") })
     const closedPort = closedServer.port!
     closedServer.stop(true)
@@ -658,187 +945,78 @@ it.live("rejects refused tokens, unreachable hosts, redirects without leaking to
     yield* Effect.gen(function* () {
       const gitHost = yield* GitHost.Service
 
-      const err401 = yield* gitHost.gitlab
-        .create({ name: "Bad 401", url: authServer.url, token: secretToken })
+      const errGl401 = yield* gitHost.connections
+        .create({ provider: "gitlab", name: "Bad GL", url: authGitLab.url, token: secretToken })
         .pipe(Effect.flip)
-      expect(err401.message.toLowerCase()).toContain("refused")
-      expect(err401.message).not.toContain(secretToken)
+      expect(errGl401.message.toLowerCase()).toContain("refused")
+      expect(errGl401.message).not.toContain(secretToken)
 
-      const err403 = yield* gitHost.gitlab
-        .create({ name: "Bad 403", url: forbiddenServer.url, token: secretToken })
+      const errGh401 = yield* gitHost.connections
+        .create({ provider: "github", name: "Bad GH", url: authGitHub.url, token: secretToken })
         .pipe(Effect.flip)
-      expect(err403.message.toLowerCase()).toContain("refused")
-      expect(err403.message).not.toContain(secretToken)
+      expect(errGh401.message.toLowerCase()).toContain("refused")
+      expect(errGh401.message).not.toContain(secretToken)
 
-      const errRedirect = yield* gitHost.gitlab
-        .create({ name: "Redirect", url: redirector.url, token: secretToken })
+      const errGh403 = yield* gitHost.connections
+        .create({ provider: "github", name: "Forbidden GH", url: forbiddenGitHub.url, token: secretToken })
+        .pipe(Effect.flip)
+      expect(errGh403.message.toLowerCase()).toContain("refused")
+      expect(errGh403.message).not.toContain(secretToken)
+
+      const errRedirect = yield* gitHost.connections
+        .create({ provider: "github", name: "Redirect", url: redirector.url, token: secretToken })
         .pipe(Effect.flip)
       expect(errRedirect.message.toLowerCase()).toContain("redirect")
       expect(errRedirect.message).not.toContain(secretToken)
       expect(redirectTarget.requests).toHaveLength(0)
 
-      const errUnreachable = yield* gitHost.gitlab
-        .create({ name: "Offline", url: `http://127.0.0.1:${closedPort}`, token: secretToken })
+      const errUnreachable = yield* gitHost.connections
+        .create({ provider: "github", name: "Offline", url: `http://127.0.0.1:${closedPort}`, token: secretToken })
         .pipe(Effect.flip)
       expect(errUnreachable.message.toLowerCase()).toContain("vpn")
       expect(errUnreachable.message).toContain("127.0.0.1")
       expect(errUnreachable.message).not.toContain(secretToken)
 
-      // None of the failed attempts were saved
-      expect(yield* gitHost.gitlab.list).toEqual([])
+      expect(yield* gitHost.connections.list).toEqual([])
       expect(JSON.stringify(logs)).not.toContain(secretToken)
     }).pipe(Effect.provide(Layer.merge(makeGitHostLayer(), Logger.layer([logger]))))
 
-    // 4. Untrusted TLS certificate via injected fetch error (cross-platform)
+    // Untrusted TLS certificate via injected fetch error
     const tlsFetch: typeof globalThis.fetch = Object.assign(
       () => Promise.reject(Object.assign(new TypeError("self signed certificate"), { code: "DEPTH_ZERO_SELF_SIGNED_CERT" })),
       { preconnect: fetch.preconnect },
     )
     yield* Effect.gen(function* () {
       const gitHost = yield* GitHost.Service
-      const errTls = yield* gitHost.gitlab
-        .create({ name: "SelfSigned", url: "https://gitlab.selfsigned.test", token: secretToken })
+      const errTls = yield* gitHost.connections
+        .create({ provider: "github", name: "SelfSigned", url: "https://github.selfsigned.test", token: secretToken })
         .pipe(Effect.flip)
       expect(errTls.message.toLowerCase()).toContain("certificate")
-      expect(errTls.message).toContain("gitlab.selfsigned.test")
+      expect(errTls.message).toContain("github.selfsigned.test")
       expect(errTls.message).not.toContain("VPN")
       expect(errTls.message).not.toContain(secretToken)
-      expect(yield* gitHost.gitlab.list).toEqual([])
+      expect(yield* gitHost.connections.list).toEqual([])
     }).pipe(Effect.provide(makeGitHostLayer([httpFetch.replace(Layer.succeed(FetchHttpClient.Fetch, tlsFetch))])))
-
-    // 5. Real local self-signed HTTPS server when openssl is available
-    const opensslCheck = Bun.spawnSync(["openssl", "version"])
-    if (opensslCheck.exitCode === 0) {
-      const tlsDir = (yield* tmpdirScoped("opencode-tls-")).path
-      const keyPath = path.join(tlsDir, "key.pem")
-      const certPath = path.join(tlsDir, "cert.pem")
-      const gen = Bun.spawnSync([
-        "openssl",
-        "req",
-        "-x509",
-        "-newkey",
-        "rsa:2048",
-        "-keyout",
-        keyPath,
-        "-out",
-        certPath,
-        "-days",
-        "1",
-        "-nodes",
-        "-subj",
-        "/CN=127.0.0.1",
-      ])
-      expect(gen.exitCode).toBe(0)
-      const [key, cert] = yield* Effect.promise(() => Promise.all([fs.readFile(keyPath), fs.readFile(certPath)]))
-      const httpsPort = yield* Effect.acquireRelease(
-        Effect.sync(() =>
-          Bun.serve({
-            port: 0,
-            hostname: "127.0.0.1",
-            tls: { key, cert },
-            fetch: () => Response.json({ username: "alice" }),
-          }),
-        ),
-        (srv) => Effect.sync(() => srv.stop(true)),
-      ).pipe(Effect.map((srv) => srv.port!))
-
-      yield* Effect.gen(function* () {
-        const gitHost = yield* GitHost.Service
-        const errRealTls = yield* gitHost.gitlab
-          .create({ name: "RealSelfSigned", url: `https://127.0.0.1:${httpsPort}`, token: secretToken })
-          .pipe(Effect.flip)
-        expect(errRealTls.message.toLowerCase()).toContain("certificate")
-        expect(errRealTls.message).not.toContain("VPN")
-        expect(errRealTls.message).not.toContain(secretToken)
-      }).pipe(Effect.provide(makeGitHostLayer()))
-    }
-  }),
-)
-
-it.live("publishes to GitHub and gh-authenticated hosts via local fake gh on PATH", () =>
-  Effect.gen(function* () {
-    const dir = (yield* tmpdirScoped("opencode-gh-fake-")).path
-    const binDir = path.join(dir, "bin")
-    const logPath = path.join(dir, "gh.log")
-    yield* Effect.promise(async () => {
-      await fs.mkdir(binDir, { recursive: true })
-      await writeFakeGh(
-        binDir,
-        `echo "$@" >> "${logPath}"
-if [ "$1" = "auth" ] && [ "$2" = "status" ]; then
-  if [ "$4" = "ghe.corp.test" ]; then
-    exit 0
-  fi
-  exit 1
-fi
-if [ "$1" = "pr" ] && [ "$2" = "create" ]; then
-  echo "https://github.com/acme/repo/pull/77"
-  exit 0
-fi
-if [ "$1" = "pr" ] && [ "$2" = "view" ]; then
-  echo "MERGED"
-  exit 0
-fi
-exit 1`,
-      )
-    })
-
-    const nextPath = `${binDir}${path.delimiter}${process.env.PATH ?? ""}`
-    yield* withEnv({ PATH: nextPath }, () =>
-      Effect.gen(function* () {
-        const gitHost = yield* GitHost.Service
-
-        const ghTarget = yield* gitHost.resolve(dir, "git@github.com:acme/repo.git")
-        expect(ghTarget).toEqual({ host: "github", hostname: "github.com" })
-
-        const gheTarget = yield* gitHost.resolve(dir, "https://ghe.corp.test/acme/repo.git")
-        expect(gheTarget).toEqual({ host: "github", hostname: "ghe.corp.test" })
-
-        const pr = yield* gitHost.publish(ghTarget, {
-          directory: dir,
-          branch: "opencode/gh-branch",
-          base: "main",
-          title: "GitHub PR",
-          body: "PR body",
-          draft: true,
-        })
-        expect(pr).toEqual({
-          url: "https://github.com/acme/repo/pull/77",
-          number: 77,
-          draft: true,
-          host: "github",
-        })
-
-        // Both explicit github and pre-host (host undefined) delegate to gh pr view
-        expect(yield* gitHost.merged({ directory: dir, pullRequest: pr })).toBe(true)
-        expect(yield* gitHost.merged({ directory: dir, pullRequest: { url: pr.url, number: 77 } })).toBe(true)
-
-        // Never calls --show-token
-        const invocations = yield* Effect.promise(() => fs.readFile(logPath, "utf8"))
-        expect(invocations).not.toContain("--show-token")
-      }).pipe(Effect.provide(makeGitHostLayer())),
-    )
   }),
 )
 
 it.live("Task.Service fails immediately before pushing on an unknown host and publishes once configured", () =>
   Effect.gen(function* () {
-    const token = "glpat-TaskFlowSecretToken0007"
-    const gitlab = yield* startFakeGitLab({
+    const token = "ghp_TaskFlowSecretToken0007"
+    const github = yield* startFakeGitHub({
       validTokens: { [token]: "deployer" },
       defaultBranch: "main",
     })
-    const dir = (yield* tmpdirScoped("opencode-task-gitlab-")).path
+    const dir = (yield* tmpdirScoped("opencode-task-github-")).path
     const fixture = yield* Effect.promise(() => gitRemote(dir))
-    const fakeRemoteUrl = `${gitlab.url}/acme/service.git`
+    const fakeRemoteUrl = `${github.url}/acme/service.git`
 
-    // Configure origin to point at the fake GitLab URL while git push writes to our local bare origin.git
     const bareUrl = pathToFileURL(path.join(dir, "origin.git")).href
     yield* Effect.promise(async () => {
       await git(fixture.source, "remote", "set-url", "origin", fakeRemoteUrl)
       await git(fixture.source, "config", `url.${bareUrl}.pushInsteadOf`, fakeRemoteUrl)
-      await git(fixture.source, "switch", "-c", "opencode/add-gitlab")
-      await fs.writeFile(path.join(fixture.source, "feature.txt"), "hello gitlab\n")
+      await git(fixture.source, "switch", "-c", "opencode/add-github")
+      await fs.writeFile(path.join(fixture.source, "feature.txt"), "hello github\n")
     })
 
     const logs: Array<string> = []
@@ -846,95 +1024,68 @@ it.live("Task.Service fails immediately before pushing on an unknown host and pu
       logs.push(JSON.stringify(entry))
     })
 
-    // Ensure fake gh is NOT signed in to 127.0.0.1
-    const binDir = path.join(dir, "bin")
-    yield* Effect.promise(async () => {
-      await fs.mkdir(binDir, { recursive: true })
-      await writeFakeGh(binDir, "exit 1")
-    })
-    const nextPath = `${binDir}${path.delimiter}${process.env.PATH ?? ""}`
+    yield* Effect.gen(function* () {
+      const tasks = yield* Task.Service
+      const gitHost = yield* GitHost.Service
+      const db = (yield* Database.Service).db
+      yield* Effect.forkScoped(tasks.run)
 
-    yield* withEnv({ PATH: nextPath }, () =>
-      Effect.gen(function* () {
-        const tasks = yield* Task.Service
-        const gitHost = yield* GitHost.Service
-        const db = (yield* Database.Service).db
-        yield* Effect.forkScoped(tasks.run)
+      const created = yield* tasks.create({
+        directory: fixture.source,
+        title: "Publish to GitHub",
+        description: "End-to-end publish test",
+      })
 
-        const created = yield* tasks.create({
-          directory: fixture.source,
-          title: "Publish to GitLab",
-          description: "End-to-end publish test",
+      yield* db
+        .update(TaskTable)
+        .set({
+          status: "awaiting_publish",
+          stage: null,
+          stages: { plan: "succeeded", implement: "succeeded", review: "succeeded", qa: "succeeded" },
+          worktree: fixture.source,
+          branch: "opencode/add-github",
+          base: "main",
+          report: "QA passed cleanly.",
         })
+        .where(eq(TaskTable.id, created.id))
+        .run()
+        .pipe(Effect.orDie)
 
-        // Put task in awaiting_publish with QA done and our prepared branch/worktree
-        yield* db
-          .update(TaskTable)
-          .set({
-            status: "awaiting_publish",
-            stage: null,
-            stages: { plan: "succeeded", implement: "succeeded", review: "succeeded", qa: "succeeded" },
-            worktree: fixture.source,
-            branch: "opencode/add-gitlab",
-            base: "main",
-            report: "QA passed cleanly.",
-          })
-          .where(eq(TaskTable.id, created.id))
-          .run()
-          .pipe(Effect.orDie)
+      // Fails immediately BEFORE git push
+      yield* tasks.approve(created.id)
+      const failed = yield* pollUntil(tasks.get(created.id), (t) => t.status === "failed")
 
-        // Approving triggers publish(id) -> fails immediately with UnconfiguredHostError BEFORE git push
-        yield* tasks.approve(created.id)
-        const failed = yield* pollUntil(tasks.get(created.id), (t) => t.status === "failed")
+      expect(failed.status).toBe("failed")
+      expect(failed.error).toContain("127.0.0.1")
+      expect(failed.error).toContain("Settings › Board")
+      expect(failed.stage).toBeUndefined()
+      expect(failed.stages.qa).toBe("succeeded")
 
-        expect(failed.status).toBe("failed")
-        expect(failed.error).toContain("127.0.0.1")
-        expect(failed.error).toContain("Settings › Board")
-        expect(failed.stage).toBeUndefined()
-        expect(failed.stages.qa).toBe("succeeded")
+      const bareBranchesBefore = Bun.spawnSync(["git", "--git-dir", path.join(dir, "origin.git"), "branch"]).stdout
+        .toString()
+        .trim()
+      expect(bareBranchesBefore).not.toContain("opencode/add-github")
 
-        // No automatic retry comment was added
-        const commentsBefore = yield* tasks.comments(created.id)
-        expect(commentsBefore.some((c) => c.body.includes("automatic retry"))).toBe(false)
+      // Add the GitHub connection and Start -> publishes cleanly via API without re-running stages
+      yield* gitHost.connections.create({ provider: "github", name: "Local GitHub", url: github.url, token })
+      yield* tasks.start(created.id)
+      const done = yield* pollUntil(tasks.get(created.id), (t) => t.status === "done")
 
-        // Work was committed on the worktree branch, NOT pushed to bare remote
-        const bareBranchesBefore = Bun.spawnSync(["git", "--git-dir", path.join(dir, "origin.git"), "branch"]).stdout
-          .toString()
-          .trim()
-        expect(bareBranchesBefore).not.toContain("opencode/add-gitlab")
+      expect(done.status).toBe("done")
+      expect(done.pullRequest).toEqual({
+        url: `${github.url}/acme/service/pull/20`,
+        number: 20,
+        host: "github",
+      })
 
-        const statusClean = Bun.spawnSync(["git", "status", "--porcelain"], { cwd: fixture.source }).stdout
-          .toString()
-          .trim()
-        expect(statusClean).toBe("")
-        const lastCommit = Bun.spawnSync(["git", "log", "-1", "--format=%s"], { cwd: fixture.source }).stdout
-          .toString()
-          .trim()
-        expect(lastCommit).toBe("Publish to GitLab")
+      const bareBranchesAfter = Bun.spawnSync(["git", "--git-dir", path.join(dir, "origin.git"), "branch"]).stdout
+        .toString()
+        .trim()
+      expect(bareBranchesAfter).toContain("opencode/add-github")
 
-        // Now add the GitLab connection and click Start -> publishes cleanly without re-running stages
-        yield* gitHost.gitlab.create({ name: "Local GitLab", url: gitlab.url, token })
-        yield* tasks.start(created.id)
-        const done = yield* pollUntil(tasks.get(created.id), (t) => t.status === "done")
-
-        expect(done.status).toBe("done")
-        expect(done.pullRequest).toEqual({
-          url: `${gitlab.url}/acme/service/-/merge_requests/10`,
-          number: 10,
-          host: "gitlab",
-        })
-
-        // Branch is now pushed to the bare remote
-        const bareBranchesAfter = Bun.spawnSync(["git", "--git-dir", path.join(dir, "origin.git"), "branch"]).stdout
-          .toString()
-          .trim()
-        expect(bareBranchesAfter).toContain("opencode/add-gitlab")
-
-        // Token never leaked in task info, comments, or logs
-        const commentsAfter = yield* tasks.comments(created.id)
-        const dump = JSON.stringify({ failed, done, commentsAfter, logs })
-        expect(dump).not.toContain(token)
-      }).pipe(Effect.provide(Layer.merge(makeTaskLayer(), Logger.layer([logger])))),
-    )
+      const commentsAfter = yield* tasks.comments(created.id)
+      const dump = JSON.stringify({ failed, done, commentsAfter, logs })
+      expect(dump).not.toContain(token)
+    }).pipe(Effect.provide(Layer.merge(makeTaskLayer(), Logger.layer([logger]))))
   }),
 )

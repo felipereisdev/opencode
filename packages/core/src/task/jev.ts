@@ -119,6 +119,7 @@ export const test = (key: string) =>
 const SECRET = [
   /\b(sk|pk|rk)-[A-Za-z0-9_-]{16,}/g,
   /\bgh[pousr]_[A-Za-z0-9]{20,}/g,
+  /\bgithub_pat_[A-Za-z0-9_]{20,}/g,
   /\bglpat-[A-Za-z0-9_-]{10,}(?:\.[A-Za-z0-9_-]+)*/g,
   /\bgloas-[A-Za-z0-9_-]{10,}/g,
   /\bAKIA[0-9A-Z]{16}\b/g,

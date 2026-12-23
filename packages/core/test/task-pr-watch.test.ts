@@ -4,25 +4,27 @@ import path from "path"
 import { promisify } from "util"
 import { describe, expect } from "bun:test"
 import { eq } from "drizzle-orm"
-import { Effect, Fiber, Layer } from "effect"
+import { Effect, Fiber, Layer, Result } from "effect"
+import { HttpClient } from "effect/http"
 import { AppNodeBuilder } from "@opencode/core/effect/app-node-builder"
 import { Database } from "@opencode/core/database/database"
 import { Flag } from "@opencode/core/flag"
 import { GitHost } from "@opencode/core/git-host"
 import { GitHub } from "@opencode/core/git-host/github"
+import { normalizeHostUrl } from "@opencode/core/git-host/remote"
 import { Job } from "@opencode/core/job"
 import { LocationServiceMap } from "@opencode/core/location-service-map"
 import { Session } from "@opencode/core/session"
 import { SessionSchema } from "@opencode/core/session/schema"
 import { Task } from "@opencode/core/task"
+import { PullRequestHost } from "@opencode/core/task/pull-request"
 import { TaskTable } from "@opencode/core/task/sql"
 import { Wiki } from "@opencode/core/wiki"
 import { Worktree } from "@opencode/core/worktree"
 import { AbsolutePath } from "@opencode/core/schema"
+import { httpClient } from "@opencode/util/effect/app-node-platform"
 import { LayerNode } from "@opencode/util/effect/layer-node"
 import { Global } from "@opencode/util/global"
-import { AppProcess } from "@opencode/util/process"
-import { withEnv } from "./fixture/env"
 import { git, gitRemote } from "./fixture/git"
 import { tmpdirScoped } from "./fixture/tmpdir"
 import { it } from "./lib/effect"
@@ -64,75 +66,14 @@ interface FakeGhCall {
   readonly args: ReadonlyArray<string>
 }
 
-const FAKE_GH_SCRIPT = `#!/usr/bin/env bun
-import fs from "fs"
+const TEST_GH_TOKEN = "ghp_TestPrWatchToken0001"
 
-const stateFile = process.env.FAKE_GH_STATE
-const logFile = process.env.FAKE_GH_LOG
-const args = process.argv.slice(2)
-
-if (logFile) {
-  fs.appendFileSync(logFile, JSON.stringify({ cwd: process.cwd(), args }) + "\\n")
+interface FakeGhHandle {
+  readonly url: string
+  readonly setState: (next: FakeGhState) => Promise<void>
+  readonly readCalls: () => Promise<ReadonlyArray<FakeGhCall>>
+  readonly clearCalls: () => Promise<void>
 }
-
-const state = stateFile && fs.existsSync(stateFile) ? JSON.parse(fs.readFileSync(stateFile, "utf8")) : {}
-
-if (args[0] === "pr" && args[1] === "create") {
-  const headIdx = args.indexOf("--head")
-  const branch = headIdx !== -1 ? args[headIdx + 1] : "default"
-  let hash = 0
-  for (let i = 0; i < branch.length; i++) hash = (hash * 31 + branch.charCodeAt(i)) % 100000
-  const num = Math.max(1, hash)
-  const url = state.createUrl ?? ("https://github.com/acme/widget/pull/" + num)
-  console.log(url)
-  process.exit(0)
-}
-
-if (args[0] === "pr" && args[1] === "view") {
-  if (state.viewError) {
-    console.error(state.viewError)
-    process.exit(1)
-  }
-  const url = args[2]
-  const view = (state.views && state.views[url]) || state.defaultView || {
-    state: "OPEN",
-    isDraft: false,
-    headRefOid: "0000000",
-    baseRefName: "main",
-    statusCheckRollup: [],
-    reviews: [],
-  }
-  const jqIndex = args.indexOf("--jq")
-  if (jqIndex !== -1 && args[jqIndex + 1] === ".state") {
-    console.log(view.state)
-    process.exit(0)
-  }
-  console.log(JSON.stringify(view))
-  process.exit(0)
-}
-
-if (args[0] === "run" && args[1] === "view") {
-  const jobIdx = args.indexOf("--job")
-  const id = jobIdx !== -1 ? args[jobIdx + 1] : args[2]
-  const log = state.logs && state.logs[id]
-  if (log === undefined) {
-    console.error("log not found for " + id)
-    process.exit(1)
-  }
-  console.log(log)
-  process.exit(0)
-}
-
-if (args[0] === "api") {
-  const endpoint = args[1]
-  const payload = state.api && state.api[endpoint]
-  console.log(JSON.stringify(payload ?? { check_runs: [] }))
-  process.exit(0)
-}
-
-console.error("unsupported fake gh args: " + args.join(" "))
-process.exit(1)
-`
 
 interface PromptEvent {
   readonly sessionID: SessionSchema.ID
@@ -329,47 +270,221 @@ const makeGlobalLayer = (root: string) => {
   })
 }
 
-const setupFakeGh = async (root: string, initial: FakeGhState = {}) => {
-  const binDir = path.join(root, "bin")
-  await fs.mkdir(binDir, { recursive: true })
-  const ghPath = path.join(binDir, "gh")
-  await fs.writeFile(ghPath, FAKE_GH_SCRIPT, { mode: 0o755 })
-  const statePath = path.join(root, "fake-gh-state.json")
-  const logPath = path.join(root, "fake-gh-calls.jsonl")
-  await fs.writeFile(statePath, JSON.stringify(initial))
+const setupFakeGh = (_root: string, initial: FakeGhState = {}) =>
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      let state: FakeGhState = initial
+      const calls: Array<FakeGhCall> = []
+      const viewByHeadSha = new Map<string, FakeGhView>()
 
-  const setState = async (next: FakeGhState) => {
-    await fs.writeFile(statePath, JSON.stringify(next))
-  }
-  const readCalls = async (): Promise<ReadonlyArray<FakeGhCall>> => {
-    const exists = await Bun.file(logPath).exists()
-    if (!exists) return []
-    const text = await fs.readFile(logPath, "utf8")
-    return text
-      .split("\n")
-      .filter(Boolean)
-      .map((line) => JSON.parse(line) as FakeGhCall)
-  }
-  const clearCalls = async () => {
-    if (await Bun.file(logPath).exists()) await fs.writeFile(logPath, "")
-  }
-  return { binDir, statePath, logPath, setState, readCalls, clearCalls }
-}
+      const viewForUrl = (url: string): FakeGhView =>
+        state.views?.[url] ??
+        state.defaultView ?? {
+          state: "OPEN",
+          isDraft: false,
+          headRefOid: "0000000",
+          baseRefName: "main",
+          statusCheckRollup: [],
+          reviews: [],
+        }
 
-const makeTestGitHostLayer = () =>
+      const server = Bun.serve({
+        port: 0,
+        hostname: "127.0.0.1",
+        async fetch(req) {
+          const parsed = new URL(req.url)
+          if (req.headers.get("authorization") !== `Bearer ${TEST_GH_TOKEN}`) {
+            return Response.json({ message: "Bad credentials" }, { status: 401 })
+          }
+          if (!parsed.pathname.startsWith("/api/v3/")) {
+            return Response.json({ message: "Not Found" }, { status: 404 })
+          }
+          const apiPath = parsed.pathname.slice("/api/v3/".length)
+          const apiPathWithSearch = `${apiPath}${parsed.search}`
+
+          if (state.api && apiPathWithSearch in state.api) {
+            calls.push({ cwd: "", args: ["api", apiPathWithSearch] })
+            return Response.json(state.api[apiPathWithSearch])
+          }
+
+          const pullsMatch = /^repos\/([^/]+)\/([^/]+)\/pulls$/.exec(apiPath)
+          if (pullsMatch) {
+            if (req.method === "GET") return Response.json([])
+            if (req.method === "POST") {
+              calls.push({ cwd: "", args: ["pr", "create"] })
+              const body = (await req.json()) as { head: string; draft?: boolean }
+              let hash = 0
+              for (let i = 0; i < body.head.length; i++) hash = (hash * 31 + body.head.charCodeAt(i)) % 100000
+              const num = Math.max(1, hash)
+              const html_url = state.createUrl ?? `${parsed.origin}/${pullsMatch[1]}/${pullsMatch[2]}/pull/${num}`
+              return Response.json({ number: num, html_url, draft: Boolean(body.draft) }, { status: 201 })
+            }
+          }
+
+          const repoMatch = /^repos\/([^/]+)\/([^/]+)$/.exec(apiPath)
+          if (repoMatch && req.method === "GET") {
+            return Response.json({ id: 1, default_branch: "main" })
+          }
+
+          const prMatch = /^repos\/([^/]+)\/([^/]+)\/pulls\/(\d+)$/.exec(apiPath)
+          if (prMatch && req.method === "GET") {
+            const prUrl = `${parsed.origin}/${prMatch[1]}/${prMatch[2]}/pull/${prMatch[3]}`
+            calls.push({ cwd: "", args: ["pr", "view", prUrl] })
+            if (state.viewError) {
+              return Response.json({ message: state.viewError }, { status: 500 })
+            }
+            const view = viewForUrl(prUrl)
+            viewByHeadSha.set(view.headRefOid, view)
+            const merged = view.state === "MERGED"
+            return Response.json({
+              number: Number(prMatch[3]),
+              html_url: prUrl,
+              state: view.state === "OPEN" ? "open" : "closed",
+              draft: Boolean(view.isDraft),
+              merged,
+              merged_at: merged ? "2026-12-23T00:00:00Z" : null,
+              head: { sha: view.headRefOid },
+              base: { ref: view.baseRefName ?? "main" },
+            })
+          }
+
+          const reviewsMatch = /^repos\/([^/]+)\/([^/]+)\/pulls\/(\d+)\/reviews$/.exec(apiPath)
+          if (reviewsMatch && req.method === "GET") {
+            const prUrl = `${parsed.origin}/${reviewsMatch[1]}/${reviewsMatch[2]}/pull/${reviewsMatch[3]}`
+            const view = viewForUrl(prUrl)
+            const reviews = (view.reviews ?? []).map((item) => ({
+              id: item.id,
+              user: item.author ? { login: (item.author as { login?: string }).login } : null,
+              author_association: item.authorAssociation,
+              state: item.state,
+              body: item.body,
+              submitted_at: item.submittedAt,
+            }))
+            return Response.json(reviews)
+          }
+
+          const checkRunsMatch = /^repos\/([^/]+)\/([^/]+)\/commits\/([^/]+)\/check-runs$/.exec(apiPath)
+          if (checkRunsMatch && req.method === "GET") {
+            const sha = decodeURIComponent(checkRunsMatch[3]!)
+            const view = viewByHeadSha.get(sha)
+            const runs = (view?.statusCheckRollup ?? [])
+              .filter((item) => item.__typename !== "StatusContext" && Boolean(item.name))
+              .map((item) => ({
+                id: item.databaseId ?? item.id,
+                name: item.name,
+                status: item.status,
+                conclusion: item.conclusion,
+                html_url: item.detailsUrl,
+                details_url: item.detailsUrl,
+              }))
+            return Response.json({ check_runs: runs })
+          }
+
+          const statusMatch = /^repos\/([^/]+)\/([^/]+)\/commits\/([^/]+)\/status$/.exec(apiPath)
+          if (statusMatch && req.method === "GET") {
+            const sha = decodeURIComponent(statusMatch[3]!)
+            const view = viewByHeadSha.get(sha)
+            const statuses = (view?.statusCheckRollup ?? [])
+              .filter((item) => item.__typename === "StatusContext" || (!item.name && Boolean(item.context)))
+              .map((item) => ({
+                id: item.id,
+                context: item.context,
+                state: item.state,
+                target_url: item.targetUrl,
+              }))
+            return Response.json({ statuses })
+          }
+
+          const jobLogMatch = /^repos\/([^/]+)\/([^/]+)\/actions\/jobs\/([^/]+)\/logs$/.exec(apiPath)
+          if (jobLogMatch && req.method === "GET") {
+            const jobId = decodeURIComponent(jobLogMatch[3]!)
+            calls.push({ cwd: "", args: ["run", "view", "--job", jobId] })
+            const log = state.logs?.[jobId]
+            if (log === undefined) return new Response("Not Found", { status: 404 })
+            return new Response(log, { status: 200 })
+          }
+
+          const runJobsMatch = /^repos\/([^/]+)\/([^/]+)\/actions\/runs\/([^/]+)\/jobs$/.exec(apiPath)
+          if (runJobsMatch && req.method === "GET") {
+            const runId = decodeURIComponent(runJobsMatch[3]!)
+            const hasLog = state.logs && runId in state.logs
+            return Response.json({
+              jobs: hasLog ? [{ id: runId, status: "completed", conclusion: "failure" }] : [],
+            })
+          }
+
+          return Response.json({ message: "Not Found" }, { status: 404 })
+        },
+      })
+
+      const url = `http://127.0.0.1:${server.port}`
+      const handle: FakeGhHandle = {
+        url,
+        setState: async (next) => {
+          state = next
+          viewByHeadSha.clear()
+        },
+        readCalls: async () => [...calls],
+        clearCalls: async () => {
+          calls.length = 0
+        },
+      }
+      return { server, handle }
+    }),
+    ({ server }) => Effect.sync(() => server.stop(true)),
+  ).pipe(Effect.map(({ handle }) => handle))
+
+const makeTestGitHostLayer = (gh: FakeGhHandle) =>
   Layer.effect(
     GitHost.Service,
     Effect.gen(function* () {
-      const processes = yield* AppProcess.Service
+      const http = yield* HttpClient.HttpClient
+      const normalized = normalizeHostUrl(gh.url)
+      if (Result.isFailure(normalized)) throw new Error(normalized.failure)
+      const conn = { id: Task.GitHostConnectionID.make("ghc_test"), ...normalized.success }
       return GitHost.Service.of({
-        resolve: () => Effect.succeed({ host: "github" as const, hostname: "github.com" }),
-        publish: (_target, input) =>
-          GitHub.publish(processes, input).pipe(
+        resolve: () =>
+          Effect.succeed({
+            host: "github" as const,
+            connectionID: conn.id,
+            url: gh.url,
+            projectPath: "acme/widget",
+          }),
+        publish: (target, input) =>
+          GitHub.publish(gh.url, TEST_GH_TOKEN, {
+            projectPath: target.projectPath,
+            branch: input.branch,
+            base: input.base,
+            title: input.title,
+            body: input.body,
+            draft: input.draft,
+          }).pipe(
+            Effect.provideService(HttpClient.HttpClient, http),
             Effect.mapError((error) => new GitHost.Error({ reason: error.message })),
           ),
-        merged: (dep) =>
-          dep.pullRequest ? GitHub.merged(processes, dep.directory, dep.pullRequest.url) : Effect.succeed(false),
-        gitlab: {
+        merged: (dep) => {
+          if (!dep.pullRequest) return Effect.succeed(false)
+          const parsed = GitHub.parsePullRequestUrl(dep.pullRequest.url, [conn])
+          if (!parsed) return Effect.succeed(false)
+          return GitHub.merged(gh.url, TEST_GH_TOKEN, parsed.projectPath, parsed.number).pipe(
+            Effect.provideService(HttpClient.HttpClient, http),
+            Effect.orElseSucceed(() => false),
+          )
+        },
+        readerFor: (url) => {
+          const parsed = GitHub.parsePullRequestUrl(url, [conn])
+          if (!parsed) return Effect.succeed(undefined)
+          return Effect.succeed(
+            PullRequestHost.githubReader({
+              connectionUrl: gh.url,
+              token: TEST_GH_TOKEN,
+              projectPath: parsed.projectPath,
+              number: parsed.number,
+              http,
+            }),
+          )
+        },
+        connections: {
           list: Effect.succeed([]),
           create: () => Effect.fail(new GitHost.Error({ reason: "not implemented in test" })),
           update: () => Effect.fail(new GitHost.Error({ reason: "not implemented in test" })),
@@ -383,6 +498,7 @@ const buildTaskLayer = (options: {
   readonly globalRoot: string
   readonly flagOverrides: string
   readonly sessionService: Session.Interface
+  readonly gh: FakeGhHandle
   readonly dbPath?: string
 }) => {
   const globalLayer = makeGlobalLayer(options.globalRoot)
@@ -391,7 +507,7 @@ const buildTaskLayer = (options: {
     ...(options.dbPath
       ? [Database.node.replace(Database.layer({ path: options.dbPath }).pipe(Layer.provide(globalLayer)))]
       : []),
-    GitHost.node.replace(makeTestGitHostLayer().pipe(Layer.provide(AppNodeBuilder.build(AppProcess.node)))),
+    GitHost.node.replace(makeTestGitHostLayer(options.gh).pipe(Layer.provide(AppNodeBuilder.build(httpClient)))),
     Session.node.replace(Layer.succeed(Session.Service, options.sessionService)),
     Job.node.replace(Layer.succeed(Job.Service, makeFakeJobs())),
     Wiki.node.replace(Layer.succeed(Wiki.Service, makeFakeWiki())),
@@ -412,13 +528,14 @@ const setupHarness = (options: {
     yield* Effect.promise(() => fs.mkdir(globalRoot, { recursive: true }))
     yield* Effect.promise(() => fs.mkdir(repoRoot, { recursive: true }))
     const repo = yield* Effect.promise(() => gitRemote(repoRoot))
-    const gh = yield* Effect.promise(() => setupFakeGh(tmp.path, options.ghState))
+    const gh = yield* setupFakeGh(tmp.path, options.ghState)
     let tasksRef: Task.Interface | undefined
     const fakeSessions = makeFakeSessionService((event) => options.onPrompt(event, () => tasksRef!))
     const layer = buildTaskLayer({
       globalRoot,
       flagOverrides: options.flagOverrides ?? "task_pr_watch,-wiki_proactive",
       sessionService: fakeSessions.service,
+      gh,
     })
     return {
       tmp: tmp.path,
@@ -433,18 +550,7 @@ const setupHarness = (options: {
     }
   })
 
-const withFakeGhEnv = <A, E, R>(
-  gh: { readonly binDir: string; readonly statePath: string; readonly logPath: string },
-  body: () => Effect.Effect<A, E, R>,
-) =>
-  withEnv(
-    {
-      PATH: `${gh.binDir}${path.delimiter}${process.env.PATH ?? ""}`,
-      FAKE_GH_STATE: gh.statePath,
-      FAKE_GH_LOG: gh.logPath,
-    },
-    body,
-  )
+const withFakeGhEnv = <A, E, R>(_gh: FakeGhHandle, body: () => Effect.Effect<A, E, R>) => body()
 
 describe("task PR watch integration", () => {
   it.live("1. passing PR stays open in watch with no fix triggered", () =>
@@ -1006,7 +1112,7 @@ describe("task PR watch integration", () => {
       yield* Effect.promise(() => fs.mkdir(globalRoot, { recursive: true }))
       yield* Effect.promise(() => fs.mkdir(repoRoot, { recursive: true }))
       const repo = yield* Effect.promise(() => gitRemote(repoRoot))
-      const gh = yield* Effect.promise(() => setupFakeGh(tmp.path))
+      const gh = yield* setupFakeGh(tmp.path)
 
       yield* withFakeGhEnv(gh, () =>
         Effect.gen(function* () {
@@ -1022,6 +1128,7 @@ describe("task PR watch integration", () => {
             globalRoot,
             flagOverrides: "task_pr_watch,-wiki_proactive",
             sessionService: sessionsA.service,
+            gh,
             dbPath,
           })
 
@@ -1075,6 +1182,7 @@ describe("task PR watch integration", () => {
             globalRoot,
             flagOverrides: "task_pr_watch,-wiki_proactive",
             sessionService: sessionsB.service,
+            gh,
             dbPath,
           })
 
