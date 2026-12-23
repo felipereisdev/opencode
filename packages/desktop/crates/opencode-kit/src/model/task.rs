@@ -441,6 +441,8 @@ pub struct BoardSettings {
     /// `None` is the server's default).
     pub stage_models: [Option<ModelRef>; 4],
     pub describe_model: Option<ModelRef>,
+    /// The model of the agent that keeps the wiki; `None` uses the plan's.
+    pub wiki_model: Option<ModelRef>,
     pub autonomy: BoardAutonomy,
     pub auto_approve_plan: bool,
     pub auto_publish: bool,
@@ -457,6 +459,7 @@ pub fn parse_board_settings(v: &Value) -> BoardSettings {
         orchestrator_model: model("orchestratorModel"),
         stage_models: TASK_STAGES.map(|stage| model(&format!("{}Model", stage.key()))),
         describe_model: model("describeModel"),
+        wiki_model: model("wikiModel"),
         autonomy: BoardAutonomy::parse(v.get("autonomy").and_then(Value::as_str).unwrap_or_default()),
         auto_approve_plan: flag("autoApprovePlan"),
         auto_publish: flag("autoPublish"),
@@ -473,6 +476,7 @@ pub struct ProjectSettings {
     /// Each stage's override, in `TASK_STAGES` order.
     pub stage_models: [Option<ModelRef>; 4],
     pub describe_model: Option<ModelRef>,
+    pub wiki_model: Option<ModelRef>,
 }
 
 /// Parses `{ data: Task.ProjectSettings }` or the bare value.
@@ -484,6 +488,7 @@ pub fn parse_project_settings(v: &Value) -> ProjectSettings {
         orchestrator_model: model("orchestratorModel"),
         stage_models: TASK_STAGES.map(|stage| model(&format!("{}Model", stage.key()))),
         describe_model: model("describeModel"),
+        wiki_model: model("wikiModel"),
     }
 }
 

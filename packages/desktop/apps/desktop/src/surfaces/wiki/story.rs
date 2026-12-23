@@ -2,14 +2,14 @@
 //! `--scene wiki --snap`.
 
 use opencode_kit::model::{
-    WikiDecider, WikiDecision, WikiPage, WikiPageSummary, WikiProposal, WikiProposalKind, WikiProposalStatus, WikiSearchHit,
+    WikiDecider, WikiDecision, WikiPage, WikiPageSummary, WikiProposal, WikiProposalKind, WikiProposalStatus, WikiScan, WikiScanState, WikiSearchHit, WikiVersion,
 };
 use rune::TextEdit;
 
 use crate::{App, Route};
 
 use super::source::Fetch;
-use super::{Filter, Form, Mode, Tab, WIKI_STATE};
+use super::{Filter, Form, Mode, Tab, Versions, WIKI_STATE};
 
 const MINUTE: i64 = 60_000;
 
@@ -79,7 +79,7 @@ fn proposals(now: i64) -> Vec<WikiProposal> {
         now,
     );
     update.summary = "Commands to build and test each package, and the services the e2e suite needs.".to_owned();
-    update.decision = Some(WikiDecision { by: WikiDecider::Jev, detail: Some("the change looks right, but it removes the pitfalls section (keep 41%)".to_owned()) });
+    update.decision = Some(WikiDecision { by: WikiDecider::Jev, detail: Some("Jev did not answer in time".to_owned()) });
     let mut create = proposal(
         "wpr_2",
         WikiProposalKind::Create,
@@ -107,10 +107,10 @@ fn proposals(now: i64) -> Vec<WikiProposal> {
 fn decided(now: i64) -> Vec<WikiProposal> {
     let mut a = proposal("wpr_4", WikiProposalKind::Update, "webhook-retries", "Webhook retries", "Retries stop on a 410; the page said they continue.", "", 3 * 60 * MINUTE, now);
     a.status = WikiProposalStatus::Accepted;
-    a.decision = Some(WikiDecision { by: WikiDecider::Jev, detail: Some("durable and specific (accept 92%)".to_owned()) });
+    a.decision = Some(WikiDecision { by: WikiDecider::Jev, detail: Some("durable 92%, sensitive 1%, loss 3%".to_owned()) });
     let mut b = proposal("wpr_5", WikiProposalKind::Create, "fix-checkout-test", "Fix for the checkout test", "Notes from fixing the flaky checkout test today.", "", 5 * 60 * MINUTE, now);
     b.status = WikiProposalStatus::Rejected;
-    b.decision = Some(WikiDecision { by: WikiDecider::User, detail: None });
+    b.decision = Some(WikiDecision { by: WikiDecider::Jev, detail: Some("it is not durable knowledge (durable 9%, sensitive 1%)".to_owned()) });
     vec![a, b]
 }
 
@@ -132,7 +132,40 @@ pub(in crate::surfaces) fn setup_default(s: &mut App) {
     st.pages = list;
     st.pending = proposals(now);
     st.fetch = Fetch::Loaded;
+    st.deleted = Versions::Loaded(vec![version("wpv_9", "old-ci", "Old CI", "How the Jenkins pipeline ran.", "## Jenkins\n\nThe pipeline lived in `ci/Jenkinsfile`.", 3, 50 * MINUTE, now)]);
     st.next_poll.set(f64::MAX);
+}
+
+fn version(id: &str, slug: &str, title: &str, summary: &str, content: &str, version: u64, ago: i64, now: i64) -> WikiVersion {
+    WikiVersion {
+        id: id.to_owned(),
+        slug: slug.to_owned(),
+        title: title.to_owned(),
+        summary: summary.to_owned(),
+        content: content.to_owned(),
+        version,
+        replaced: now - ago,
+    }
+}
+
+/// A page's earlier versions, the newest one open.
+pub(in crate::surfaces) fn setup_history(s: &mut App) {
+    setup_page(s);
+    let now = *s.now_ms;
+    let st = s.kernel.slots.get_mut(&WIKI_STATE);
+    st.mode = Mode::History;
+    let about = "Commands to build and test each package.";
+    st.versions = Versions::Loaded(vec![
+        version("wpv_6", "build-and-test", "Build and test", about, COMMANDS, 6, 26 * MINUTE, now),
+        version("wpv_5", "build-and-test", "Build and test", about, "## Build\n\nRun `bun run build`.", 5, 3 * 60 * MINUTE, now),
+    ]);
+    st.expanded = vec!["wpv_5".to_owned()];
+}
+
+/// The deleted pages, open from the Pages tab.
+pub(in crate::surfaces) fn setup_deleted(s: &mut App) {
+    setup_default(s);
+    s.kernel.slots.get_mut(&WIKI_STATE).mode = Mode::Deleted;
 }
 
 /// A page with code blocks and a list, selected from the middle of the list.
@@ -225,4 +258,45 @@ pub(in crate::surfaces) fn setup_empty(s: &mut App) {
     st.pending.clear();
     st.selected = None;
     st.page = None;
+}
+
+/// An empty wiki on a server that can scan the project.
+pub(in crate::surfaces) fn setup_scan_empty(s: &mut App) {
+    setup_empty(s);
+    crate::session::meta::flags::set_fixture(s, None, "wiki_proactive", true);
+}
+
+/// The first scan under way, its first proposals already in.
+pub(in crate::surfaces) fn setup_scan_running(s: &mut App) {
+    setup_scan_empty(s);
+    let now = *s.now_ms;
+    let st = s.kernel.slots.get_mut(&WIKI_STATE);
+    st.pending = proposals(now);
+    st.scan = Some(WikiScan { session_id: "ses_scan".to_owned(), proposals: st.pending.len() as u64, started: now - MINUTE, ..WikiScan::default() });
+}
+
+/// A scan of a wiki that has pages, just done.
+pub(in crate::surfaces) fn setup_scan_done(s: &mut App) {
+    setup_default(s);
+    crate::session::meta::flags::set_fixture(s, None, "wiki_proactive", true);
+    let now = *s.now_ms;
+    s.kernel.slots.get_mut(&WIKI_STATE).scan = Some(WikiScan {
+        state: WikiScanState::Done,
+        session_id: "ses_scan".to_owned(),
+        proposals: 6,
+        summary: Some("Six pages proposed.".to_owned()),
+        started: now - 9 * MINUTE,
+        ended: Some(now - MINUTE),
+        error: None,
+    });
+}
+
+/// A scan that broke off.
+pub(in crate::surfaces) fn setup_scan_failed(s: &mut App) {
+    setup_scan_done(s);
+    let st = s.kernel.slots.get_mut(&WIKI_STATE);
+    if let Some(scan) = &mut st.scan {
+        scan.state = WikiScanState::Failed;
+        scan.error = Some("The wiki agent failed: usage limit reached".to_owned());
+    }
 }

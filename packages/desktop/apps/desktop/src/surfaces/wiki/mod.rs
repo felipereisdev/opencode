@@ -7,8 +7,10 @@
 
 mod dialog;
 mod editor;
+mod history;
 mod page;
 mod proposals;
+mod scan;
 pub mod source;
 #[cfg(all(not(target_arch = "wasm32"), feature = "stories"))]
 pub(super) mod story;
@@ -20,7 +22,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
 use opencode_kernel::{CommandEntry, Feature, KernelBuilder, OverlayRegistration, Slot};
-use opencode_kit::model::{WikiPage, WikiPageSummary, WikiProposal, WikiSearchHit};
+use opencode_kit::model::{WikiPage, WikiPageSummary, WikiProposal, WikiScan, WikiScanState, WikiSearchHit, WikiVersion};
 use opencode_kit::servers::ServerKey;
 use rune::{TextEdit, Tx};
 
@@ -49,6 +51,26 @@ pub enum Mode {
     View,
     Edit,
     New,
+    /// The selected page's earlier versions.
+    History,
+    /// The project's deleted pages.
+    Deleted,
+}
+
+/// Whether the server keeps the wiki up to date by itself (its `wiki_proactive` flag).
+pub(in crate::surfaces) fn proactive(s: &App) -> bool {
+    crate::session::meta::flags::server_flag_state(s, crate::servers::runtime::active(s), "wiki_proactive") == Some(true)
+}
+
+/// Where a list of versions stands.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Versions {
+    /// To be read by the next poll that needs it.
+    #[default]
+    Unread,
+    Loading,
+    Loaded(Vec<WikiVersion>),
+    Failed,
 }
 
 /// Which proposals the Proposals tab lists.
@@ -106,8 +128,18 @@ pub struct State {
     pub expanded: Vec<String>,
     /// Pages as they stand now, by slug, for the update previews.
     pub currents: HashMap<String, Option<WikiPage>>,
-    /// Proposal ids and page slugs with an action in flight.
+    /// The selected page's earlier versions, read when the history opens.
+    pub versions: Versions,
+    /// The last version of each deleted page.
+    pub deleted: Versions,
+    /// Proposal and version ids and page slugs with an action in flight.
     pub busy: Vec<String>,
+    /// The project's last scan, read with the lists.
+    pub scan: Option<WikiScan>,
+    /// A request to start a scan is in flight.
+    pub scan_starting: bool,
+    /// The ended scan (its session) whose outcome the person closed.
+    pub scan_closed: Option<String>,
     /// The page waiting for the person to confirm its deletion: slug and title.
     pub confirm_delete: Option<(String, String)>,
     pub list_pending: bool,
@@ -141,7 +173,12 @@ impl Default for State {
             decided_loading: false,
             expanded: Vec::new(),
             currents: HashMap::new(),
+            versions: Versions::Unread,
+            deleted: Versions::Unread,
             busy: Vec::new(),
+            scan: None,
+            scan_starting: false,
+            scan_closed: None,
             confirm_delete: None,
             list_pending: false,
             results: Arc::new(Mutex::new(Vec::new())),
@@ -164,9 +201,13 @@ impl State {
         self.hits.clear();
         self.searched.clear();
         self.pending.clear();
+        self.scan = None;
+        self.scan_starting = false;
         self.decided = None;
         self.expanded.clear();
         self.currents.clear();
+        self.versions = Versions::Unread;
+        self.deleted = Versions::Unread;
         self.next_poll.set(0.0);
     }
 }
@@ -302,7 +343,7 @@ pub fn save(s: &mut App, tx: &mut Tx) {
             let edit = opencode_kit::model::WikiPageEdit { title: Some(title), summary: Some(summary), content: Some(content) };
             source::update(s, project, slug, edit, base, tx);
         }
-        Mode::View => {}
+        Mode::View | Mode::History | Mode::Deleted => {}
     }
 }
 
@@ -324,6 +365,29 @@ pub fn set_preview(s: &mut App, preview: bool, tx: &mut Tx) {
         tx.focus("wiki-form-content", false);
     }
     tx.instant();
+}
+
+pub fn open_history(s: &mut App, tx: &mut Tx) {
+    let st = state(s);
+    st.mode = Mode::History;
+    st.versions = Versions::Unread;
+    tx.instant();
+}
+
+pub fn open_deleted(s: &mut App, tx: &mut Tx) {
+    state(s).mode = Mode::Deleted;
+    tx.instant();
+}
+
+/// Leaves the earlier versions or the deleted pages for the selected page.
+pub fn close_versions(s: &mut App, tx: &mut Tx) {
+    state(s).mode = Mode::View;
+    tx.instant();
+}
+
+pub fn restore(s: &mut App, version: &str, tx: &mut Tx) {
+    let Some(project) = project_id(s) else { return };
+    source::restore(s, project, version.to_owned(), tx);
 }
 
 pub fn ask_delete(s: &mut App, tx: &mut Tx) {
@@ -361,6 +425,28 @@ pub fn clear_search(s: &mut App, tx: &mut Tx) {
     st.query.focused = true;
     st.hits.clear();
     st.searched.clear();
+    tx.instant();
+}
+
+// Scan ----------------------------------------------------------------------------------------
+
+/// Whether a scan is under way, or about to be.
+pub fn scanning(st: &State) -> bool {
+    st.scan_starting || st.scan.as_ref().is_some_and(|scan| scan.state == WikiScanState::Running)
+}
+
+pub fn start_scan(s: &mut App, tx: &mut Tx) {
+    let Some(project) = project_id(s) else { return };
+    if scanning(state(s)) {
+        return;
+    }
+    source::start_scan(s, project, tx);
+}
+
+/// Hides the outcome of the last scan.
+pub fn close_scan(s: &mut App, tx: &mut Tx) {
+    let st = state(s);
+    st.scan_closed = st.scan.as_ref().map(|scan| scan.session_id.clone());
     tx.instant();
 }
 

@@ -6,17 +6,19 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use opencode_kit::client::{Server, is_task_endpoint_unsupported};
-use opencode_kit::model::{WikiPage, WikiPageEdit, WikiPageSummary, WikiProposal, WikiProposalKind, WikiProposalStatus, WikiSearchHit};
+use opencode_kit::model::{WikiPage, WikiPageEdit, WikiPageSummary, WikiProposal, WikiProposalKind, WikiProposalStatus, WikiScan, WikiSearchHit, WikiVersion};
 use opencode_kit::servers::ServerKey;
 use opencode_kit::wire_error::WireError;
 use rune::Tx;
 
 use crate::{App, Route};
 
-use super::{Filter, Mode, WIKI_STATE};
+use super::{Filter, Mode, State, Versions, WIKI_STATE};
 
 /// Seconds between list reads while the wiki is open: light, so the proposal count stays fresh.
 const POLL_INTERVAL: f64 = 10.0;
+/// The same while a scan runs, whose proposals arrive as it goes.
+const SCAN_POLL_INTERVAL: f64 = 3.0;
 /// Hits a search asks for.
 const SEARCH_LIMIT: u32 = 10;
 
@@ -32,10 +34,10 @@ pub enum Fetch {
     Failed(String),
 }
 
-type Lists = (Vec<WikiPageSummary>, Vec<WikiProposal>);
+type Lists = (Vec<WikiPageSummary>, Vec<WikiProposal>, Option<WikiScan>);
 
 pub enum BgResult {
-    /// The pages and the pending proposals.
+    /// The pages, the pending proposals and the last scan.
     List { server: ServerKey, project: String, res: Result<Lists, WireError> },
     /// Accepted and rejected proposals, newest first.
     Decided { project: String, res: Result<Vec<WikiProposal>, WireError> },
@@ -43,6 +45,14 @@ pub enum BgResult {
     Page { project: String, slug: String, res: Result<WikiPage, WireError> },
     /// A page as it stands, for a proposal's preview; `None` when it is gone.
     Current { project: String, slug: String, page: Option<WikiPage> },
+    /// The earlier versions of page `slug`.
+    Versions { project: String, slug: String, res: Result<Vec<WikiVersion>, WireError> },
+    /// The project's deleted pages.
+    Deleted { project: String, res: Result<Vec<WikiVersion>, WireError> },
+    /// Version `id` put back as its page's newest one.
+    Restored { project: String, id: String, res: Result<WikiPage, WireError> },
+    /// A scan was asked for.
+    Scan { project: String, res: Result<Option<WikiScan>, WireError> },
     Search { project: String, query: String, res: Result<Vec<WikiSearchHit>, WireError> },
     /// A page saved from the editor.
     Saved { project: String, res: Result<WikiPage, WireError> },
@@ -106,6 +116,8 @@ pub fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
     changed |= poll_search(s, &server, &project);
     changed |= poll_decided(s, &server, &project);
     changed |= poll_currents(s, &server, &project);
+    changed |= poll_versions(s, &server, &project);
+    changed |= poll_deleted(s, &server, &project);
     if changed {
         tx.instant();
     }
@@ -117,13 +129,15 @@ fn poll_list(s: &mut App, server: &Server, active: &ServerKey, project: &str, no
     if st.list_pending || now < st.next_poll.get() {
         return false;
     }
-    st.next_poll.set(now + POLL_INTERVAL);
+    st.next_poll.set(now + if super::scanning(st) { SCAN_POLL_INTERVAL } else { POLL_INTERVAL });
     let (server, key, id) = (server.clone(), active.clone(), project.to_owned());
     let started = spawn(s, "wiki-list", Box::pin(async move {
         let res = async {
             let pages = server.wiki_pages(&id).await?;
             let pending = server.wiki_proposals(&id, WikiProposalStatus::Pending).await?;
-            Ok((pages, pending))
+            // A server without scans still has a wiki.
+            let scan = server.wiki_scan(&id).await.ok().flatten();
+            Ok((pages, pending, scan))
         }
         .await;
         BgResult::List { server: key, project: id, res }
@@ -232,6 +246,52 @@ fn poll_currents(s: &mut App, server: &Server, project: &str) -> bool {
     started
 }
 
+/// Reads the selected page's earlier versions while its history is open.
+fn poll_versions(s: &mut App, server: &Server, project: &str) -> bool {
+    let st = s.kernel.slots.untracked(&WIKI_STATE);
+    if st.mode != Mode::History || st.versions != Versions::Unread {
+        return false;
+    }
+    let Some(slug) = st.selected.clone() else { return false };
+    let (server, id) = (server.clone(), project.to_owned());
+    let started = spawn(s, "wiki-versions", Box::pin(async move {
+        let res = server.wiki_versions(&id, &slug).await;
+        BgResult::Versions { project: id, slug, res }
+    }));
+    if started {
+        s.kernel.slots.get_mut(&WIKI_STATE).versions = Versions::Loading;
+    }
+    started
+}
+
+/// Reads the deleted pages once the pages are listed, and again after the list changes.
+fn poll_deleted(s: &mut App, server: &Server, project: &str) -> bool {
+    let st = s.kernel.slots.untracked(&WIKI_STATE);
+    if st.fetch != Fetch::Loaded || st.deleted != Versions::Unread {
+        return false;
+    }
+    let (server, id) = (server.clone(), project.to_owned());
+    let started = spawn(s, "wiki-deleted", Box::pin(async move {
+        let res = server.wiki_deleted(&id).await;
+        BgResult::Deleted { project: id, res }
+    }));
+    if started {
+        s.kernel.slots.get_mut(&WIKI_STATE).deleted = Versions::Loading;
+    }
+    started
+}
+
+/// Shows a page as the server answered it, after a save or a restore.
+fn show(st: &mut State, page: WikiPage) {
+    st.mode = Mode::View;
+    st.selected = Some(page.info.slug.clone());
+    st.currents.remove(&page.info.slug);
+    st.page = Some(page);
+    st.page_missing = false;
+    st.searched.clear();
+    st.next_poll.set(0.0);
+}
+
 fn failed(s: &mut App, wire: &WireError) {
     crate::status_toast::failed_wire(s, opencode_i18n::t!("wiki.action.failed"), wire);
 }
@@ -248,7 +308,7 @@ fn apply(s: &mut App, msg: BgResult, tx: &mut Tx) -> bool {
                 return false;
             }
             match res {
-                Ok((pages, pending)) => {
+                Ok((pages, pending, scan)) => {
                     // A page changed elsewhere is read again.
                     if let Some(page) = &st.page
                         && pages.iter().any(|p| p.slug == page.info.slug && p.version != page.info.version)
@@ -256,11 +316,19 @@ fn apply(s: &mut App, msg: BgResult, tx: &mut Tx) -> bool {
                     {
                         st.page = None;
                     }
+                    // A page that came or went elsewhere (Jev accepted a deletion, say) changes the deleted ones.
+                    if pages.len() != st.pages.len() || pages.iter().zip(&st.pages).any(|(a, b)| a.id != b.id) {
+                        st.deleted = Versions::Unread;
+                    }
                     if st.selected.is_none() && st.mode != Mode::New {
                         st.selected = pages.first().map(|p| p.slug.clone());
                     }
                     st.pages = pages;
                     st.pending = pending;
+                    // One read before the scan started would bring the previous one back.
+                    if !st.scan_starting && scan.as_ref().map_or(0, |s| s.started) >= st.scan.as_ref().map_or(0, |s| s.started) {
+                        st.scan = scan;
+                    }
                     st.fetch = Fetch::Loaded;
                 }
                 Err(e) if is_task_endpoint_unsupported(&e) => {
@@ -317,6 +385,52 @@ fn apply(s: &mut App, msg: BgResult, tx: &mut Tx) -> bool {
             st.currents.insert(slug, page);
             true
         }
+        BgResult::Versions { project, slug, res } => {
+            let st = s.kernel.slots.get_mut(&WIKI_STATE);
+            if !here(&project) || st.selected.as_deref() != Some(slug.as_str()) || st.versions != Versions::Loading {
+                return false;
+            }
+            st.versions = res.map_or(Versions::Failed, Versions::Loaded);
+            true
+        }
+        BgResult::Deleted { project, res } => {
+            let st = s.kernel.slots.get_mut(&WIKI_STATE);
+            if !here(&project) || st.deleted != Versions::Loading {
+                return false;
+            }
+            st.deleted = res.map_or(Versions::Failed, Versions::Loaded);
+            true
+        }
+        BgResult::Restored { project, id, res } => {
+            let st = s.kernel.slots.get_mut(&WIKI_STATE);
+            st.busy.retain(|b| b != &id);
+            if !here(&project) {
+                return false;
+            }
+            match res {
+                Ok(page) => {
+                    st.deleted = Versions::Unread;
+                    show(st, page);
+                }
+                Err(wire) => failed(s, &wire),
+            }
+            tx.instant();
+            true
+        }
+        BgResult::Scan { project, res } => {
+            let st = s.kernel.slots.get_mut(&WIKI_STATE);
+            if !here(&project) {
+                return false;
+            }
+            st.scan_starting = false;
+            st.next_poll.set(0.0);
+            match res {
+                Ok(scan) => st.scan = scan,
+                Err(wire) => failed(s, &wire),
+            }
+            tx.instant();
+            true
+        }
         BgResult::Search { project, query, res } => {
             let st = s.kernel.slots.get_mut(&WIKI_STATE);
             st.searching = false;
@@ -334,13 +448,7 @@ fn apply(s: &mut App, msg: BgResult, tx: &mut Tx) -> bool {
             }
             match res {
                 Ok(page) => {
-                    st.mode = Mode::View;
-                    st.selected = Some(page.info.slug.clone());
-                    st.currents.remove(&page.info.slug);
-                    st.page = Some(page);
-                    st.page_missing = false;
-                    st.searched.clear();
-                    st.next_poll.set(0.0);
+                    show(st, page);
                 }
                 Err(wire) => {
                     // The server's own words: the page changed, the slug is taken, a field is too long.
@@ -356,6 +464,7 @@ fn apply(s: &mut App, msg: BgResult, tx: &mut Tx) -> bool {
             st.busy.retain(|b| b != &id);
             st.next_poll.set(0.0);
             st.decided = None;
+            st.deleted = Versions::Unread;
             // An accepted proposal may change the open page.
             if st.mode == Mode::View {
                 st.page = None;
@@ -393,6 +502,31 @@ pub fn delete(s: &mut App, project: String, slug: String, tx: &mut Tx) {
     let (id, busy) = (slug.clone(), slug.clone());
     if spawn(s, "wiki-delete", Box::pin(async move { BgResult::Done { id, res: server.delete_wiki_page(&project, &slug).await } })) {
         s.kernel.slots.get_mut(&WIKI_STATE).busy.push(busy);
+    }
+    tx.instant();
+}
+
+/// Puts version `id` back as its page's newest one.
+pub fn restore(s: &mut App, project: String, id: String, tx: &mut Tx) {
+    let Some(server) = server(s) else { return };
+    let busy = id.clone();
+    if spawn(s, "wiki-restore", Box::pin(async move {
+        let res = server.restore_wiki_version(&project, &id).await;
+        BgResult::Restored { project, id, res }
+    })) {
+        s.kernel.slots.get_mut(&WIKI_STATE).busy.push(busy);
+    }
+    tx.instant();
+}
+
+/// Has the server's wiki agent read the whole project.
+pub fn start_scan(s: &mut App, project: String, tx: &mut Tx) {
+    let Some(server) = server(s) else { return };
+    if spawn(s, "wiki-scan", Box::pin(async move {
+        let res = server.start_wiki_scan(&project).await;
+        BgResult::Scan { project, res }
+    })) {
+        s.kernel.slots.get_mut(&WIKI_STATE).scan_starting = true;
     }
     tx.instant();
 }

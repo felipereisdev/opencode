@@ -45,6 +45,7 @@ import { SessionRestart } from "@opencode/core/session/execution/restart"
 import { Automation } from "@opencode/core/automation"
 import { Task } from "@opencode/core/task"
 import { Wiki } from "@opencode/core/wiki"
+import { WikiScan } from "@opencode/core/wiki/scan"
 import { PluginUpdate } from "@opencode/core/plugin/update"
 import { SdkPlugins } from "@opencode/core/plugin/sdk"
 import { WellKnown } from "@opencode/core/wellknown"
@@ -121,6 +122,7 @@ const applicationServiceNodes = [
   Automation.node,
   Task.node,
   Wiki.node,
+  WikiScan.node,
   // Read by the blob route.
   BlobStore.node,
   // Started with the server, so its leader election and polling resume jobs even before anyone calls the video API.

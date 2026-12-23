@@ -32,6 +32,18 @@ pub struct WikiPageEdit {
     pub content: Option<String>,
 }
 
+/// What a page said before a change replaced it or a deletion removed it (`Wiki.Version`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct WikiVersion {
+    pub id: String,
+    pub slug: String,
+    pub title: String,
+    pub summary: String,
+    pub content: String,
+    pub version: u64,
+    pub replaced: i64,
+}
+
 /// One search result (`Wiki.SearchHit`): the best-matching section's snippet, never the content.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct WikiSearchHit {
@@ -119,10 +131,32 @@ pub struct WikiProposal {
     pub by_agent: bool,
     pub session_id: Option<String>,
     pub task_id: Option<String>,
-    /// Set once decided, or while pending when Jev left it to the person.
+    /// Set once decided, or while pending when Jev could not decide.
     pub decision: Option<WikiDecision>,
     pub created: i64,
     pub updated: i64,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum WikiScanState {
+    #[default]
+    Running,
+    Done,
+    Failed,
+}
+
+/// The project's last scan (`Wiki.Scan`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct WikiScan {
+    pub state: WikiScanState,
+    pub session_id: String,
+    /// Proposals it has made so far.
+    pub proposals: u64,
+    /// The agent's closing words, once done.
+    pub summary: Option<String>,
+    pub error: Option<String>,
+    pub started: i64,
+    pub ended: Option<i64>,
 }
 
 fn string(v: &Value, key: &str) -> Option<String> {
@@ -169,6 +203,24 @@ pub fn parse_wiki_pages(v: &Value) -> Vec<WikiPageSummary> {
 pub fn parse_wiki_page(v: &Value) -> Option<WikiPage> {
     let v = object(v);
     Some(WikiPage { info: summary_of(v)?, content: text(v, "content") })
+}
+
+/// Parses `Wiki.Version[]`, enveloped or bare.
+pub fn parse_wiki_versions(v: &Value) -> Vec<WikiVersion> {
+    items(v)
+        .iter()
+        .filter_map(|h| {
+            Some(WikiVersion {
+                id: string(h, "id")?,
+                slug: text(h, "slug"),
+                title: text(h, "title"),
+                summary: text(h, "summary"),
+                content: text(h, "content"),
+                version: h.get("version").and_then(Value::as_u64).unwrap_or(1),
+                replaced: time(h, "replaced"),
+            })
+        })
+        .collect()
 }
 
 /// Parses `Wiki.SearchHit[]`, enveloped or bare.
@@ -222,4 +274,22 @@ pub fn parse_wiki_proposals(v: &Value) -> Vec<WikiProposal> {
 /// Parses one `Wiki.Proposal`, enveloped or bare.
 pub fn parse_wiki_proposal(v: &Value) -> Option<WikiProposal> {
     proposal_of(object(v))
+}
+
+/// Parses one `Wiki.Scan`, enveloped or bare; `None` before the project's first.
+pub fn parse_wiki_scan(v: &Value) -> Option<WikiScan> {
+    let v = object(v);
+    Some(WikiScan {
+        state: match v.get("state").and_then(Value::as_str)? {
+            "done" => WikiScanState::Done,
+            "failed" => WikiScanState::Failed,
+            _ => WikiScanState::Running,
+        },
+        session_id: text(v, "sessionID"),
+        proposals: v.get("proposals").and_then(Value::as_u64).unwrap_or(0),
+        summary: string(v, "summary"),
+        error: string(v, "error"),
+        started: time(v, "started"),
+        ended: v.get("time").and_then(|t| t.get("ended")).and_then(Value::as_i64),
+    })
 }

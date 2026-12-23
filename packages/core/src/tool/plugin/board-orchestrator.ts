@@ -9,6 +9,7 @@ import { Environment } from "../../environment/index.js"
 import { SessionSchema } from "../../session/schema.js"
 import { Task } from "../../task.js"
 import { TaskOrchestration } from "../../task/orchestration.js"
+import { WikiAgent } from "../../wiki/agent.js"
 import { QuestionTool } from "./question.js"
 import { SubagentTool } from "./subagent.js"
 
@@ -37,7 +38,7 @@ export const isBoardAgent = (agent: string) =>
 export const hidden = (agent: string, jevEnabled: boolean): ReadonlyArray<string> => [
   ...(agent === Task.ORCHESTRATOR ? [] : TOOLS),
   ...(isBoardAgent(agent) && jevEnabled ? [] : [ASK]),
-  ...(isBoardAgent(agent) ? [QuestionTool.name] : []),
+  ...(isBoardAgent(agent) || WikiAgent.is(agent) ? [QuestionTool.name] : []),
 ]
 
 /** The tool's text for Jev's answer or doubt. */

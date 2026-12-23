@@ -1,8 +1,8 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "6d0ad4e7-edd4-4122-bd8a-7c65c6662482",
-  "prevIds": ["d8458470-7cf3-435a-881e-b20a030d11ed"],
+  "id": "17151b56-573d-48a6-a279-9898769f2fcb",
+  "prevIds": ["ad00c998-91c1-4dc6-a589-1ab4eacb274d"],
   "ddl": [
     {
       "name": "account_state",
@@ -146,6 +146,10 @@
     },
     {
       "name": "wiki_proposal",
+      "entityType": "tables"
+    },
+    {
+      "name": "wiki_version",
       "entityType": "tables"
     },
     {
@@ -3177,6 +3181,16 @@
       "table": "task"
     },
     {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "wiki_session_id",
+      "entityType": "columns",
+      "table": "task"
+    },
+    {
       "type": "integer",
       "notNull": true,
       "autoincrement": false,
@@ -3455,6 +3469,96 @@
       "name": "time_updated",
       "entityType": "columns",
       "table": "wiki_proposal"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "id",
+      "entityType": "columns",
+      "table": "wiki_version"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "project_id",
+      "entityType": "columns",
+      "table": "wiki_version"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "page_id",
+      "entityType": "columns",
+      "table": "wiki_version"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "slug",
+      "entityType": "columns",
+      "table": "wiki_version"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "title",
+      "entityType": "columns",
+      "table": "wiki_version"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "summary",
+      "entityType": "columns",
+      "table": "wiki_version"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "content",
+      "entityType": "columns",
+      "table": "wiki_version"
+    },
+    {
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "version",
+      "entityType": "columns",
+      "table": "wiki_version"
+    },
+    {
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "time_replaced",
+      "entityType": "columns",
+      "table": "wiki_version"
     },
     {
       "type": "text",
@@ -4056,6 +4160,13 @@
       "nameExplicit": false,
       "name": "wiki_proposal_pk",
       "table": "wiki_proposal",
+      "entityType": "pks"
+    },
+    {
+      "columns": ["id"],
+      "nameExplicit": false,
+      "name": "wiki_version_pk",
+      "table": "wiki_version",
       "entityType": "pks"
     },
     {
@@ -4818,6 +4929,38 @@
       "name": "wiki_proposal_session_idx",
       "entityType": "indexes",
       "table": "wiki_proposal"
+    },
+    {
+      "columns": [
+        {
+          "value": "page_id",
+          "isExpression": false
+        },
+        {
+          "value": "version",
+          "isExpression": false
+        }
+      ],
+      "isUnique": true,
+      "where": null,
+      "origin": "manual",
+      "name": "wiki_version_page_version_idx",
+      "entityType": "indexes",
+      "table": "wiki_version"
+    },
+    {
+      "columns": [
+        {
+          "value": "project_id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "name": "wiki_version_project_idx",
+      "entityType": "indexes",
+      "table": "wiki_version"
     }
   ],
   "renames": []

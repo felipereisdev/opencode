@@ -344,12 +344,22 @@ import type {
   ExperimentalWikiPageUpdateOutput,
   ExperimentalWikiPageDeleteInput,
   ExperimentalWikiPageDeleteOutput,
+  ExperimentalWikiVersionListInput,
+  ExperimentalWikiVersionListOutput,
+  ExperimentalWikiVersionDeletedInput,
+  ExperimentalWikiVersionDeletedOutput,
+  ExperimentalWikiVersionRestoreInput,
+  ExperimentalWikiVersionRestoreOutput,
   ExperimentalWikiProposalListInput,
   ExperimentalWikiProposalListOutput,
   ExperimentalWikiProposalAcceptInput,
   ExperimentalWikiProposalAcceptOutput,
   ExperimentalWikiProposalRejectInput,
   ExperimentalWikiProposalRejectOutput,
+  ExperimentalWikiScanGetInput,
+  ExperimentalWikiScanGetOutput,
+  ExperimentalWikiScanStartInput,
+  ExperimentalWikiScanStartOutput,
   ExperimentalArtifactsProvidersInput,
   ExperimentalArtifactsProvidersOutput,
   ExperimentalArtifactsListInput,
@@ -2192,6 +2202,7 @@ const EndpointExperimentalTaskSettingsUpdate =
           reviewModel: input?.["reviewModel"],
           qaModel: input?.["qaModel"],
           describeModel: input?.["describeModel"],
+          wikiModel: input?.["wikiModel"],
           autonomy: input?.["autonomy"],
           autoApprovePlan: input?.["autoApprovePlan"],
           autoPublish: input?.["autoPublish"],
@@ -2224,6 +2235,7 @@ const EndpointExperimentalTaskProjectSettingsUpdate =
           reviewModel: input["reviewModel"],
           qaModel: input["qaModel"],
           describeModel: input["describeModel"],
+          wikiModel: input["wikiModel"],
         },
       }).pipe(
         Effect.mapError(mapClientError),
@@ -2315,6 +2327,33 @@ const EndpointExperimentalWikiPageDelete =
       ),
     )
 
+const EndpointExperimentalWikiVersionList =
+  (raw: RawClient["server.experimental"]) => (input: ExperimentalWikiVersionListInput) =>
+    preserveEffect<ExperimentalWikiVersionListOutput>()(
+      raw["wiki.version.list"]({ params: { projectID: input["projectID"], slug: input["slug"] } }).pipe(
+        Effect.mapError(mapClientError),
+        Effect.map((value) => value.data),
+      ),
+    )
+
+const EndpointExperimentalWikiVersionDeleted =
+  (raw: RawClient["server.experimental"]) => (input: ExperimentalWikiVersionDeletedInput) =>
+    preserveEffect<ExperimentalWikiVersionDeletedOutput>()(
+      raw["wiki.version.deleted"]({ params: { projectID: input["projectID"] } }).pipe(
+        Effect.mapError(mapClientError),
+        Effect.map((value) => value.data),
+      ),
+    )
+
+const EndpointExperimentalWikiVersionRestore =
+  (raw: RawClient["server.experimental"]) => (input: ExperimentalWikiVersionRestoreInput) =>
+    preserveEffect<ExperimentalWikiVersionRestoreOutput>()(
+      raw["wiki.version.restore"]({ params: { projectID: input["projectID"], versionID: input["versionID"] } }).pipe(
+        Effect.mapError(mapClientError),
+        Effect.map((value) => value.data),
+      ),
+    )
+
 const EndpointExperimentalWikiProposalList =
   (raw: RawClient["server.experimental"]) => (input: ExperimentalWikiProposalListInput) =>
     preserveEffect<ExperimentalWikiProposalListOutput>()(
@@ -2340,6 +2379,24 @@ const EndpointExperimentalWikiProposalReject =
         params: { projectID: input["projectID"], proposalID: input["proposalID"] },
         payload: { reason: input["reason"] },
       }).pipe(
+        Effect.mapError(mapClientError),
+        Effect.map((value) => value.data),
+      ),
+    )
+
+const EndpointExperimentalWikiScanGet =
+  (raw: RawClient["server.experimental"]) => (input: ExperimentalWikiScanGetInput) =>
+    preserveEffect<ExperimentalWikiScanGetOutput>()(
+      raw["wiki.scan.get"]({ params: { projectID: input["projectID"] } }).pipe(
+        Effect.mapError(mapClientError),
+        Effect.map((value) => value.data),
+      ),
+    )
+
+const EndpointExperimentalWikiScanStart =
+  (raw: RawClient["server.experimental"]) => (input: ExperimentalWikiScanStartInput) =>
+    preserveEffect<ExperimentalWikiScanStartOutput>()(
+      raw["wiki.scan.start"]({ params: { projectID: input["projectID"] } }).pipe(
         Effect.mapError(mapClientError),
         Effect.map((value) => value.data),
       ),
@@ -2707,11 +2764,17 @@ const adaptGroupExperimental = (raw: RawClient["server.experimental"]) => ({
       delete: EndpointExperimentalWikiPageDelete(raw),
     },
     search: EndpointExperimentalWikiSearch(raw),
+    version: {
+      list: EndpointExperimentalWikiVersionList(raw),
+      deleted: EndpointExperimentalWikiVersionDeleted(raw),
+      restore: EndpointExperimentalWikiVersionRestore(raw),
+    },
     proposal: {
       list: EndpointExperimentalWikiProposalList(raw),
       accept: EndpointExperimentalWikiProposalAccept(raw),
       reject: EndpointExperimentalWikiProposalReject(raw),
     },
+    scan: { get: EndpointExperimentalWikiScanGet(raw), start: EndpointExperimentalWikiScanStart(raw) },
   },
   artifacts: {
     providers: EndpointExperimentalArtifactsProviders(raw),

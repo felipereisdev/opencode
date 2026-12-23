@@ -160,11 +160,16 @@ export const PersistentPtyHandler = HttpApiBuilder.group(Api, "server.experiment
       .handle("wiki.page.create", (ctx) => wiki.create(ctx.params.projectID, ctx.payload))
       .handle("wiki.page.update", (ctx) => wiki.update(ctx.params.projectID, ctx.params.slug, ctx.payload))
       .handle("wiki.page.delete", (ctx) => wiki.remove(ctx.params.projectID, ctx.params.slug))
+      .handle("wiki.version.list", (ctx) => wiki.versions(ctx.params.projectID, ctx.params.slug))
+      .handle("wiki.version.deleted", (ctx) => wiki.deleted(ctx.params.projectID))
+      .handle("wiki.version.restore", (ctx) => wiki.restore(ctx.params.projectID, ctx.params.versionID))
       .handle("wiki.proposal.list", (ctx) => wiki.proposals(ctx.params.projectID, ctx.query))
       .handle("wiki.proposal.accept", (ctx) => wiki.accept(ctx.params.projectID, ctx.params.proposalID))
       .handle("wiki.proposal.reject", (ctx) =>
         wiki.reject(ctx.params.projectID, ctx.params.proposalID, ctx.payload),
       )
+      .handle("wiki.scan.get", (ctx) => wiki.scan(ctx.params.projectID))
+      .handle("wiki.scan.start", (ctx) => wiki.startScan(ctx.params.projectID))
       .handle("task.projectSettings.get", (ctx) => task.projectSettings(ctx.params.projectID))
       .handle("task.projectSettings.update", (ctx) => task.configureProject(ctx.params.projectID, ctx.payload))
       .handle(

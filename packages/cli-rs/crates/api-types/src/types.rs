@@ -12830,6 +12830,8 @@ pub struct TaskSettings {
     pub qa_model: Option<ModelRef>,
     #[serde(rename = "describeModel", default, skip_serializing_if = "Option::is_none")]
     pub describe_model: Option<ModelRef>,
+    #[serde(rename = "wikiModel", default, skip_serializing_if = "Option::is_none")]
+    pub wiki_model: Option<ModelRef>,
     pub autonomy: TaskAutonomy,
     #[serde(rename = "autoApprovePlan")]
     pub auto_approve_plan: bool,
@@ -12851,6 +12853,7 @@ pub struct ExperimentalTaskSettingsUpdateInput {
     pub review_model: Option<Option<ModelRef>>,
     pub qa_model: Option<Option<ModelRef>>,
     pub describe_model: Option<Option<ModelRef>>,
+    pub wiki_model: Option<Option<ModelRef>>,
     pub autonomy: Option<TaskAutonomy>,
     pub auto_approve_plan: Option<bool>,
     pub auto_publish: Option<bool>,
@@ -12882,6 +12885,8 @@ pub struct TaskProjectSettings {
     pub qa_model: Option<ModelRef>,
     #[serde(rename = "describeModel", default, skip_serializing_if = "Option::is_none")]
     pub describe_model: Option<ModelRef>,
+    #[serde(rename = "wikiModel", default, skip_serializing_if = "Option::is_none")]
+    pub wiki_model: Option<ModelRef>,
 }
 
 /// Output of `Client::experimental_task_project_settings_get`.
@@ -12897,6 +12902,7 @@ pub struct ExperimentalTaskProjectSettingsUpdateInput {
     pub review_model: Option<Option<ModelRef>>,
     pub qa_model: Option<Option<ModelRef>>,
     pub describe_model: Option<Option<ModelRef>>,
+    pub wiki_model: Option<Option<ModelRef>>,
 }
 
 /// Output of `Client::experimental_task_project_settings_update`.
@@ -13022,6 +13028,58 @@ pub struct ExperimentalWikiPageDeleteInput {
     pub slug: String,
 }
 
+/// Input of `Client::experimental_wiki_version_list`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalWikiVersionListInput {
+    pub project_id: ProjectID,
+    pub slug: String,
+}
+
+string_type!(WikiVersionID, "`Wiki.VersionID`");
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct WikiVersionTime {
+    #[serde(serialize_with = "crate::ser::number")]
+    pub replaced: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct WikiVersion {
+    pub id: WikiVersionID,
+    #[serde(rename = "projectID")]
+    pub project_id: ProjectID,
+    #[serde(rename = "pageID")]
+    pub page_id: WikiPageID,
+    pub slug: String,
+    pub title: String,
+    pub summary: String,
+    pub content: String,
+    pub version: i64,
+    pub time: WikiVersionTime,
+}
+
+/// Output of `Client::experimental_wiki_version_list`.
+pub type ExperimentalWikiVersionListOutput = Vec<WikiVersion>;
+
+/// Input of `Client::experimental_wiki_version_deleted`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalWikiVersionDeletedInput {
+    pub project_id: ProjectID,
+}
+
+/// Output of `Client::experimental_wiki_version_deleted`.
+pub type ExperimentalWikiVersionDeletedOutput = Vec<WikiVersion>;
+
+/// Input of `Client::experimental_wiki_version_restore`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalWikiVersionRestoreInput {
+    pub project_id: ProjectID,
+    pub version_id: WikiVersionID,
+}
+
+/// Output of `Client::experimental_wiki_version_restore`.
+pub type ExperimentalWikiVersionRestoreOutput = WikiPage;
+
 literal_enum! {
 /// `Wiki.ProposalStatus`
 WikiProposalStatus {
@@ -13120,6 +13178,54 @@ pub struct ExperimentalWikiProposalRejectInput {
 
 /// Output of `Client::experimental_wiki_proposal_reject`.
 pub type ExperimentalWikiProposalRejectOutput = WikiProposal;
+
+/// Input of `Client::experimental_wiki_scan_get`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalWikiScanGetInput {
+    pub project_id: ProjectID,
+}
+
+literal_enum! {
+WikiScanState {
+    Running => "running",
+    Done => "done",
+    Failed => "failed",
+}
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct WikiScanTime {
+    #[serde(serialize_with = "crate::ser::number")]
+    pub started: f64,
+    #[serde(default, serialize_with = "crate::ser::option_number", skip_serializing_if = "Option::is_none")]
+    pub ended: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WikiScan {
+    pub state: WikiScanState,
+    #[serde(rename = "sessionID")]
+    pub session_id: SessionID,
+    #[serde(serialize_with = "crate::ser::number")]
+    pub proposals: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    pub time: WikiScanTime,
+}
+
+/// Output of `Client::experimental_wiki_scan_get`.
+pub type ExperimentalWikiScanGetOutput = Option<WikiScan>;
+
+/// Input of `Client::experimental_wiki_scan_start`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalWikiScanStartInput {
+    pub project_id: ProjectID,
+}
+
+/// Output of `Client::experimental_wiki_scan_start`.
+pub type ExperimentalWikiScanStartOutput = WikiScan;
 
 /// Input of `Client::experimental_artifacts_providers`.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -15675,6 +15781,8 @@ pub struct ConfigEntryDocumentInfoExperimental {
     pub no_project: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sidebar_multi_select: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wiki_proactive: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub env_secrets: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -30,8 +30,8 @@ it.live("serves the project wiki: pages, search, edits with a base version and p
         return { status: response.status, body: text ? JSON.parse(text) : undefined }
       })
 
-    expect(yield* call("GET", "/settings")).toEqual({ status: 200, body: { data: { autoCurate: false } } })
-    expect((yield* call("PATCH", "/settings", { autoCurate: true })).body).toEqual({ data: { autoCurate: true } })
+    expect(yield* call("GET", "/settings")).toEqual({ status: 200, body: { data: { autoCurate: true } } })
+    expect((yield* call("PATCH", "/settings", { autoCurate: false })).body).toEqual({ data: { autoCurate: false } })
 
     const created = yield* call("POST", "/prj_1/page", {
       title: "Ordem de locks",
@@ -63,5 +63,18 @@ it.live("serves the project wiki: pages, search, edits with a base version and p
     expect(yield* call("GET", "/prj_1/proposal")).toEqual({ status: 200, body: { data: [] } })
     expect((yield* call("DELETE", "/prj_1/page/ordem-de-locks")).status).toBe(204)
     expect((yield* call("GET", "/prj_1/page")).body.data).toEqual([])
+
+    const deleted = yield* call("GET", "/prj_1/deleted")
+    expect(deleted.body.data).toMatchObject([{ slug: "ordem-de-locks", version: 2 }])
+    const restored = yield* call("POST", `/prj_1/version/${deleted.body.data[0].id}/restore`)
+    expect(restored.body.data).toMatchObject({ slug: "ordem-de-locks", version: 3, summary: "Board, depois task." })
+    const versions = yield* call("GET", "/prj_1/page/ordem-de-locks/version")
+    expect(versions.body.data.map((item: { version: number }) => item.version)).toEqual([2, 1])
+    expect((yield* call("POST", "/prj_1/version/wpv_missing/restore")).status).toBe(404)
+
+    expect(yield* call("GET", "/prj_1/scan")).toEqual({ status: 200, body: { data: null } })
+    const unknown = yield* call("POST", "/prj_1/scan")
+    expect(unknown.status).toBe(400)
+    expect(unknown.body.message).toContain("Project not found")
   }),
 )

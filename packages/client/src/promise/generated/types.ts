@@ -505,6 +505,8 @@ export type WikiSearchHit = {
   score: number | "Infinity" | "-Infinity" | "NaN"
 }
 
+export type WikiVersionID = string
+
 export type WikiProposalID = string
 
 export type WikiProposalKind = "create" | "update" | "delete"
@@ -636,6 +638,15 @@ export type PluginInfo = { id?: PluginID; source: PluginSource; features: Plugin
 export type AutomationTarget =
   | { session: SessionID; subagent?: never; model?: never }
   | { subagent: AgentID; session?: never; model?: string }
+
+export type WikiScan = {
+  state: "running" | "done" | "failed"
+  sessionID: SessionID
+  proposals: number
+  summary?: string
+  error?: string
+  time: { started: number; ended?: number }
+}
 
 export type SessionForkBoundary =
   | { type: "before"; messageID: SessionMessageID }
@@ -1415,6 +1426,18 @@ export type WikiPage = {
   content: string
 }
 
+export type WikiVersion = {
+  id: WikiVersionID
+  projectID: ProjectID
+  pageID: WikiPageID
+  slug: string
+  title: string
+  summary: string
+  content: string
+  version: number
+  time: { replaced: number }
+}
+
 export type WikiProposal = {
   id: WikiProposalID
   projectID: ProjectID
@@ -1580,6 +1603,7 @@ export type TaskSettings = {
   reviewModel?: ModelRef
   qaModel?: ModelRef
   describeModel?: ModelRef
+  wikiModel?: ModelRef
   autonomy: TaskAutonomy
   autoApprovePlan: boolean
   autoPublish: boolean
@@ -1594,6 +1618,7 @@ export type TaskProjectSettings = {
   reviewModel?: ModelRef
   qaModel?: ModelRef
   describeModel?: ModelRef
+  wikiModel?: ModelRef
 }
 
 export type ProviderSettings = {
@@ -3381,6 +3406,7 @@ export type ConfigEntry =
           mcp_apps?: boolean
           no_project?: boolean
           sidebar_multi_select?: boolean
+          wiki_proactive?: boolean
           env_secrets?: boolean
           video_generate?:
             | boolean
@@ -5887,6 +5913,10 @@ export type ExperimentalTaskSettingsUpdateInput = {
     | { readonly id: string; readonly providerID: string; readonly variant?: string }
     | null
     | undefined
+  readonly wikiModel?:
+    | { readonly id: string; readonly providerID: string; readonly variant?: string }
+    | null
+    | undefined
   readonly autonomy?: ("off" | "cautious" | "balanced" | "high") | undefined
   readonly autoApprovePlan?: boolean | undefined
   readonly autoPublish?: boolean | undefined
@@ -5919,6 +5949,10 @@ export type ExperimentalTaskProjectSettingsUpdateInput = {
     | undefined
   readonly qaModel?: { readonly id: string; readonly providerID: string; readonly variant?: string } | null | undefined
   readonly describeModel?:
+    | { readonly id: string; readonly providerID: string; readonly variant?: string }
+    | null
+    | undefined
+  readonly wikiModel?:
     | { readonly id: string; readonly providerID: string; readonly variant?: string }
     | null
     | undefined
@@ -5973,6 +6007,18 @@ export type ExperimentalWikiPageDeleteInput = { readonly projectID: string; read
 
 export type ExperimentalWikiPageDeleteOutput = void
 
+export type ExperimentalWikiVersionListInput = { readonly projectID: string; readonly slug: string }
+
+export type ExperimentalWikiVersionListOutput = { data: Array<WikiVersion> }["data"]
+
+export type ExperimentalWikiVersionDeletedInput = { readonly projectID: string }
+
+export type ExperimentalWikiVersionDeletedOutput = { data: Array<WikiVersion> }["data"]
+
+export type ExperimentalWikiVersionRestoreInput = { readonly projectID: string; readonly versionID: string }
+
+export type ExperimentalWikiVersionRestoreOutput = { data: WikiPage }["data"]
+
 export type ExperimentalWikiProposalListInput = {
   readonly projectID: string
   readonly status?: ("pending" | "accepted" | "rejected") | undefined
@@ -5991,6 +6037,14 @@ export type ExperimentalWikiProposalRejectInput = {
 }
 
 export type ExperimentalWikiProposalRejectOutput = { data: WikiProposal }["data"]
+
+export type ExperimentalWikiScanGetInput = { readonly projectID: string }
+
+export type ExperimentalWikiScanGetOutput = { data: WikiScan | null }["data"]
+
+export type ExperimentalWikiScanStartInput = { readonly projectID: string }
+
+export type ExperimentalWikiScanStartOutput = { data: WikiScan }["data"]
 
 export type ExperimentalArtifactsProvidersInput = {
   readonly location?: { readonly directory?: string | undefined } | undefined

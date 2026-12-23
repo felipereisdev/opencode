@@ -14,7 +14,7 @@ use opencode_ui::focus::FocusExt as _;
 use crate::App;
 
 use super::source::Fetch;
-use super::{Filter, Tab, WIKI_STATE};
+use super::{Filter, Mode, Tab, Versions, WIKI_STATE};
 
 const TITLE: TextStyle = TextStyle::new(13.0, 530.0).lh(16.0).tracking(-0.04);
 const CTRL: TextStyle = TextStyle::new(13.0, 440.0).lh(16.0).tracking(-0.04);
@@ -31,7 +31,20 @@ pub fn page(s: &App, p: &Pal, panel_sz: [f32; 2]) -> El {
     if s.projects.is_empty() {
         return out.child(notice(p, Notice::NoProject));
     }
-    out = out.child(tabs(p, st.tab, st.pending.len(), st.filter)).child(rule(p));
+    let deleted = match &st.deleted {
+        Versions::Loaded(list) => list.len(),
+        _ => 0,
+    };
+    let mut bar = tabs(p, st.tab, st.pending.len(), st.filter, deleted, st.mode == Mode::Deleted);
+    let scans = st.fetch == Fetch::Loaded && super::proactive(s);
+    if scans && !st.pages.is_empty() && !super::scanning(st) {
+        bar = bar.child(super::scan::menu(s, p));
+    }
+    out = out.child(bar);
+    if scans && let Some(line) = super::scan::line(s, p) {
+        out = out.child(line);
+    }
+    out = out.child(rule(p));
     let body = match (&st.fetch, st.tab) {
         (Fetch::Unsupported, _) => notice(p, Notice::Unsupported),
         (Fetch::Failed(_), _) => notice(p, Notice::Failed),
@@ -46,7 +59,9 @@ fn header(s: &App, p: &Pal) -> El {
     let k = &kit(p);
     let st = s.kernel.slots.get(&WIKI_STATE);
     let has_project = !s.projects.is_empty();
-    let new = button(t!("wiki.new"), ButtonVariant::Contrast)
+    // An empty wiki's first step is the scan, so its button is the one that stands out.
+    let scan_first = has_project && st.fetch == Fetch::Loaded && st.pages.is_empty() && st.mode == Mode::View && super::proactive(s);
+    let new = button(t!("wiki.new"), if scan_first { ButtonVariant::Neutral } else { ButtonVariant::Contrast })
         .control_size(ControlSize::Small)
         .icon(&ic::PLUS)
         .disabled(!has_project)
@@ -143,7 +158,7 @@ fn project_menu(s: &App, p: &Pal) -> El {
         .child(icon(&ic::CHEVRON_DOWN, 14.0).color(p.icon_muted))
 }
 
-fn tabs(p: &Pal, tab: Tab, pending: usize, filter: Filter) -> El {
+fn tabs(p: &Pal, tab: Tab, pending: usize, filter: Filter, deleted: usize, showing_deleted: bool) -> El {
     let k = &kit(p);
     let proposals = if pending > 0 { format!("{} {pending}", t!("wiki.tab.proposals")) } else { t!("wiki.tab.proposals").to_owned() };
     let labels = [t!("wiki.tab.pages"), proposals.as_str()];
@@ -157,6 +172,17 @@ fn tabs(p: &Pal, tab: Tab, pending: usize, filter: Filter) -> El {
         .key("wiki-tabs")
         .cursor(Cursor::Pointer);
     let mut bar = row().key("wiki-tabs-row").w_full().px(16.0).py(10.0).gap(8.0).center_y().child(control).child(spacer());
+    if tab == Tab::Pages && deleted > 0 && !showing_deleted {
+        bar = bar.child(
+            button(format!("{} {deleted}", t!("wiki.deleted.title")), ButtonVariant::GhostMuted)
+                .control_size(ControlSize::Small)
+                .icon(&ic::OUTLINE_TRASH)
+                .on_press(super::open_deleted)
+                .build(k)
+                .key("wiki-deleted-open")
+                .cursor(Cursor::Pointer),
+        );
+    }
     if tab == Tab::Proposals {
         let words = [t!("wiki.proposal.filter.pending"), t!("wiki.proposal.filter.decided")];
         bar = bar.child(
@@ -181,6 +207,8 @@ pub(super) enum Notice {
     Failed,
     /// The project has no page yet.
     Empty,
+    /// The same, on a server that can scan the project; `running` once it does.
+    Scannable { running: bool },
     /// Nothing waits for a decision.
     NoProposals,
     NoDecided,
@@ -193,6 +221,8 @@ pub(super) fn notice(p: &Pal, notice: Notice) -> El {
         Notice::Unsupported => (t!("wiki.unsupported"), None),
         Notice::Failed => (t!("wiki.loadFailed"), None),
         Notice::Empty => (t!("wiki.empty.title"), Some(t!("wiki.empty.description"))),
+        Notice::Scannable { running: false } => (t!("wiki.empty.title"), Some(t!("wiki.scan.description"))),
+        Notice::Scannable { running: true } => (t!("wiki.empty.title"), Some(t!("wiki.scan.runningDescription"))),
         Notice::NoProposals => (t!("wiki.proposal.empty"), Some(t!("wiki.proposal.emptyDescription"))),
         Notice::NoDecided => (t!("wiki.proposal.emptyDecided"), None),
     };
@@ -208,7 +238,9 @@ pub(super) fn notice(p: &Pal, notice: Notice) -> El {
     if let Some(description) = description {
         copy = copy.child(text(description).font(EMPTY_DESC).color(p.muted).align(Align::Center).wrap());
     }
-    col().key("wiki-empty").w_full().grow(1.0).shrink().min_h(0.0).center().child(
-        col().w_full().max_w(440.0).px(24.0).gap(8.0).items_center().child(glyph).child(copy),
-    )
+    let mut body = col().w_full().max_w(440.0).px(24.0).gap(8.0).items_center().child(glyph).child(copy);
+    if let Notice::Scannable { running: false } = notice {
+        body = body.child(super::scan::start_button(p).mt(8.0));
+    }
+    col().key("wiki-empty").w_full().grow(1.0).shrink().min_h(0.0).center().child(body)
 }

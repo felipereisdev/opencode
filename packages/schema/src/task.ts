@@ -270,6 +270,8 @@ export const Settings = Schema.Struct({
   qaModel: Model.Ref.pipe(optional),
   /** The model that writes functional descriptions. Absent means the plan's. */
   describeModel: Model.Ref.pipe(optional),
+  /** The model of the agent that keeps the wiki. Absent means the plan's. */
+  wikiModel: Model.Ref.pipe(optional),
   autonomy: Autonomy,
   /**
    * Plans go ahead without the person. With Jev on, a plan Jev doubts goes back to the planner once, then goes ahead.
@@ -293,6 +295,7 @@ export const SettingsInput = Schema.Struct({
   reviewModel: Schema.NullOr(Model.Ref).pipe(optional),
   qaModel: Schema.NullOr(Model.Ref).pipe(optional),
   describeModel: Schema.NullOr(Model.Ref).pipe(optional),
+  wikiModel: Schema.NullOr(Model.Ref).pipe(optional),
   autonomy: Autonomy.pipe(optional),
   autoApprovePlan: Schema.Boolean.pipe(optional),
   autoPublish: Schema.Boolean.pipe(optional),
@@ -313,6 +316,7 @@ export const ProjectSettings = Schema.Struct({
   reviewModel: Model.Ref.pipe(optional),
   qaModel: Model.Ref.pipe(optional),
   describeModel: Model.Ref.pipe(optional),
+  wikiModel: Model.Ref.pipe(optional),
 }).annotate({ identifier: "Task.ProjectSettings" })
 export interface ProjectSettings extends Schema.Schema.Type<typeof ProjectSettings> {}
 
@@ -324,5 +328,6 @@ export const ProjectSettingsInput = Schema.Struct({
   reviewModel: Schema.NullOr(Model.Ref).pipe(optional),
   qaModel: Schema.NullOr(Model.Ref).pipe(optional),
   describeModel: Schema.NullOr(Model.Ref).pipe(optional),
+  wikiModel: Schema.NullOr(Model.Ref).pipe(optional),
 }).annotate({ identifier: "Task.ProjectSettingsInput" })
 export interface ProjectSettingsInput extends Schema.Schema.Type<typeof ProjectSettingsInput> {}

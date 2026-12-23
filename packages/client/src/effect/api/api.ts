@@ -2827,6 +2827,7 @@ export type ExperimentalTaskSettingsUpdateInput = {
   readonly reviewModel?: Model.Ref | null | undefined
   readonly qaModel?: Model.Ref | null | undefined
   readonly describeModel?: Model.Ref | null | undefined
+  readonly wikiModel?: Model.Ref | null | undefined
   readonly autonomy?: Task.Autonomy | undefined
   readonly autoApprovePlan?: boolean | undefined
   readonly autoPublish?: boolean | undefined
@@ -2851,6 +2852,7 @@ export type ExperimentalTaskProjectSettingsUpdateInput = {
   readonly reviewModel?: Model.Ref | null | undefined
   readonly qaModel?: Model.Ref | null | undefined
   readonly describeModel?: Model.Ref | null | undefined
+  readonly wikiModel?: Model.Ref | null | undefined
 }
 export type ExperimentalTaskProjectSettingsUpdateOutput = Task.ProjectSettings
 export type ExperimentalTaskProjectSettingsUpdateOperation<E = never> = (
@@ -2919,6 +2921,24 @@ export type ExperimentalWikiPageDeleteOperation<E = never> = (
   input: ExperimentalWikiPageDeleteInput,
 ) => Effect.Effect<ExperimentalWikiPageDeleteOutput, E>
 
+export type ExperimentalWikiVersionListInput = { readonly projectID: Project.ID; readonly slug: string }
+export type ExperimentalWikiVersionListOutput = ReadonlyArray<Wiki.Version>
+export type ExperimentalWikiVersionListOperation<E = never> = (
+  input: ExperimentalWikiVersionListInput,
+) => Effect.Effect<ExperimentalWikiVersionListOutput, E>
+
+export type ExperimentalWikiVersionDeletedInput = { readonly projectID: Project.ID }
+export type ExperimentalWikiVersionDeletedOutput = ReadonlyArray<Wiki.Version>
+export type ExperimentalWikiVersionDeletedOperation<E = never> = (
+  input: ExperimentalWikiVersionDeletedInput,
+) => Effect.Effect<ExperimentalWikiVersionDeletedOutput, E>
+
+export type ExperimentalWikiVersionRestoreInput = { readonly projectID: Project.ID; readonly versionID: Wiki.VersionID }
+export type ExperimentalWikiVersionRestoreOutput = Wiki.Page
+export type ExperimentalWikiVersionRestoreOperation<E = never> = (
+  input: ExperimentalWikiVersionRestoreInput,
+) => Effect.Effect<ExperimentalWikiVersionRestoreOutput, E>
+
 export type ExperimentalWikiProposalListInput = {
   readonly projectID: Project.ID
   readonly status?: Wiki.ProposalStatus | undefined
@@ -2946,6 +2966,18 @@ export type ExperimentalWikiProposalRejectOutput = Wiki.Proposal
 export type ExperimentalWikiProposalRejectOperation<E = never> = (
   input: ExperimentalWikiProposalRejectInput,
 ) => Effect.Effect<ExperimentalWikiProposalRejectOutput, E>
+
+export type ExperimentalWikiScanGetInput = { readonly projectID: Project.ID }
+export type ExperimentalWikiScanGetOutput = Wiki.Scan | null
+export type ExperimentalWikiScanGetOperation<E = never> = (
+  input: ExperimentalWikiScanGetInput,
+) => Effect.Effect<ExperimentalWikiScanGetOutput, E>
+
+export type ExperimentalWikiScanStartInput = { readonly projectID: Project.ID }
+export type ExperimentalWikiScanStartOutput = Wiki.Scan
+export type ExperimentalWikiScanStartOperation<E = never> = (
+  input: ExperimentalWikiScanStartInput,
+) => Effect.Effect<ExperimentalWikiScanStartOutput, E>
 
 export type ExperimentalArtifactsProvidersInput = {
   readonly location?: { readonly directory?: string | undefined } | undefined
@@ -3357,10 +3389,19 @@ export interface ExperimentalApi<E = never> {
       readonly delete: ExperimentalWikiPageDeleteOperation<E>
     }
     readonly search: ExperimentalWikiSearchOperation<E>
+    readonly version: {
+      readonly list: ExperimentalWikiVersionListOperation<E>
+      readonly deleted: ExperimentalWikiVersionDeletedOperation<E>
+      readonly restore: ExperimentalWikiVersionRestoreOperation<E>
+    }
     readonly proposal: {
       readonly list: ExperimentalWikiProposalListOperation<E>
       readonly accept: ExperimentalWikiProposalAcceptOperation<E>
       readonly reject: ExperimentalWikiProposalRejectOperation<E>
+    }
+    readonly scan: {
+      readonly get: ExperimentalWikiScanGetOperation<E>
+      readonly start: ExperimentalWikiScanStartOperation<E>
     }
   }
   readonly artifacts: {

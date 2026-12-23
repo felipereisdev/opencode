@@ -34,6 +34,9 @@ pub(super) fn view(s: &App, p: &Pal, width: f32) -> El {
     if st.pages.is_empty() && !searching {
         return match st.mode {
             Mode::New => scroll(p, "wiki-new-scroll", super::editor::view(s, p, (width - 48.0).max(320.0))),
+            // Restoring is the way back when every page was deleted.
+            Mode::Deleted => scroll(p, "wiki-deleted-scroll", super::history::view(s, p, (width - 48.0).max(320.0))),
+            _ if super::proactive(s) => notice(p, Notice::Scannable { running: super::scanning(st) }),
             _ => notice(p, Notice::Empty),
         };
     }
@@ -41,6 +44,7 @@ pub(super) fn view(s: &App, p: &Pal, width: f32) -> El {
     let inner = (right_w - 48.0).max(320.0);
     let right = match st.mode {
         Mode::New | Mode::Edit => scroll(p, "wiki-edit-scroll", super::editor::view(s, p, inner)),
+        Mode::History | Mode::Deleted => scroll(p, "wiki-history-scroll", super::history::view(s, p, inner)),
         Mode::View => detail(s, p, inner),
     };
     let list = if searching { hits(s, p) } else { pages(s, p) };
@@ -152,6 +156,12 @@ fn page_body(s: &App, p: &Pal, page: &WikiPage, inner: f32, busy: bool) -> El {
         .build(k)
         .key("wiki-page-edit")
         .cursor(if busy { Cursor::NotAllowed } else { Cursor::Pointer });
+    let history = button(t!("wiki.history.title"), ButtonVariant::Ghost)
+        .control_size(ControlSize::Small)
+        .on_press(super::open_history)
+        .build(k)
+        .key("wiki-page-history")
+        .cursor(Cursor::Pointer);
     let delete = IconButton::new(&ic::OUTLINE_TRASH)
         .variant(IconButtonVariant::Ghost)
         .control_size(ControlSize::Small)
@@ -181,7 +191,12 @@ fn page_body(s: &App, p: &Pal, page: &WikiPage, inner: f32, busy: bool) -> El {
         .child(text(info.slug.clone()).font(MONO).color(p.muted).truncate())
         .child(text(t!("wiki.page.version", version = info.version.to_string())).font(META).color(p.muted))
         .child(text(t!("wiki.page.updated", when = updated)).font(META).color(p.muted));
-    let top = row().w_full().gap(12.0).child(heading).child(row().gap(6.0).center_y().child(edit).child(delete));
+    let mut actions = row().gap(6.0).center_y();
+    // The first version has none before it.
+    if info.version > 1 {
+        actions = actions.child(history);
+    }
+    let top = row().w_full().gap(12.0).child(heading).child(actions.child(edit).child(delete));
     let content = if page.content.trim().is_empty() {
         text(t!("wiki.page.emptyContent")).font(BODY).color(p.muted)
     } else {

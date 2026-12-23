@@ -2098,6 +2098,9 @@ pub fn experimental_task_settings_update(
     if let Some(value) = &input.describe_model {
         call.field("describeModel", value);
     }
+    if let Some(value) = &input.wiki_model {
+        call.field("wikiModel", value);
+    }
     if let Some(value) = &input.autonomy {
         call.field("autonomy", value);
     }
@@ -2146,6 +2149,9 @@ pub fn experimental_task_project_settings_update(
     }
     if let Some(value) = &input.describe_model {
         call.field("describeModel", value);
+    }
+    if let Some(value) = &input.wiki_model {
+        call.field("wikiModel", value);
     }
     call
 }
@@ -2235,6 +2241,38 @@ pub fn experimental_wiki_page_delete(input: &ExperimentalWikiPageDeleteInput) ->
     call
 }
 
+/// `GET /api/experimental/wiki/:projectID/page/:slug/version` (`wiki.version.list`)
+pub fn experimental_wiki_version_list(
+    input: &ExperimentalWikiVersionListInput,
+) -> Call<ExperimentalWikiVersionListOutput> {
+    let mut call = Call::new("GET", String::new(), Reply::Data, 200, &[400, 401, 404]);
+    call.path =
+        format!("/api/experimental/wiki/{}/page/{}/version", call.param(&input.project_id), call.param(&input.slug));
+    call
+}
+
+/// `GET /api/experimental/wiki/:projectID/deleted` (`wiki.version.deleted`)
+pub fn experimental_wiki_version_deleted(
+    input: &ExperimentalWikiVersionDeletedInput,
+) -> Call<ExperimentalWikiVersionDeletedOutput> {
+    let mut call = Call::new("GET", String::new(), Reply::Data, 200, &[400, 401, 404]);
+    call.path = format!("/api/experimental/wiki/{}/deleted", call.param(&input.project_id));
+    call
+}
+
+/// `POST /api/experimental/wiki/:projectID/version/:versionID/restore` (`wiki.version.restore`)
+pub fn experimental_wiki_version_restore(
+    input: &ExperimentalWikiVersionRestoreInput,
+) -> Call<ExperimentalWikiVersionRestoreOutput> {
+    let mut call = Call::new("POST", String::new(), Reply::Data, 200, &[400, 401, 404]);
+    call.path = format!(
+        "/api/experimental/wiki/{}/version/{}/restore",
+        call.param(&input.project_id),
+        call.param(&input.version_id)
+    );
+    call
+}
+
 /// `GET /api/experimental/wiki/:projectID/proposal` (`wiki.proposal.list`)
 pub fn experimental_wiki_proposal_list(
     input: &ExperimentalWikiProposalListInput,
@@ -2274,6 +2312,20 @@ pub fn experimental_wiki_proposal_reject(
     if let Some(value) = &input.reason {
         call.field("reason", value);
     }
+    call
+}
+
+/// `GET /api/experimental/wiki/:projectID/scan` (`wiki.scan.get`)
+pub fn experimental_wiki_scan_get(input: &ExperimentalWikiScanGetInput) -> Call<ExperimentalWikiScanGetOutput> {
+    let mut call = Call::new("GET", String::new(), Reply::Data, 200, &[400, 401, 404]);
+    call.path = format!("/api/experimental/wiki/{}/scan", call.param(&input.project_id));
+    call
+}
+
+/// `POST /api/experimental/wiki/:projectID/scan` (`wiki.scan.start`)
+pub fn experimental_wiki_scan_start(input: &ExperimentalWikiScanStartInput) -> Call<ExperimentalWikiScanStartOutput> {
+    let mut call = Call::new("POST", String::new(), Reply::Data, 200, &[400, 401, 404]);
+    call.path = format!("/api/experimental/wiki/{}/scan", call.param(&input.project_id));
     call
 }
 
@@ -4054,6 +4106,7 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
                 review_model: field(input, "reviewModel")?,
                 qa_model: field(input, "qaModel")?,
                 describe_model: field(input, "describeModel")?,
+                wiki_model: field(input, "wikiModel")?,
                 autonomy: field(input, "autonomy")?,
                 auto_approve_plan: field(input, "autoApprovePlan")?,
                 auto_publish: field(input, "autoPublish")?,
@@ -4076,6 +4129,7 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
                 review_model: field(input, "reviewModel")?,
                 qa_model: field(input, "qaModel")?,
                 describe_model: field(input, "describeModel")?,
+                wiki_model: field(input, "wikiModel")?,
             })
             .cast())
         })()),
@@ -4133,6 +4187,26 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
             })
             .cast())
         })()),
+        "experimental.wiki.version.list" => Some((|| {
+            Ok(experimental_wiki_version_list(&ExperimentalWikiVersionListInput {
+                project_id: field(input, "projectID")?,
+                slug: field(input, "slug")?,
+            })
+            .cast())
+        })()),
+        "experimental.wiki.version.deleted" => Some((|| {
+            Ok(experimental_wiki_version_deleted(&ExperimentalWikiVersionDeletedInput {
+                project_id: field(input, "projectID")?,
+            })
+            .cast())
+        })()),
+        "experimental.wiki.version.restore" => Some((|| {
+            Ok(experimental_wiki_version_restore(&ExperimentalWikiVersionRestoreInput {
+                project_id: field(input, "projectID")?,
+                version_id: field(input, "versionID")?,
+            })
+            .cast())
+        })()),
         "experimental.wiki.proposal.list" => Some((|| {
             Ok(experimental_wiki_proposal_list(&ExperimentalWikiProposalListInput {
                 project_id: field(input, "projectID")?,
@@ -4154,6 +4228,14 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
                 reason: field(input, "reason")?,
             })
             .cast())
+        })()),
+        "experimental.wiki.scan.get" => Some((|| {
+            Ok(experimental_wiki_scan_get(&ExperimentalWikiScanGetInput { project_id: field(input, "projectID")? })
+                .cast())
+        })()),
+        "experimental.wiki.scan.start" => Some((|| {
+            Ok(experimental_wiki_scan_start(&ExperimentalWikiScanStartInput { project_id: field(input, "projectID")? })
+                .cast())
         })()),
         "experimental.artifacts.providers" => Some((|| {
             Ok(experimental_artifacts_providers(&ExperimentalArtifactsProvidersInput {

@@ -6,21 +6,36 @@ import type { SessionHooks } from "@opencode/plugin/effect/session"
 import { PositiveInt, optional } from "@opencode/schema/schema"
 import { Effect, Schema } from "effect"
 import { Environment } from "../../environment/index.js"
+import { Flag } from "../../flag.js"
 import { Session } from "../../session.js"
 import type { SessionSchema } from "../../session/schema.js"
 import { Wiki } from "../../wiki.js"
+import { WikiAgent } from "../../wiki/agent.js"
 import { WikiRead } from "../../wiki/read.js"
 import { WikiRules } from "../../wiki/rules.js"
 import { WikiSearch } from "../../wiki/search.js"
+import { BoardOrchestratorTools } from "./board-orchestrator.js"
 
 const LIST_LIMIT = 40
 
 /**
- * The "always consult" rule, for a Session whose project has a wiki. Never the wiki's content: agents search and
- * read it through the tools.
+ * The "always consult" rule, for a Session whose project has a wiki, and the rule to propose. Never the wiki's
+ * content: agents search and read it through the tools.
  */
-export const instruction = (tool: (name: string) => string) =>
-  `This project has a wiki of durable knowledge (architecture, invariants, commands, pitfalls). Before acting on a request, run one ${tool("search")} with the request's key terms and read only the sections that matter with ${tool("read")}. Propose durable knowledge you discover with ${tool("propose")}; never task narration or secrets.`
+export const instruction = (
+  tool: (name: string) => string,
+  { empty = false, proposes = true }: { readonly empty?: boolean; readonly proposes?: boolean } = {},
+) =>
+  [
+    empty
+      ? "This project has a wiki of durable knowledge for agents (architecture, invariants, commands, pitfalls), still empty."
+      : `This project has a wiki of durable knowledge (architecture, invariants, commands, pitfalls). Before acting on a request, run one ${tool("search")} with the request's key terms and read only the sections that matter with ${tool("read")}.`,
+    ...(proposes
+      ? [
+          `Propose durable knowledge you discover with ${tool("propose")}: ${WikiRules.DURABLE}; never task narration or secrets.`,
+        ]
+      : []),
+  ].join(" ")
 
 const failure = (error: { readonly message: string }) => new ToolFailure({ message: error.message, error })
 
@@ -30,10 +45,10 @@ const hitText = (hit: Wiki.SearchHit) =>
     .join("\n")
 
 const proposalText = (proposal: Wiki.Proposal) => {
-  const head = `Proposal ${proposal.id} (${proposal.kind} ${proposal.slug})`
-  if (proposal.status === "accepted") return `${head}: accepted. ${proposal.decision?.detail ?? ""}`.trim()
-  if (proposal.status === "rejected") return `${head}: rejected. ${proposal.decision?.detail ?? ""}`.trim()
-  return `${head}: waits for the person.${proposal.decision?.detail ? ` ${proposal.decision.detail}` : ""}`
+  const by = proposal.decision?.by === "jev" ? " by Jev" : ""
+  const status = proposal.status === "pending" ? "pending; do not wait for it" : `${proposal.status}${by}`
+  const detail = proposal.decision?.detail ? `: ${proposal.decision.detail}` : ""
+  return `Proposal ${proposal.id} (${proposal.kind} ${proposal.slug}): ${status}${detail}.`
 }
 
 export const Plugin = {
@@ -44,11 +59,14 @@ export const Plugin = {
     if (environment.id !== Environment.localID) return
     const wiki = yield* Wiki.Service
     const sessions = yield* Session.Service
+    const flags = yield* Flag.Service
 
     const caller = (sessionID: SessionSchema.ID) => sessions.get(sessionID)
 
     const hook = (event: SessionHooks["context"]) =>
       Effect.gen(function* () {
+        // Its own instructions cover this.
+        if (WikiAgent.is(event.agent)) return
         const tool =
           "wiki_search" in event.tools
             ? (name: string) => `\`wiki_${name}\``
@@ -57,8 +75,12 @@ export const Plugin = {
               : undefined
         if (!tool) return
         const session = yield* caller(event.sessionID)
-        if ((yield* wiki.count(session.projectID)) === 0) return
-        event.system.push(SystemPart.make(instruction(tool)))
+        const empty = (yield* wiki.count(session.projectID)) === 0
+        const proactive = yield* flags.enabled("wiki_proactive")
+        // During a board task, only the wiki agent that runs after it proposes.
+        const proposes = !proactive || !BoardOrchestratorTools.isBoardAgent(event.agent)
+        if (empty && !(proactive && proposes)) return
+        event.system.push(SystemPart.make(instruction(tool, { empty, proposes })))
       }).pipe(Effect.catch(() => Effect.void))
     yield* ctx.session.hook("context", hook)
     yield* ctx.session.hook("compaction", hook)
@@ -141,16 +163,19 @@ export const Plugin = {
         })
         editor.add({
           name: "propose",
-          description: `Propose a wiki change for review; pages are never edited directly. Only durable knowledge (architecture, invariants, commands, pitfalls), never task narration or secrets. At most ${WikiRules.PROPOSALS_PER_SESSION} per Session. update and delete need the page's current baseVersion (from wiki_read).`,
+          description: `Propose a wiki change for review; pages are never edited directly. Only durable knowledge: ${WikiRules.DURABLE}. Never task narration, what the code plainly shows, generic advice or secrets. At most ${WikiRules.PROPOSALS_PER_SESSION} per Session, unless your instructions give another limit. update and delete need the page's current baseVersion (from wiki_read).`,
           input: Schema.Struct({
             kind: Wiki.ProposalKind,
             slug: Schema.String.check(Schema.isMinLength(1)).annotate({ description: "kebab-case." }),
             title: Schema.String.pipe(optional),
             summary: Schema.String.pipe(optional).annotate({ description: "One line, ≤240 chars." }),
-            content: Schema.String.pipe(optional).annotate({ description: "The whole page in Markdown, ≤64 KB." }),
+            content: Schema.String.pipe(optional).annotate({
+              description: "The whole page in Markdown, ≤8 KB; split a larger subject into pages.",
+            }),
             baseVersion: PositiveInt.pipe(optional),
             rationale: Schema.String.check(Schema.isMinLength(1)).annotate({
-              description: "Why it is durable knowledge.",
+              description:
+                "Why it is durable knowledge. For delete, and for anything an update drops, why it no longer holds.",
             }),
           }),
           output: Schema.Struct({
@@ -167,6 +192,7 @@ export const Plugin = {
                 author: "agent",
                 sessionID: context.sessionID,
                 taskID: typeof task === "string" ? task : undefined,
+                limit: session.agent === WikiAgent.SCAN_ID ? WikiRules.PROPOSALS_PER_SCAN : undefined,
               })
               const proposal = yield* proposed.curated
               return {

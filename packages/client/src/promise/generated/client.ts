@@ -346,12 +346,22 @@ import type {
   ExperimentalWikiPageUpdateOutput,
   ExperimentalWikiPageDeleteInput,
   ExperimentalWikiPageDeleteOutput,
+  ExperimentalWikiVersionListInput,
+  ExperimentalWikiVersionListOutput,
+  ExperimentalWikiVersionDeletedInput,
+  ExperimentalWikiVersionDeletedOutput,
+  ExperimentalWikiVersionRestoreInput,
+  ExperimentalWikiVersionRestoreOutput,
   ExperimentalWikiProposalListInput,
   ExperimentalWikiProposalListOutput,
   ExperimentalWikiProposalAcceptInput,
   ExperimentalWikiProposalAcceptOutput,
   ExperimentalWikiProposalRejectInput,
   ExperimentalWikiProposalRejectOutput,
+  ExperimentalWikiScanGetInput,
+  ExperimentalWikiScanGetOutput,
+  ExperimentalWikiScanStartInput,
+  ExperimentalWikiScanStartOutput,
   ExperimentalArtifactsProvidersInput,
   ExperimentalArtifactsProvidersOutput,
   ExperimentalArtifactsListInput,
@@ -2241,6 +2251,7 @@ export function make(options: ClientOptions) {
                   reviewModel: input?.["reviewModel"],
                   qaModel: input?.["qaModel"],
                   describeModel: input?.["describeModel"],
+                  wikiModel: input?.["wikiModel"],
                   autonomy: input?.["autonomy"],
                   autoApprovePlan: input?.["autoApprovePlan"],
                   autoPublish: input?.["autoPublish"],
@@ -2277,6 +2288,7 @@ export function make(options: ClientOptions) {
                   reviewModel: input["reviewModel"],
                   qaModel: input["qaModel"],
                   describeModel: input["describeModel"],
+                  wikiModel: input["wikiModel"],
                 },
                 successStatus: 200,
                 declaredStatuses: [400, 401, 404],
@@ -2393,6 +2405,41 @@ export function make(options: ClientOptions) {
             },
             requestOptions,
           ).then((value) => value.data),
+        version: {
+          list: (input: ExperimentalWikiVersionListInput, requestOptions?: RequestOptions) =>
+            request<{ readonly data: ExperimentalWikiVersionListOutput }>(
+              {
+                method: "GET",
+                path: `/api/experimental/wiki/${encodeURIComponent(input.projectID)}/page/${encodeURIComponent(input.slug)}/version`,
+                successStatus: 200,
+                declaredStatuses: [400, 401, 404],
+                empty: false,
+              },
+              requestOptions,
+            ).then((value) => value.data),
+          deleted: (input: ExperimentalWikiVersionDeletedInput, requestOptions?: RequestOptions) =>
+            request<{ readonly data: ExperimentalWikiVersionDeletedOutput }>(
+              {
+                method: "GET",
+                path: `/api/experimental/wiki/${encodeURIComponent(input.projectID)}/deleted`,
+                successStatus: 200,
+                declaredStatuses: [400, 401, 404],
+                empty: false,
+              },
+              requestOptions,
+            ).then((value) => value.data),
+          restore: (input: ExperimentalWikiVersionRestoreInput, requestOptions?: RequestOptions) =>
+            request<{ readonly data: ExperimentalWikiVersionRestoreOutput }>(
+              {
+                method: "POST",
+                path: `/api/experimental/wiki/${encodeURIComponent(input.projectID)}/version/${encodeURIComponent(input.versionID)}/restore`,
+                successStatus: 200,
+                declaredStatuses: [400, 401, 404],
+                empty: false,
+              },
+              requestOptions,
+            ).then((value) => value.data),
+        },
         proposal: {
           list: (input: ExperimentalWikiProposalListInput, requestOptions?: RequestOptions) =>
             request<{ readonly data: ExperimentalWikiProposalListOutput }>(
@@ -2423,6 +2470,30 @@ export function make(options: ClientOptions) {
                 method: "POST",
                 path: `/api/experimental/wiki/${encodeURIComponent(input.projectID)}/proposal/${encodeURIComponent(input.proposalID)}/reject`,
                 body: { reason: input["reason"] },
+                successStatus: 200,
+                declaredStatuses: [400, 401, 404],
+                empty: false,
+              },
+              requestOptions,
+            ).then((value) => value.data),
+        },
+        scan: {
+          get: (input: ExperimentalWikiScanGetInput, requestOptions?: RequestOptions) =>
+            request<{ readonly data: ExperimentalWikiScanGetOutput }>(
+              {
+                method: "GET",
+                path: `/api/experimental/wiki/${encodeURIComponent(input.projectID)}/scan`,
+                successStatus: 200,
+                declaredStatuses: [400, 401, 404],
+                empty: false,
+              },
+              requestOptions,
+            ).then((value) => value.data),
+          start: (input: ExperimentalWikiScanStartInput, requestOptions?: RequestOptions) =>
+            request<{ readonly data: ExperimentalWikiScanStartOutput }>(
+              {
+                method: "POST",
+                path: `/api/experimental/wiki/${encodeURIComponent(input.projectID)}/scan`,
                 successStatus: 200,
                 declaredStatuses: [400, 401, 404],
                 empty: false,

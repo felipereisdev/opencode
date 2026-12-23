@@ -4,7 +4,7 @@
 use serde_json::{Value, json};
 
 use crate::client::{Server, encode_component};
-use crate::model::{self, WikiPage, WikiPageEdit, WikiPageSummary, WikiProposal, WikiProposalStatus, WikiSearchHit};
+use crate::model::{self, WikiPage, WikiPageEdit, WikiPageSummary, WikiProposal, WikiProposalStatus, WikiScan, WikiSearchHit, WikiVersion};
 use crate::wire_error::{WireError, WireKind};
 
 fn wiki_path(project: &str, rest: &str) -> String {
@@ -73,14 +73,43 @@ impl Server {
         self.write("DELETE", &page_path(project, slug), None).await.map(|_| ())
     }
 
+    /// `GET .../page/:slug/version` (`wiki.version.list`), newest first.
+    pub async fn wiki_versions(&self, project: &str, slug: &str) -> Result<Vec<WikiVersion>, WireError> {
+        self.get(&format!("{}/version", page_path(project, slug))).await.map(|v| model::parse_wiki_versions(&v))
+    }
+
+    /// `GET /api/experimental/wiki/:projectID/deleted` (`wiki.version.deleted`): each deleted
+    /// page's last version, most recently deleted first.
+    pub async fn wiki_deleted(&self, project: &str) -> Result<Vec<WikiVersion>, WireError> {
+        self.get(&wiki_path(project, "/deleted")).await.map(|v| model::parse_wiki_versions(&v))
+    }
+
+    /// `POST .../version/:versionID/restore` (`wiki.version.restore`): the version becomes its
+    /// page's newest one; a deleted page comes back.
+    pub async fn restore_wiki_version(&self, project: &str, version: &str) -> Result<WikiPage, WireError> {
+        let path = wiki_path(project, &format!("/version/{}/restore", encode_component(version)));
+        let v = self.write("POST", &path, None).await?;
+        model::parse_wiki_page(&v).ok_or_else(|| missing("POST", &path))
+    }
+
+    /// `GET .../scan` (`wiki.scan.get`): the project's last scan.
+    pub async fn wiki_scan(&self, project: &str) -> Result<Option<WikiScan>, WireError> {
+        self.get(&wiki_path(project, "/scan")).await.map(|v| model::parse_wiki_scan(&v))
+    }
+
+    /// `POST .../scan` (`wiki.scan.start`); a 400 when one is already running.
+    pub async fn start_wiki_scan(&self, project: &str) -> Result<Option<WikiScan>, WireError> {
+        self.write("POST", &wiki_path(project, "/scan"), None).await.map(|v| model::parse_wiki_scan(&v))
+    }
+
     /// `GET /api/experimental/wiki/:projectID/proposal?status=` (`wiki.proposal.list`), newest first.
     pub async fn wiki_proposals(&self, project: &str, status: WikiProposalStatus) -> Result<Vec<WikiProposal>, WireError> {
         let path = wiki_path(project, &format!("/proposal?status={}", status.key()));
         self.get(&path).await.map(|v| model::parse_wiki_proposals(&v))
     }
 
-    /// `POST .../proposal/:proposalID/accept` (`wiki.proposal.accept`): applies the change; a stale
-    /// base is a 400.
+    /// `POST .../proposal/:proposalID/accept` (`wiki.proposal.accept`): applies the change of a
+    /// pending or rejected proposal; a stale base is a 400.
     pub async fn accept_wiki_proposal(&self, project: &str, proposal: &str) -> Result<Option<WikiProposal>, WireError> {
         let path = wiki_path(project, &format!("/proposal/{}/accept", encode_component(proposal)));
         self.write("POST", &path, None).await.map(|v| model::parse_wiki_proposal(&v))

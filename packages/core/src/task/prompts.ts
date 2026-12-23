@@ -1,4 +1,5 @@
 import type { Task } from "@opencode/schema/task"
+import { WikiRules } from "../wiki/rules.js"
 
 export interface Context {
   readonly task: Task.Info
@@ -25,7 +26,19 @@ export const brief = ({ task, comments, attachments }: Context) =>
     .join("\n\n")
 
 /** The wiki's "always consult" rule. The Session's system instructions say whether the project has a wiki. */
-const WIKI = `If the project has a wiki, run one \`wiki_search\` with the task's key terms before you start and read only the sections that matter; propose durable knowledge you discover with \`wiki_propose\`, never task narration or secrets.`
+const WIKI = `If the project has a wiki, run one \`wiki_search\` with the task's key terms before you start and read only the sections that matter; propose durable knowledge you discover with \`wiki_propose\` (${WikiRules.DURABLE}), never task narration or secrets.`
+
+/** The heading a board agent reports its discoveries under; always its message's last section. */
+const FOR_WIKI = "## For the wiki"
+
+/** `WIKI` while the wiki agent runs after each task (`wiki_proactive`): the others report, and only it proposes. */
+const WIKI_REPORT = `If the project has a wiki, run one \`wiki_search\` with the task's key terms before you start and read only the sections that matter. Do not propose wiki changes: another agent does that after the task, from your report. When you discover durable knowledge (${WikiRules.DURABLE}) or a wiki page that is wrong, end your last message with a \`${FOR_WIKI}\` section, one line for each; leave the section out when there is nothing.`
+
+/** A board agent's instructions while the wiki agent runs after each task. */
+export const reportingToWiki = (instructions: string) => instructions.replaceAll(WIKI, WIKI_REPORT)
+
+/** A report without its discoveries, for the pull request's description. */
+export const withoutWiki = (report: string) => report.split(`\n${FOR_WIKI}`)[0]!.trim()
 
 /**
  * A board run is unattended: nobody answers a question while it runs, so doubts become recorded assumptions that the

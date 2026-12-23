@@ -1505,6 +1505,7 @@ declare module "opencode:plugin" {
       mcp_apps?: boolean
       no_project?: boolean
       sidebar_multi_select?: boolean
+      wiki_proactive?: boolean
       env_secrets?: boolean
       video_generate?: boolean | {
         model?: ConfigModelShort | {
@@ -4531,6 +4532,7 @@ declare module "opencode:plugin" {
     reviewModel?: ModelRef
     qaModel?: ModelRef
     describeModel?: ModelRef
+    wikiModel?: ModelRef
   }
 
   export type TaskPullRequest = {
@@ -4548,6 +4550,7 @@ declare module "opencode:plugin" {
     reviewModel?: ModelRef
     qaModel?: ModelRef
     describeModel?: ModelRef
+    wikiModel?: ModelRef
     autonomy: TaskAutonomy
     autoApprovePlan: boolean
     autoPublish: boolean
@@ -4842,6 +4845,18 @@ declare module "opencode:plugin" {
 
   export type WikiProposalStatus = "pending" | "accepted" | "rejected"
 
+  export type WikiScan = {
+    state: "running" | "done" | "failed"
+    sessionID: SessionID
+    proposals: number
+    summary?: string
+    error?: string
+    time: {
+      started: number
+      ended?: number
+    }
+  }
+
   export type WikiSearchHit = {
     slug: string
     title: string
@@ -4854,6 +4869,22 @@ declare module "opencode:plugin" {
   export type WikiSettings = {
     autoCurate: boolean
   }
+
+  export type WikiVersion = {
+    id: WikiVersionID
+    projectID: ProjectID
+    pageID: WikiPageID
+    slug: string
+    title: string
+    summary: string
+    content: string
+    version: number
+    time: {
+      replaced: number
+    }
+  }
+
+  export type WikiVersionID = string
 
   export type WorkspaceID = string
 
@@ -5841,6 +5872,7 @@ declare module "opencode:plugin" {
             reviewModel?: ModelRef | null
             qaModel?: ModelRef | null
             describeModel?: ModelRef | null
+            wikiModel?: ModelRef | null
           }) => Promise<TaskProjectSettings>
         }
         settings: {
@@ -5852,6 +5884,7 @@ declare module "opencode:plugin" {
             reviewModel?: ModelRef | null
             qaModel?: ModelRef | null
             describeModel?: ModelRef | null
+            wikiModel?: ModelRef | null
             autonomy?: TaskAutonomy
             autoApprovePlan?: boolean
             autoPublish?: boolean
@@ -5939,6 +5972,14 @@ declare module "opencode:plugin" {
             reason?: string
           }) => Promise<WikiProposal>
         }
+        scan: {
+          get: (input: {
+            projectID: string
+          }) => Promise<WikiScan | null>
+          start: (input: {
+            projectID: string
+          }) => Promise<WikiScan>
+        }
         search: (input: {
           projectID: string
           query: string
@@ -5949,6 +5990,19 @@ declare module "opencode:plugin" {
           update: (input?: {
             autoCurate?: boolean
           }) => Promise<WikiSettings>
+        }
+        version: {
+          deleted: (input: {
+            projectID: string
+          }) => Promise<WikiVersion[]>
+          list: (input: {
+            projectID: string
+            slug: string
+          }) => Promise<WikiVersion[]>
+          restore: (input: {
+            projectID: string
+            versionID: string
+          }) => Promise<WikiPage>
         }
       }
     }

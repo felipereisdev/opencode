@@ -196,12 +196,14 @@ pub(in crate::surfaces) fn setup_settings(s: &mut App) {
         orchestrator_model: None,
         stage_models: [None, None, None, None],
         describe_model: None,
+        wiki_model: None,
         autonomy: opencode_kit::model::BoardAutonomy::Balanced,
         auto_approve_plan: true,
         auto_publish: false,
         jev_key: false,
     });
     st.settings.wiki = Some(opencode_kit::model::WikiSettings { auto_curate: false });
+    crate::session::meta::flags::set_fixture(s, None, "wiki_proactive", true);
     s.open_settings_at(opencode_feature_settings::pages::Page::Plugin(super::source::SETTINGS_PAGE.to_owned()));
 }
 
@@ -233,6 +235,7 @@ pub(in crate::surfaces) fn setup_settings_project(s: &mut App) {
             orchestrator_model: None,
             stage_models: [None, None, Some(review), None],
             describe_model: None,
+            wiki_model: None,
         }),
         loading: false,
         failed: false,

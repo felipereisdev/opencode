@@ -24,6 +24,15 @@ export const ProposalID = Schema.String.check(Schema.isStartingWith("wpr_")).pip
 )
 export type ProposalID = typeof ProposalID.Type
 
+export const VersionID = Schema.String.check(Schema.isStartingWith("wpv_")).pipe(
+  Schema.brand("Wiki.VersionID"),
+  Schema.annotate({ identifier: "Wiki.VersionID" }),
+  statics((schema) => ({
+    create: () => schema.make("wpv_" + ascending()),
+  })),
+)
+export type VersionID = typeof VersionID.Type
+
 const Time = Schema.Struct({ created: DateTimeUtcFromMillis, updated: DateTimeUtcFromMillis })
 
 export const PageSummary = Schema.Struct({
@@ -46,6 +55,20 @@ export const Page = Schema.Struct({
   content: Schema.String,
 }).annotate({ identifier: "Wiki.Page" })
 export interface Page extends Schema.Schema.Type<typeof Page> {}
+
+/** What a page said before a change replaced it or a deletion removed it. */
+export const Version = Schema.Struct({
+  id: VersionID,
+  projectID: ProjectID,
+  pageID: PageID,
+  slug: Schema.String,
+  title: Schema.String,
+  summary: Schema.String,
+  content: Schema.String,
+  version: PositiveInt,
+  time: Schema.Struct({ replaced: DateTimeUtcFromMillis }),
+}).annotate({ identifier: "Wiki.Version" })
+export interface Version extends Schema.Schema.Type<typeof Version> {}
 
 export const SearchHit = Schema.Struct({
   slug: Schema.String,
@@ -75,8 +98,8 @@ export const Author = Schema.Literals(["agent", "user"]).annotate({ identifier: 
 export type Author = typeof Author.Type
 
 /**
- * Who decided a proposal and why. On a pending proposal it is Jev's doubt, kept so the person sees why Jev left it to
- * them.
+ * Who decided a proposal and why. On a pending proposal it is why Jev could not decide, so the person sees why it
+ * waits for them.
  */
 export const Decision = Schema.Struct({
   by: Schema.Literals(["user", "jev"]),
@@ -108,8 +131,21 @@ export const Proposal = Schema.Struct({
 }).annotate({ identifier: "Wiki.Proposal" })
 export interface Proposal extends Schema.Schema.Type<typeof Proposal> {}
 
+/** The last scan of a whole project for its wiki. */
+export const Scan = Schema.Struct({
+  state: Schema.Literals(["running", "done", "failed"]),
+  sessionID: SessionID,
+  /** Proposals it has made so far. */
+  proposals: Schema.Finite,
+  /** The agent's closing words, once done. */
+  summary: Schema.String.pipe(optional),
+  error: Schema.String.pipe(optional),
+  time: Schema.Struct({ started: DateTimeUtcFromMillis, ended: DateTimeUtcFromMillis.pipe(optional) }),
+}).annotate({ identifier: "Wiki.Scan" })
+export interface Scan extends Schema.Schema.Type<typeof Scan> {}
+
 export const Settings = Schema.Struct({
-  /** Let Jev accept new proposals when the board's Jev key is set. */
+  /** Let Jev accept or reject proposals while the board's Jev is enabled. On by default. */
   autoCurate: Schema.Boolean,
 }).annotate({ identifier: "Wiki.Settings" })
 export interface Settings extends Schema.Schema.Type<typeof Settings> {}
