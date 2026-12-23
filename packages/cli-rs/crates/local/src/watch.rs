@@ -427,21 +427,45 @@ mod platform {
         due: Option<Instant>,
     }
 
+    /// One `notify` watcher per directory. On macOS a watcher stops its event stream and starts a new one whenever a
+    /// path is added or removed, and loses what happens in between, so a shared one would drop other directories'
+    /// changes.
+    struct Watchers {
+        tx: mpsc::Sender<Cmd>,
+        dirs: HashMap<PathBuf, notify::RecommendedWatcher>,
+    }
+
+    impl Watchers {
+        fn watch(&mut self, dir: &Path) -> Result<(), String> {
+            if self.dirs.contains_key(dir) {
+                return Ok(());
+            }
+            let tx = self.tx.clone();
+            let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
+                if let Ok(event) = event {
+                    let _ = tx.send(Cmd::Event(event.paths));
+                }
+            })
+            .map_err(|error| error.to_string())?;
+            watcher.watch(dir, RecursiveMode::NonRecursive).map_err(|error| error.to_string())?;
+            self.dirs.insert(dir.to_path_buf(), watcher);
+            Ok(())
+        }
+
+        fn unwatch(&mut self, dir: &Path) {
+            self.dirs.remove(dir);
+        }
+    }
+
     static HUB: OnceLock<Result<mpsc::Sender<Cmd>, String>> = OnceLock::new();
 
     fn hub() -> Result<&'static mpsc::Sender<Cmd>, String> {
         HUB.get_or_init(|| {
             let (tx, rx) = mpsc::channel::<Cmd>();
-            let event_tx = tx.clone();
-            let watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
-                if let Ok(event) = event {
-                    let _ = event_tx.send(Cmd::Event(event.paths));
-                }
-            })
-            .map_err(|error| error.to_string())?;
+            let watchers = Watchers { tx: tx.clone(), dirs: HashMap::new() };
             thread::Builder::new()
                 .name("file-watch".to_owned())
-                .spawn(move || run(watcher, rx))
+                .spawn(move || run(watchers, rx))
                 .map_err(|error| error.to_string())?;
             Ok(tx)
         })
@@ -469,7 +493,7 @@ mod platform {
         }
     }
 
-    fn run(mut watcher: notify::RecommendedWatcher, rx: mpsc::Receiver<Cmd>) {
+    fn run(mut watchers: Watchers, rx: mpsc::Receiver<Cmd>) {
         let mut entries: HashMap<u64, Entry> = HashMap::new();
         let mut next_rearm = Instant::now() + REARM_INTERVAL;
 
@@ -481,10 +505,10 @@ mod platform {
                         continue;
                     }
                     entry.armed = if entry.armed {
-                        let _ = watcher.unwatch(&entry.dir);
+                        watchers.unwatch(&entry.dir);
                         false
                     } else {
-                        watcher.watch(&entry.dir, RecursiveMode::NonRecursive).is_ok()
+                        watchers.watch(&entry.dir).is_ok()
                     };
                     entry.due = Some(now + entry.debounce);
                 }
@@ -528,20 +552,15 @@ mod platform {
             };
 
             for cmd in first.into_iter().chain(rx.try_iter()) {
-                handle_cmd(&mut watcher, &mut entries, cmd);
+                handle_cmd(&mut watchers, &mut entries, cmd);
             }
         }
     }
 
-    fn handle_cmd(watcher: &mut notify::RecommendedWatcher, entries: &mut HashMap<u64, Entry>, cmd: Cmd) {
+    fn handle_cmd(watchers: &mut Watchers, entries: &mut HashMap<u64, Entry>, cmd: Cmd) {
         match cmd {
             Cmd::Add { id, dir, filter, debounce, on_change, reply } => {
-                let already = entries.values().any(|entry| entry.armed && entry.dir == dir);
-                let result = if already {
-                    Ok(())
-                } else {
-                    watcher.watch(&dir, RecursiveMode::NonRecursive).map_err(|error| error.to_string())
-                };
+                let result = watchers.watch(&dir);
                 if result.is_ok() {
                     let canonical = std::fs::canonicalize(&dir).unwrap_or_else(|_| dir.clone());
                     entries.insert(id, Entry { dir, canonical, armed: true, filter, debounce, on_change, due: None });
@@ -553,7 +572,7 @@ mod platform {
                     && entry.armed
                     && !entries.values().any(|other| other.armed && other.dir == entry.dir)
                 {
-                    let _ = watcher.unwatch(&entry.dir);
+                    watchers.unwatch(&entry.dir);
                 }
             }
             Cmd::Event(paths) => {
