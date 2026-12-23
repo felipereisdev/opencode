@@ -44,6 +44,8 @@ export const TaskTable = sqliteTable(
     depends_on: text({ mode: "json" }).$type<ReadonlyArray<Task.ID>>(),
     /** What the board's autopilot keeps between runs of the task; see `Task.Autopilot`. */
     autopilot: text({ mode: "json" }).$type<Autopilot>(),
+    /** The Session of the wiki agent reading this task, until its outcome is commented; see `WikiAgent`. */
+    wiki_session_id: text().$type<SessionSchema.ID>(),
     ...Timestamps,
   },
   (table) => [index("task_project_idx").on(table.project_id), index("task_status_idx").on(table.status)],

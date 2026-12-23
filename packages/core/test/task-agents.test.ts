@@ -2,6 +2,7 @@ import { describe, expect } from "bun:test"
 import { Effect, Layer } from "effect"
 import { Agent } from "@opencode/core/agent"
 import { Bus } from "@opencode/core/bus"
+import { Flag } from "@opencode/core/flag"
 import { AppNodeBuilder } from "@opencode/core/effect/app-node-builder"
 import { Location } from "@opencode/core/location"
 import { Permission } from "@opencode/core/permission"
@@ -11,6 +12,7 @@ import { AbsolutePath } from "@opencode/core/schema"
 import * as Prompts from "@opencode/core/task/prompts"
 import { BoardOrchestratorTools } from "@opencode/core/tool/plugin/board-orchestrator"
 import { LayerNode } from "@opencode/util/effect/layer-node"
+import { WikiAgent } from "@opencode/core/wiki/agent"
 import { location } from "./fixture/location"
 import { testEffect } from "./lib/effect"
 import { agentHost, host } from "./plugin/host"
@@ -25,11 +27,15 @@ const it = testEffect(
 
 const ROLES = ["board-planner", "board-implementer", "board-reviewer", "board-qa"] as const
 
-const board = Effect.gen(function* () {
-  const agents = yield* Agent.Service
-  yield* BoardAgentsPlugin.Plugin.effect(host({ agent: agentHost(agents) }))
-  return agents
-})
+const withFlags = (overrides: string) =>
+  Effect.gen(function* () {
+    const agents = yield* Agent.Service
+    yield* BoardAgentsPlugin.Plugin.effect(host({ agent: agentHost(agents) })).pipe(
+      Effect.provide(Flag.testLayer([], { overrides })),
+    )
+    return agents
+  })
+const board = withFlags("-wiki_proactive")
 
 const effect = (agent: Agent.Info | undefined, action: string, resource = "*") =>
   Permission.evaluate(action, resource, agent?.permissions ?? []).effect
@@ -102,6 +108,45 @@ describe("board agents", () => {
         expect(effect(role, "edit", "/project/src/a.ts")).toBe("allow")
         expect(effect(role, "shell", "bun test")).toBe("allow")
       }
+    }),
+  )
+})
+
+describe("the wiki agent", () => {
+  it.effect("reads and proposes, and changes nothing", () =>
+    Effect.gen(function* () {
+      const agents = yield* withFlags("wiki_proactive")
+      const agent = yield* agents.resolve(WikiAgent.ID)
+      expect(agent?.mode).toBe("primary")
+      expect(agent?.hidden).toBe(true)
+      for (const action of ["edit", "subagent", "board_task_create", "board_attachment_save"])
+        expect(effect(agent, action)).toBe("deny")
+      for (const action of ["read", "wiki_search", "wiki_propose"]) expect(effect(agent, action)).toBe("allow")
+      expect(BoardOrchestratorTools.hidden(WikiAgent.ID, true)).toEqual([
+        ...BoardOrchestratorTools.TOOLS,
+        BoardOrchestratorTools.ASK,
+        "question",
+      ])
+    }),
+  )
+
+  it.effect("while it runs after tasks, the other board agents report discoveries instead of proposing", () =>
+    Effect.gen(function* () {
+      const on = yield* withFlags("wiki_proactive")
+      for (const id of ["board-orchestrator", "board-direct", ...ROLES]) {
+        const agent = yield* on.resolve(id)
+        expect(effect(agent, "wiki_propose")).toBe("deny")
+        expect(effect(agent, "wiki_search")).toBe("allow")
+        expect(agent?.instructions).toContain("## For the wiki")
+        expect(agent?.instructions).not.toContain("`wiki_propose`")
+      }
+    }),
+  )
+
+  it.effect("without the flag, they still propose", () =>
+    Effect.gen(function* () {
+      const off = yield* board
+      for (const id of ROLES) expect(effect(yield* off.resolve(id), "wiki_propose")).toBe("allow")
     }),
   )
 })

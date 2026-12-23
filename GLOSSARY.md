@@ -20,6 +20,10 @@ _Avoid_: Article, entry, document
 A change to the wiki that an agent suggests: a new page, or an update or deletion of an existing one. It has no effect until accepted.
 _Avoid_: Suggestion, draft, edit
 
+**Wiki agent**:
+The agent that keeps the wiki: after each board task it reads what the task revealed and makes the proposals, corrections first. It never changes a page itself.
+_Avoid_: Curator, librarian, documentation agent
+
 **Curation**:
 The decision to accept or reject a proposal, made by Jev when it is configured and by the person otherwise.
 _Avoid_: Review, approval, moderation

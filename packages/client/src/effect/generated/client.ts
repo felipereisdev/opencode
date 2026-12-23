@@ -2198,6 +2198,7 @@ const EndpointExperimentalTaskSettingsUpdate =
           reviewModel: input?.["reviewModel"],
           qaModel: input?.["qaModel"],
           describeModel: input?.["describeModel"],
+          wikiModel: input?.["wikiModel"],
           autonomy: input?.["autonomy"],
           autoApprovePlan: input?.["autoApprovePlan"],
           autoPublish: input?.["autoPublish"],
@@ -2230,6 +2231,7 @@ const EndpointExperimentalTaskProjectSettingsUpdate =
           reviewModel: input["reviewModel"],
           qaModel: input["qaModel"],
           describeModel: input["describeModel"],
+          wikiModel: input["wikiModel"],
         },
       }).pipe(
         Effect.mapError(mapClientError),

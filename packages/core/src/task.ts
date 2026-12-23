@@ -1,6 +1,6 @@
 export * as Task from "./task.js"
 
-import { asc, count, eq, inArray } from "drizzle-orm"
+import { asc, count, eq, inArray, isNotNull } from "drizzle-orm"
 import {
   Clock,
   Context,
@@ -55,8 +55,10 @@ import {
 import { BlobStore } from "./blob-store.js"
 import { Credential } from "./credential.js"
 import { Database } from "./database/database.js"
+import { Flag } from "./flag.js"
 import { Job } from "./job.js"
 import { KV } from "./kv.js"
+import { LocationServiceMap } from "./location-service-map.js"
 import { Project } from "./project.js"
 import { AbsolutePath } from "./schema.js"
 import { Session } from "./session.js"
@@ -68,6 +70,8 @@ import { Jev } from "./task/jev.js"
 import { TaskOrchestration } from "./task/orchestration.js"
 import * as Prompts from "./task/prompts.js"
 import { type Autopilot, TaskAttachmentTable, TaskCommentTable, TaskTable } from "./task/sql.js"
+import { Wiki } from "./wiki.js"
+import { WikiAgent } from "./wiki/agent.js"
 import { Worktree } from "./worktree.js"
 
 export {
@@ -310,6 +314,7 @@ const StoredSettings = Schema.Struct({
   reviewModel: Settings.fields.reviewModel,
   qaModel: Settings.fields.qaModel,
   describeModel: Settings.fields.describeModel,
+  wikiModel: Settings.fields.wikiModel,
   autonomy: Autonomy,
   autoApprovePlan: Schema.Boolean,
   autoPublish: Schema.Boolean,
@@ -326,10 +331,11 @@ const StoredProjectModels = Schema.Struct({
   reviewModel: Settings.fields.reviewModel,
   qaModel: Settings.fields.qaModel,
   describeModel: Settings.fields.describeModel,
+  wikiModel: Settings.fields.wikiModel,
 })
 const isStoredProjectModels = Schema.is(StoredProjectModels)
 
-/** The model of each role: the orchestrator, the board's stages and the description writer. */
+/** The model of each role: the orchestrator, the board's stages, the description writer and the wiki agent. */
 export type RoleModels = typeof StoredProjectModels.Type
 
 /** Each role's model is the project's override, else the board's. */
@@ -340,6 +346,7 @@ export const mergeModels = (board: RoleModels, project: RoleModels): RoleModels 
   reviewModel: project.reviewModel ?? board.reviewModel,
   qaModel: project.qaModel ?? board.qaModel,
   describeModel: project.describeModel ?? board.describeModel,
+  wikiModel: project.wikiModel ?? board.wikiModel,
 })
 
 /**
@@ -361,6 +368,10 @@ export const stageModel = (models: RoleModels, stage: Stage, task?: Model.Ref): 
 /** The description writer's model: its own, else the plan's. */
 export const describeModel = (models: RoleModels, task?: Model.Ref): Model.Ref | undefined =>
   models.describeModel ?? stageModel(models, "plan", task)
+
+/** The wiki agent's model: its own, else the plan's. */
+export const wikiModel = (models: RoleModels, task?: Model.Ref): Model.Ref | undefined =>
+  models.wikiModel ?? stageModel(models, "plan", task)
 
 /**
  * The orchestrator's model: its own, else the plan's (which the task's own model overrides). It never feeds the
@@ -414,8 +425,11 @@ const layer = Layer.effect(
     const credentials = yield* Credential.Service
     const blobs = yield* BlobStore.Service
     const http = yield* HttpClient.HttpClient
+    const locations = yield* LocationServiceMap.Service
+    const wiki = yield* Wiki.Service
     const runs = yield* FiberMap.make<ID>()
     const writing = yield* FiberMap.make<ID>()
+    const recording = yield* FiberMap.make<ID>()
     const writes = yield* Semaphore.make(1)
     const jobs = yield* Job.Service
     const { stopTree } = SessionStopTree.make(sessions, jobs)
@@ -551,6 +565,7 @@ const layer = Layer.effect(
         reviewModel: input.reviewModel === null ? undefined : (input.reviewModel ?? current.reviewModel),
         qaModel: input.qaModel === null ? undefined : (input.qaModel ?? current.qaModel),
         describeModel: input.describeModel === null ? undefined : (input.describeModel ?? current.describeModel),
+        wikiModel: input.wikiModel === null ? undefined : (input.wikiModel ?? current.wikiModel),
         autonomy: input.autonomy ?? current.autonomy,
         autoApprovePlan: input.autoApprovePlan ?? current.autoApprovePlan,
         autoPublish: input.autoPublish ?? current.autoPublish,
@@ -592,6 +607,7 @@ const layer = Layer.effect(
         reviewModel: input.reviewModel === null ? undefined : (input.reviewModel ?? current.reviewModel),
         qaModel: input.qaModel === null ? undefined : (input.qaModel ?? current.qaModel),
         describeModel: input.describeModel === null ? undefined : (input.describeModel ?? current.describeModel),
+        wikiModel: input.wikiModel === null ? undefined : (input.wikiModel ?? current.wikiModel),
       }
       yield* kv.set(projectKey(projectID), next)
       return { projectID, ...next } satisfies ProjectSettings
@@ -1082,7 +1098,7 @@ const layer = Layer.effect(
       }
       yield* exec(task.worktree, "git", ["push", "-u", "origin", task.branch])
       const body = [
-        task.report || task.title,
+        Prompts.withoutWiki(task.report ?? "") || task.title,
         split
           ? [
               "## Subtasks",
@@ -1142,7 +1158,11 @@ const layer = Layer.effect(
       yield* sessions
         .prompt({
           sessionID,
-          text: fresh ? Prompts.direct(ctx) : Prompts.directResume(reason ?? "the last run stopped"),
+          text: fresh
+            ? (yield* proactive(running))
+              ? Prompts.reportingToWiki(Prompts.direct(ctx))
+              : Prompts.direct(ctx)
+            : Prompts.directResume(reason ?? "the last run stopped"),
           files: files.length ? files : undefined,
           metadata: { source: "task", task: { id, role: "direct", opening: fresh ? "kickoff" : "resume" } },
         })
@@ -1190,8 +1210,96 @@ const layer = Layer.effect(
         : Effect.flatMap(get(id), (task) => (task.run === "direct" ? advanceDirect(id) : advance(id)))
       ).pipe(
         Effect.catchTag("Task.InvalidError", (error) => retryOrFail(id, error.message)),
+        // Every way a task ends passes here, except the person's stop, which interrupts it.
+        Effect.andThen(get(id)),
+        Effect.flatMap((task) => (task.status === "done" || task.status === "failed" ? record(task) : Effect.void)),
         Effect.catchTag("Task.NotFoundError", () => Effect.void),
       )
+
+    // Wiki -------------------------------------------------------------------------------------------------
+
+    /** Whether the wiki agent runs after the project's tasks. Flags are per Location. */
+    const proactive = (task: Info) =>
+      Flag.enabled("wiki_proactive").pipe(
+        Effect.provide(
+          locations.get(LocationServiceMap.canonical({ directory: AbsolutePath.make(task.worktree ?? task.directory) })),
+        ),
+        Effect.catchCause((cause) =>
+          Effect.logWarning("could not read the wiki flag", { taskID: task.id, cause }).pipe(Effect.as(false)),
+        ),
+      )
+
+    /** Starts the wiki agent on a task that ended, in the background: it takes no run slot and never changes the task. */
+    const record = (task: Info) =>
+      Effect.gen(function* () {
+        if (yield* proactive(task)) yield* FiberMap.run(recording, task.id, recordKnowledge(task.id))
+      })
+
+    /**
+     * A read-only agent reads what the task revealed and proposes changes to the project's wiki; one comment tells the
+     * outcome. `resumed` is the Session a restart cut short.
+     */
+    const recordKnowledge = (id: ID, resumed?: SessionSchema.ID) =>
+      Effect.gen(function* () {
+        const task = yield* get(id)
+        // The task ended again while the agent still read its last end: only the newest one matters.
+        const previous = resumed ? undefined : (yield* row(id))?.wiki_session_id
+        if (previous) yield* stopTree(previous)
+        const metadata = { source: "task", task: { id, purpose: "wiki" } }
+        const run = yield* Effect.gen(function* () {
+          if (resumed) return { sessionID: resumed, text: WikiAgent.RESUME }
+          const session = yield* sessions
+            .create({
+              title: `Wiki: ${task.title}`,
+              agent: WikiAgent.ID,
+              model: wikiModel(yield* modelsFor(task.projectID), task.model),
+              metadata: { task: id, purpose: "wiki" },
+              location: { directory: AbsolutePath.make(task.worktree ?? task.directory) },
+            })
+            .pipe(Effect.mapError((error) => new InvalidError({ reason: `Session: ${error.message}` })))
+          yield* patch(id, () => ({ wiki_session_id: session.id }))
+          const text = WikiAgent.afterTask({
+            context: yield* context(task),
+            reports: yield* roleReports(task),
+            pending: yield* wiki.proposals(task.projectID, "pending"),
+            rejected: yield* wiki.proposals(task.projectID, "rejected"),
+          })
+          return { sessionID: session.id, text }
+        }).pipe(Effect.result)
+        if (Result.isFailure(run))
+          return yield* agentNote(
+            id,
+            WikiAgent.note({ proposals: [], said: "", failed: `the wiki agent did not start (${run.failure.message})` }),
+          )
+        const { sessionID, text } = run.success
+        const failed = yield* turn(sessionID, "the wiki agent", { text, metadata }).pipe(
+          Effect.as(undefined),
+          Effect.catchTag("Task.InvalidError", (error) => Effect.succeed(error.message)),
+        )
+        const proposals = yield* wiki.proposedBy(sessionID)
+        yield* agentNote(id, WikiAgent.note({ proposals, said: yield* lastText(sessionID), failed }), sessionID)
+        yield* patch(id, () => ({ wiki_session_id: null }))
+      }).pipe(
+        Effect.catchTag("Task.NotFoundError", () => Effect.void),
+        Effect.catchCause((cause) => Effect.logWarning("the wiki agent failed", { taskID: id, cause })),
+      )
+
+    /** The last message of each role that worked on the task, oldest first, but those the task keeps itself. */
+    const roleReports = (task: Info) =>
+      Effect.gen(function* () {
+        if (!task.sessionID) return []
+        const children = yield* sessions.list({ parentID: task.sessionID, order: "asc", limit: 100 }).pipe(
+          Effect.map((page) => page.data),
+          Effect.orElseSucceed((): SessionSchema.Info[] => []),
+        )
+        return yield* Effect.forEach(
+          children.filter((child) => {
+            const role = child.agent && roleOf(child.agent)
+            return role && !(role === "plan" && task.plan) && !(role === "qa" && task.report)
+          }),
+          (child) => Effect.map(lastText(child.id), (text) => ({ title: child.title ?? child.id, text })),
+        )
+      })
 
     // Orchestrator tools -----------------------------------------------------------------------------------
 
@@ -1507,6 +1615,14 @@ const layer = Layer.effect(
           yield* patch(entry.id, () => ({
             describe: { state: "failed" as const, error: "The server stopped while writing the description" },
           })).pipe(Effect.ignore)
+      const reading = yield* db
+        .select({ id: TaskTable.id, session: TaskTable.wiki_session_id })
+        .from(TaskTable)
+        .where(isNotNull(TaskTable.wiki_session_id))
+        .all()
+        .pipe(Effect.orDie)
+      for (const entry of reading)
+        if (entry.session) yield* FiberMap.run(recording, entry.id, recordKnowledge(entry.id, entry.session))
       yield* Effect.forever(wake.pipe(Effect.andThen(Effect.sleep(POLL))))
     })
 
@@ -1717,6 +1833,8 @@ export const node: LayerNode.Provider<Service, never, typeof Node.tags.values.gl
     KV.node,
     Credential.node,
     BlobStore.node,
+    LocationServiceMap.node,
+    Wiki.node,
     httpClient,
   ],
 })

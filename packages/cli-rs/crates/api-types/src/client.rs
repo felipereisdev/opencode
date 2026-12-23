@@ -2098,6 +2098,9 @@ pub fn experimental_task_settings_update(
     if let Some(value) = &input.describe_model {
         call.field("describeModel", value);
     }
+    if let Some(value) = &input.wiki_model {
+        call.field("wikiModel", value);
+    }
     if let Some(value) = &input.autonomy {
         call.field("autonomy", value);
     }
@@ -2146,6 +2149,9 @@ pub fn experimental_task_project_settings_update(
     }
     if let Some(value) = &input.describe_model {
         call.field("describeModel", value);
+    }
+    if let Some(value) = &input.wiki_model {
+        call.field("wikiModel", value);
     }
     call
 }
@@ -4086,6 +4092,7 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
                 review_model: field(input, "reviewModel")?,
                 qa_model: field(input, "qaModel")?,
                 describe_model: field(input, "describeModel")?,
+                wiki_model: field(input, "wikiModel")?,
                 autonomy: field(input, "autonomy")?,
                 auto_approve_plan: field(input, "autoApprovePlan")?,
                 auto_publish: field(input, "autoPublish")?,
@@ -4108,6 +4115,7 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
                 review_model: field(input, "reviewModel")?,
                 qa_model: field(input, "qaModel")?,
                 describe_model: field(input, "describeModel")?,
+                wiki_model: field(input, "wikiModel")?,
             })
             .cast())
         })()),

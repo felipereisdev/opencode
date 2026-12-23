@@ -2,10 +2,12 @@ export * as BoardAgentsPlugin from "./board.js"
 
 import { define } from "@opencode/plugin/effect/plugin"
 import type { Permission } from "@opencode/schema/permission"
-import { Effect } from "effect"
+import { Effect, Stream } from "effect"
 import { Agent } from "../agent.js"
+import { Flag } from "../flag.js"
 import { Task } from "../task.js"
 import * as Prompts from "../task/prompts.js"
+import { WikiAgent } from "../wiki/agent.js"
 
 const deny = (action: string, resource = "*"): Permission.Rule => ({ action, resource, effect: "deny" })
 const allow = (action: string, resource = "*"): Permission.Rule => ({ action, resource, effect: "allow" })
@@ -33,21 +35,32 @@ const READ_ONLY = [deny("edit"), deny("board_attachment_save"), deny("subagent")
 /**
  * The board's agents. `board-orchestrator` runs a task's one Session and delegates each role to its subagent; it
  * never edits files. The roles are subagents with today's stage prompts as their instructions. All are hidden: only
- * the board starts them, and they stay out of the agent picker and of other Sessions' subagent lists.
+ * the board starts them, and they stay out of the agent picker and of other Sessions' subagent lists. `board-wiki`
+ * is no role: the board starts it in a Session of its own once a task has ended.
  */
 export const Plugin = define({
   id: "opencode.board",
   effect: Effect.fn(function* (ctx) {
+    const flags = yield* Flag.Service
+    yield* flags.changes().pipe(
+      Stream.filter((keys) => keys.has("wiki_proactive")),
+      Stream.runForEach(() => ctx.agent.reload()),
+      Effect.forkScoped({ startImmediately: true }),
+    )
     yield* ctx.agent.transform((editor) => {
+      const proactive = flags.current().wiki_proactive.enabled
+      /** With the wiki agent running after each task, the others report their discoveries instead of proposing them. */
+      const instructions = (text: string) => (proactive ? Prompts.reportingToWiki(text) : text)
+      const unattended = proactive ? [...UNATTENDED, deny("wiki_propose")] : UNATTENDED
       editor.update(Task.ORCHESTRATOR, (item) => {
         item.name = Agent.Name.make("Board orchestrator")
         item.description =
           "Runs one board task from plan to pull request, delegating each role to the board's subagents."
         item.mode = "primary"
         item.hidden = true
-        item.instructions = Prompts.ORCHESTRATOR
+        item.instructions = instructions(Prompts.ORCHESTRATOR)
         item.permissions.push(
-          ...UNATTENDED,
+          ...unattended,
           deny("edit"),
           deny("board_attachment_save"),
           deny("subagent"),
@@ -61,8 +74,8 @@ export const Plugin = define({
         item.description = "Solves one board task directly, without the plan, review and QA stages."
         item.mode = "primary"
         item.hidden = true
-        item.instructions = Prompts.DIRECT
-        item.permissions.push(...UNATTENDED, deny("subagent"), allow("subagent", "explore"))
+        item.instructions = instructions(Prompts.DIRECT)
+        item.permissions.push(...unattended, deny("subagent"), allow("subagent", "explore"))
       })
 
       editor.update(Task.ROLE_AGENTS.plan, (item) => {
@@ -70,8 +83,8 @@ export const Plugin = define({
         item.description = "Investigates the repository read-only and writes a board task's plan."
         item.mode = "subagent"
         item.hidden = true
-        item.instructions = Prompts.PLANNER
-        item.permissions.push(...UNATTENDED, ...READ_ONLY)
+        item.instructions = instructions(Prompts.PLANNER)
+        item.permissions.push(...unattended, ...READ_ONLY)
       })
 
       editor.update(Task.ROLE_AGENTS.implement, (item) => {
@@ -80,8 +93,8 @@ export const Plugin = define({
           "Implements one subtask of a board task, or its direct plan, or a review's fixes, test first."
         item.mode = "subagent"
         item.hidden = true
-        item.instructions = Prompts.IMPLEMENTER
-        item.permissions.push(...UNATTENDED)
+        item.instructions = instructions(Prompts.IMPLEMENTER)
+        item.permissions.push(...unattended)
       })
 
       editor.update(Task.ROLE_AGENTS.review, (item) => {
@@ -89,8 +102,8 @@ export const Plugin = define({
         item.description = "Reviews a board task's change read-only and returns APPROVED, REJECTED or BLOCKED."
         item.mode = "subagent"
         item.hidden = true
-        item.instructions = Prompts.REVIEWER
-        item.permissions.push(...UNATTENDED, ...READ_ONLY)
+        item.instructions = instructions(Prompts.REVIEWER)
+        item.permissions.push(...unattended, ...READ_ONLY)
       })
 
       editor.update(Task.ROLE_AGENTS.qa, (item) => {
@@ -98,8 +111,17 @@ export const Plugin = define({
         item.description = "Checks a board task's whole branch before publishing and reports READY or BLOCKED."
         item.mode = "subagent"
         item.hidden = true
-        item.instructions = Prompts.QA
-        item.permissions.push(...UNATTENDED)
+        item.instructions = instructions(Prompts.QA)
+        item.permissions.push(...unattended)
+      })
+
+      editor.update(WikiAgent.ID, (item) => {
+        item.name = Agent.Name.make("Wiki")
+        item.description = "Keeps the project's wiki: reads what a board task revealed and proposes changes to pages."
+        item.mode = "primary"
+        item.hidden = true
+        item.instructions = WikiAgent.INSTRUCTIONS
+        item.permissions.push(...BOARD_WRITES, deny("edit"), deny("board_attachment_save"), deny("subagent"))
       })
     })
   }),

@@ -1594,6 +1594,7 @@ export type TaskSettings = {
   reviewModel?: ModelRef
   qaModel?: ModelRef
   describeModel?: ModelRef
+  wikiModel?: ModelRef
   autonomy: TaskAutonomy
   autoApprovePlan: boolean
   autoPublish: boolean
@@ -1608,6 +1609,7 @@ export type TaskProjectSettings = {
   reviewModel?: ModelRef
   qaModel?: ModelRef
   describeModel?: ModelRef
+  wikiModel?: ModelRef
 }
 
 export type ProviderSettings = {
@@ -3395,6 +3397,7 @@ export type ConfigEntry =
           mcp_apps?: boolean
           no_project?: boolean
           sidebar_multi_select?: boolean
+          wiki_proactive?: boolean
           env_secrets?: boolean
           video_generate?:
             | boolean
@@ -5901,6 +5904,10 @@ export type ExperimentalTaskSettingsUpdateInput = {
     | { readonly id: string; readonly providerID: string; readonly variant?: string }
     | null
     | undefined
+  readonly wikiModel?:
+    | { readonly id: string; readonly providerID: string; readonly variant?: string }
+    | null
+    | undefined
   readonly autonomy?: ("off" | "cautious" | "balanced" | "high") | undefined
   readonly autoApprovePlan?: boolean | undefined
   readonly autoPublish?: boolean | undefined
@@ -5933,6 +5940,10 @@ export type ExperimentalTaskProjectSettingsUpdateInput = {
     | undefined
   readonly qaModel?: { readonly id: string; readonly providerID: string; readonly variant?: string } | null | undefined
   readonly describeModel?:
+    | { readonly id: string; readonly providerID: string; readonly variant?: string }
+    | null
+    | undefined
+  readonly wikiModel?:
     | { readonly id: string; readonly providerID: string; readonly variant?: string }
     | null
     | undefined

@@ -12830,6 +12830,8 @@ pub struct TaskSettings {
     pub qa_model: Option<ModelRef>,
     #[serde(rename = "describeModel", default, skip_serializing_if = "Option::is_none")]
     pub describe_model: Option<ModelRef>,
+    #[serde(rename = "wikiModel", default, skip_serializing_if = "Option::is_none")]
+    pub wiki_model: Option<ModelRef>,
     pub autonomy: TaskAutonomy,
     #[serde(rename = "autoApprovePlan")]
     pub auto_approve_plan: bool,
@@ -12851,6 +12853,7 @@ pub struct ExperimentalTaskSettingsUpdateInput {
     pub review_model: Option<Option<ModelRef>>,
     pub qa_model: Option<Option<ModelRef>>,
     pub describe_model: Option<Option<ModelRef>>,
+    pub wiki_model: Option<Option<ModelRef>>,
     pub autonomy: Option<TaskAutonomy>,
     pub auto_approve_plan: Option<bool>,
     pub auto_publish: Option<bool>,
@@ -12882,6 +12885,8 @@ pub struct TaskProjectSettings {
     pub qa_model: Option<ModelRef>,
     #[serde(rename = "describeModel", default, skip_serializing_if = "Option::is_none")]
     pub describe_model: Option<ModelRef>,
+    #[serde(rename = "wikiModel", default, skip_serializing_if = "Option::is_none")]
+    pub wiki_model: Option<ModelRef>,
 }
 
 /// Output of `Client::experimental_task_project_settings_get`.
@@ -12897,6 +12902,7 @@ pub struct ExperimentalTaskProjectSettingsUpdateInput {
     pub review_model: Option<Option<ModelRef>>,
     pub qa_model: Option<Option<ModelRef>>,
     pub describe_model: Option<Option<ModelRef>>,
+    pub wiki_model: Option<Option<ModelRef>>,
 }
 
 /// Output of `Client::experimental_task_project_settings_update`.
@@ -15727,6 +15733,8 @@ pub struct ConfigEntryDocumentInfoExperimental {
     pub no_project: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sidebar_multi_select: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wiki_proactive: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub env_secrets: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

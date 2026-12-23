@@ -1,5 +1,6 @@
 import { expect } from "bun:test"
 import { Effect } from "effect"
+import { Flag } from "@opencode/core/flag"
 import { Location } from "@opencode/core/location"
 import { Plugin } from "@opencode/core/plugin"
 import { PluginHooks } from "@opencode/core/plugin/hooks"
@@ -9,6 +10,7 @@ import { Session } from "@opencode/core/session"
 import { Tool } from "@opencode/core/tool"
 import { WikiTools } from "@opencode/core/tool/plugin/wiki"
 import { Wiki } from "@opencode/core/wiki"
+import { Agent } from "@opencode/schema/agent"
 import { Model } from "@opencode/schema/model"
 import { testEffect } from "./lib/effect"
 import { executeTool, toolIdentity } from "./lib/tool"
@@ -23,7 +25,9 @@ it.effect("adds the wiki rule only once the project has a page, and serves the t
     const sessions = yield* Session.Service
     const location = yield* Location.Service
     const wiki = yield* Wiki.Service
-    yield* WikiTools.Plugin.effect(yield* PluginHost.make(plugins, "test"))
+    yield* WikiTools.Plugin.effect(yield* PluginHost.make(plugins, "test")).pipe(
+      Effect.provide(Flag.testLayer([], { overrides: "-wiki_proactive" })),
+    )
     const session = yield* sessions.create({ location: Location.Ref.make({ directory: location.directory }) })
     const model = Model.Ref.make({ providerID: Provider.ID.make("test"), id: Model.ID.make("alpha") })
     const system = (tools: Record<string, { description: string; input: Record<string, never> }>) =>
@@ -75,5 +79,42 @@ it.effect("adds the wiki rule only once the project has a page, and serves the t
     )
     expect(proposed).toMatchObject({ status: "pending" })
     expect((yield* wiki.proposals(session.projectID))[0]!.sessionID).toBe(session.id)
+  }),
+)
+
+it.effect("while the wiki agent keeps the wiki, an empty wiki still asks sessions to propose, but no board agent", () =>
+  Effect.gen(function* () {
+    const plugins = yield* Plugin.Service
+    const hooks = yield* PluginHooks.Service
+    const sessions = yield* Session.Service
+    const location = yield* Location.Service
+    const wiki = yield* Wiki.Service
+    yield* WikiTools.Plugin.effect(yield* PluginHost.make(plugins, "test")).pipe(
+      Effect.provide(Flag.testLayer([], { overrides: "wiki_proactive" })),
+    )
+    const session = yield* sessions.create({ location: Location.Ref.make({ directory: location.directory }) })
+    const system = (agent: string) =>
+      hooks
+        .trigger("session", "context", {
+          sessionID: session.id,
+          agent: Agent.ID.make(agent),
+          model: Model.Ref.make({ providerID: Provider.ID.make("test"), id: Model.ID.make("alpha") }),
+          system: [],
+          messages: [],
+          tools: { wiki_search: { description: "search", input: {} } },
+          options: {},
+        })
+        .pipe(Effect.map((event) => event.system.map((part) => part.text).join("\n")))
+
+    const empty = yield* system("build")
+    expect(empty).toContain("`wiki_propose`")
+    expect(empty).not.toContain("`wiki_search`")
+    expect(yield* system("board-implementer")).toBe("")
+
+    yield* wiki.create(session.projectID, { title: "Lock order", summary: "Board lock first.", content: "Text." })
+    const implementer = yield* system("board-implementer")
+    expect(implementer).toContain("`wiki_search`")
+    expect(implementer).not.toContain("`wiki_propose`")
+    expect(yield* system("board-wiki")).toBe("")
   }),
 )

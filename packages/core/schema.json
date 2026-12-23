@@ -1,8 +1,8 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "ad00c998-91c1-4dc6-a589-1ab4eacb274d",
-  "prevIds": ["6d0ad4e7-edd4-4122-bd8a-7c65c6662482"],
+  "id": "17151b56-573d-48a6-a279-9898769f2fcb",
+  "prevIds": ["ad00c998-91c1-4dc6-a589-1ab4eacb274d"],
   "ddl": [
     {
       "name": "account_state",
@@ -3177,6 +3177,16 @@
       "default": null,
       "generated": null,
       "name": "autopilot",
+      "entityType": "columns",
+      "table": "task"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "wiki_session_id",
       "entityType": "columns",
       "table": "task"
     },

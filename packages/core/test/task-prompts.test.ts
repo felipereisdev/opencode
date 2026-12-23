@@ -45,6 +45,12 @@ describe("task prompts", () => {
     expect(Prompts.approved()).toBe("The person approved the plan. Continue.")
   })
 
+  test("the pull request's description leaves out what a report says for the wiki", () => {
+    expect(Prompts.withoutWiki("**Summary**: ok\n\n## For the wiki\n- the lock order")).toBe("**Summary**: ok")
+    expect(Prompts.withoutWiki("**Summary**: ok")).toBe("**Summary**: ok")
+    expect(Prompts.reportingToWiki(Prompts.QA)).toContain("wiki_search")
+  })
+
   test("a direct run asks the agent to solve the task without the stage pipeline", () => {
     const text = Prompts.direct({
       task: {

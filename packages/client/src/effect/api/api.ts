@@ -2827,6 +2827,7 @@ export type ExperimentalTaskSettingsUpdateInput = {
   readonly reviewModel?: Model.Ref | null | undefined
   readonly qaModel?: Model.Ref | null | undefined
   readonly describeModel?: Model.Ref | null | undefined
+  readonly wikiModel?: Model.Ref | null | undefined
   readonly autonomy?: Task.Autonomy | undefined
   readonly autoApprovePlan?: boolean | undefined
   readonly autoPublish?: boolean | undefined
@@ -2851,6 +2852,7 @@ export type ExperimentalTaskProjectSettingsUpdateInput = {
   readonly reviewModel?: Model.Ref | null | undefined
   readonly qaModel?: Model.Ref | null | undefined
   readonly describeModel?: Model.Ref | null | undefined
+  readonly wikiModel?: Model.Ref | null | undefined
 }
 export type ExperimentalTaskProjectSettingsUpdateOutput = Task.ProjectSettings
 export type ExperimentalTaskProjectSettingsUpdateOperation<E = never> = (

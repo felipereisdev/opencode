@@ -470,6 +470,7 @@ const schema: Omit<DatabaseMigration.Imperative, "id"> = {
           \`report\` text,
           \`depends_on\` text,
           \`autopilot\` text,
+          \`wiki_session_id\` text,
           \`time_created\` integer NOT NULL,
           \`time_updated\` integer NOT NULL
         );

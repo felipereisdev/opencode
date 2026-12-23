@@ -110,6 +110,8 @@ export interface Interface {
   readonly restore: (projectID: ProjectID, id: VersionID) => Effect.Effect<Page, NotFoundError | InvalidError>
   /** Proposals with the status, newest first. */
   readonly proposals: (projectID: ProjectID, status?: ProposalStatus) => Effect.Effect<ReadonlyArray<Proposal>>
+  /** The proposals a Session made, oldest first. */
+  readonly proposedBy: (sessionID: SessionSchema.ID) => Effect.Effect<ReadonlyArray<Proposal>>
   readonly propose: (projectID: ProjectID, input: ProposalInput, by?: By) => Effect.Effect<Proposed, InvalidError>
   /**
    * Applies a proposal that is pending or was rejected (by Jev, say); one written against a page that changed since is
@@ -743,6 +745,17 @@ const layer = Layer.effect(
           .from(WikiProposalTable)
           .where(and(eq(WikiProposalTable.project_id, projectID), eq(WikiProposalTable.status, status)))
           .orderBy(desc(WikiProposalTable.time_created), desc(WikiProposalTable.id))
+          .all()
+          .pipe(
+            Effect.orDie,
+            Effect.map((rows) => rows.map(toProposal)),
+          ),
+      proposedBy: (sessionID) =>
+        db
+          .select()
+          .from(WikiProposalTable)
+          .where(eq(WikiProposalTable.session_id, sessionID))
+          .orderBy(asc(WikiProposalTable.time_created), asc(WikiProposalTable.id))
           .all()
           .pipe(
             Effect.orDie,

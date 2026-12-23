@@ -1505,6 +1505,7 @@ declare module "opencode:plugin" {
       mcp_apps?: boolean
       no_project?: boolean
       sidebar_multi_select?: boolean
+      wiki_proactive?: boolean
       env_secrets?: boolean
       video_generate?: boolean | {
         model?: ConfigModelShort | {
@@ -4531,6 +4532,7 @@ declare module "opencode:plugin" {
     reviewModel?: ModelRef
     qaModel?: ModelRef
     describeModel?: ModelRef
+    wikiModel?: ModelRef
   }
 
   export type TaskPullRequest = {
@@ -4548,6 +4550,7 @@ declare module "opencode:plugin" {
     reviewModel?: ModelRef
     qaModel?: ModelRef
     describeModel?: ModelRef
+    wikiModel?: ModelRef
     autonomy: TaskAutonomy
     autoApprovePlan: boolean
     autoPublish: boolean
@@ -5857,6 +5860,7 @@ declare module "opencode:plugin" {
             reviewModel?: ModelRef | null
             qaModel?: ModelRef | null
             describeModel?: ModelRef | null
+            wikiModel?: ModelRef | null
           }) => Promise<TaskProjectSettings>
         }
         settings: {
@@ -5868,6 +5872,7 @@ declare module "opencode:plugin" {
             reviewModel?: ModelRef | null
             qaModel?: ModelRef | null
             describeModel?: ModelRef | null
+            wikiModel?: ModelRef | null
             autonomy?: TaskAutonomy
             autoApprovePlan?: boolean
             autoPublish?: boolean

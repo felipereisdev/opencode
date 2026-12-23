@@ -19,6 +19,7 @@ describe("task models", () => {
       reviewModel: ref("project-review"),
       qaModel: undefined,
       describeModel: ref("board-describe"),
+      wikiModel: undefined,
     })
   })
 
@@ -45,6 +46,13 @@ describe("task models", () => {
     const withoutDescribe = Task.mergeModels({ planModel: ref("board-plan") }, { planModel: ref("project-plan") })
     expect(Task.describeModel(withoutDescribe)).toEqual(ref("project-plan"))
     expect(Task.describeModel(withoutDescribe, ref("task"))).toEqual(ref("task"))
+  })
+
+  test("the wiki agent uses the project's, the board's, then the plan's model", () => {
+    const board = { planModel: ref("board-plan"), wikiModel: ref("board-wiki") }
+    expect(Task.wikiModel(Task.mergeModels(board, { wikiModel: ref("project-wiki") }))).toEqual(ref("project-wiki"))
+    expect(Task.wikiModel(Task.mergeModels(board, {}))).toEqual(ref("board-wiki"))
+    expect(Task.wikiModel({ planModel: ref("board-plan") }, ref("task"))).toEqual(ref("task"))
   })
 
   test("the orchestrator uses the project's, the board's, then the plan's model", () => {

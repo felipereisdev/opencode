@@ -6,21 +6,36 @@ import type { SessionHooks } from "@opencode/plugin/effect/session"
 import { PositiveInt, optional } from "@opencode/schema/schema"
 import { Effect, Schema } from "effect"
 import { Environment } from "../../environment/index.js"
+import { Flag } from "../../flag.js"
 import { Session } from "../../session.js"
 import type { SessionSchema } from "../../session/schema.js"
 import { Wiki } from "../../wiki.js"
+import { WikiAgent } from "../../wiki/agent.js"
 import { WikiRead } from "../../wiki/read.js"
 import { WikiRules } from "../../wiki/rules.js"
 import { WikiSearch } from "../../wiki/search.js"
+import { BoardOrchestratorTools } from "./board-orchestrator.js"
 
 const LIST_LIMIT = 40
 
 /**
- * The "always consult" rule, for a Session whose project has a wiki. Never the wiki's content: agents search and
- * read it through the tools.
+ * The "always consult" rule, for a Session whose project has a wiki, and the rule to propose. Never the wiki's
+ * content: agents search and read it through the tools.
  */
-export const instruction = (tool: (name: string) => string) =>
-  `This project has a wiki of durable knowledge (architecture, invariants, commands, pitfalls). Before acting on a request, run one ${tool("search")} with the request's key terms and read only the sections that matter with ${tool("read")}. Propose durable knowledge you discover with ${tool("propose")}: ${WikiRules.DURABLE}; never task narration or secrets.`
+export const instruction = (
+  tool: (name: string) => string,
+  { empty = false, proposes = true }: { readonly empty?: boolean; readonly proposes?: boolean } = {},
+) =>
+  [
+    empty
+      ? "This project has a wiki of durable knowledge for agents (architecture, invariants, commands, pitfalls), still empty."
+      : `This project has a wiki of durable knowledge (architecture, invariants, commands, pitfalls). Before acting on a request, run one ${tool("search")} with the request's key terms and read only the sections that matter with ${tool("read")}.`,
+    ...(proposes
+      ? [
+          `Propose durable knowledge you discover with ${tool("propose")}: ${WikiRules.DURABLE}; never task narration or secrets.`,
+        ]
+      : []),
+  ].join(" ")
 
 const failure = (error: { readonly message: string }) => new ToolFailure({ message: error.message, error })
 
@@ -44,11 +59,14 @@ export const Plugin = {
     if (environment.id !== Environment.localID) return
     const wiki = yield* Wiki.Service
     const sessions = yield* Session.Service
+    const flags = yield* Flag.Service
 
     const caller = (sessionID: SessionSchema.ID) => sessions.get(sessionID)
 
     const hook = (event: SessionHooks["context"]) =>
       Effect.gen(function* () {
+        // Its own instructions cover this.
+        if (event.agent === WikiAgent.ID) return
         const tool =
           "wiki_search" in event.tools
             ? (name: string) => `\`wiki_${name}\``
@@ -57,8 +75,12 @@ export const Plugin = {
               : undefined
         if (!tool) return
         const session = yield* caller(event.sessionID)
-        if ((yield* wiki.count(session.projectID)) === 0) return
-        event.system.push(SystemPart.make(instruction(tool)))
+        const empty = (yield* wiki.count(session.projectID)) === 0
+        const proactive = yield* flags.enabled("wiki_proactive")
+        // During a board task, only the wiki agent that runs after it proposes.
+        const proposes = !proactive || !BoardOrchestratorTools.isBoardAgent(event.agent)
+        if (empty && !(proactive && proposes)) return
+        event.system.push(SystemPart.make(instruction(tool, { empty, proposes })))
       }).pipe(Effect.catch(() => Effect.void))
     yield* ctx.session.hook("context", hook)
     yield* ctx.session.hook("compaction", hook)

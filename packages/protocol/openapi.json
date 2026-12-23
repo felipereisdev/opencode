@@ -24430,6 +24430,9 @@
               "sidebar_multi_select": {
                 "type": "boolean"
               },
+              "wiki_proactive": {
+                "type": "boolean"
+              },
               "env_secrets": {
                 "type": "boolean"
               },
@@ -34920,6 +34923,9 @@
           },
           "describeModel": {
             "$ref": "#/components/schemas/Model.Ref"
+          },
+          "wikiModel": {
+            "$ref": "#/components/schemas/Model.Ref"
           }
         },
         "required": ["projectID"],
@@ -34987,6 +34993,16 @@
                 "type": "null"
               }
             ]
+          },
+          "wikiModel": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Model.Ref"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false
@@ -35032,6 +35048,9 @@
             "$ref": "#/components/schemas/Model.Ref"
           },
           "describeModel": {
+            "$ref": "#/components/schemas/Model.Ref"
+          },
+          "wikiModel": {
             "$ref": "#/components/schemas/Model.Ref"
           },
           "autonomy": {
@@ -35104,6 +35123,16 @@
             ]
           },
           "describeModel": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Model.Ref"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "wikiModel": {
             "anyOf": [
               {
                 "$ref": "#/components/schemas/Model.Ref"
