@@ -740,6 +740,8 @@
   "rune.navigation.rowAction.reopen": "Reabrir",
   "rune.navigation.rowAction.settle": "Concluir",
   "rune.navigation.section.settled": "Concluídas",
+  "rune.navigation.settled.deleteAll": "Excluir todas as sessões concluídas",
+  "rune.navigation.settled.deleteConfirm": "Todas as sessões concluídas e seus subagentes serão excluídos permanentemente, inclusive as que se concluíram sozinhas após uma semana sem atividade. Você pode desfazer por alguns segundos.",
   "rune.navigation.sort.active": "Em andamento",
   "rune.undo.sessionSettled": "Sessão concluída",
   "rune.undo.sessionsArchived": "{{count}} sessões arquivadas",

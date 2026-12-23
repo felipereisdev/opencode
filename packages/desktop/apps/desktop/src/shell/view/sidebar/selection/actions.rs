@@ -10,7 +10,7 @@ use crate::session_menu::preferences::{self, Kind};
 use crate::tabs::pins;
 
 use super::model::{HideAction, PinTarget};
-use super::{BULK_DELETE_OVERLAY_ID, SIDEBAR_SELECTION, clear, summary};
+use super::{BULK_DELETE_OVERLAY_ID, BulkDelete, SIDEBAR_SELECTION, clear, summary};
 
 pub(crate) fn unarchive_selected(s: &mut App, tx: &mut Tx) {
     let targets = summary(s).unarchivable;
@@ -146,10 +146,19 @@ pub(crate) fn confirm_delete_selected(s: &mut App, tx: &mut Tx) {
         .into_iter()
         .map(|t| (t.server, t.session_id))
         .collect();
-    if targets.is_empty() {
+    confirm_delete(s, BulkDelete::Selected(targets), tx);
+}
+
+/// Asks before deleting `targets`, the Active list's settled sessions.
+pub(crate) fn confirm_delete_settled(s: &mut App, targets: Vec<(ServerKey, String)>, tx: &mut Tx) {
+    confirm_delete(s, BulkDelete::Settled(targets), tx);
+}
+
+fn confirm_delete(s: &mut App, ask: BulkDelete, tx: &mut Tx) {
+    if ask.count() == 0 {
         return;
     }
-    s.kernel.slots.get_mut(&SIDEBAR_SELECTION).confirm_delete = Some(targets);
+    s.kernel.slots.get_mut(&SIDEBAR_SELECTION).confirm_delete = Some(ask);
     tx.instant();
     s.on_overlay_opened(BULK_DELETE_OVERLAY_ID, None);
 }
@@ -164,11 +173,11 @@ pub(crate) fn cancel_delete(s: &mut App, tx: &mut Tx) {
 }
 
 pub(crate) fn execute_delete_selected(s: &mut App, tx: &mut Tx) {
-    let Some(targets) = s.kernel.slots.get_mut(&SIDEBAR_SELECTION).confirm_delete.take() else {
+    let Some(ask) = s.kernel.slots.get_mut(&SIDEBAR_SELECTION).confirm_delete.take() else {
         return;
     };
     s.on_overlay_closed(BULK_DELETE_OVERLAY_ID);
     clear(s, tx);
-    s.delete_sessions_bulk(targets, tx);
+    s.delete_sessions_bulk(ask.into_targets(), tx);
     tx.animated();
 }

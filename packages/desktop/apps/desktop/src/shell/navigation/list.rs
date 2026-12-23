@@ -422,7 +422,9 @@ pub(super) fn body(s: &App, p: &Pal, input: &ViewInput, list_view: &ListView, mu
         while i < lines.len() {
             let sec_idx = lines[i].sec();
             let section = &list_view.sections[sec_idx as usize];
-            if section.kind == SectionKind::Pinned {
+            // The drawer has no List options, all an empty Active is there for.
+            let empty_active = narrow && section.kind == SectionKind::Main && section.rows.is_empty() && section.hidden_sessions.is_empty();
+            if section.kind == SectionKind::Pinned || empty_active {
                 while i < lines.len() && lines[i].sec() == sec_idx {
                     i += 1;
                 }
