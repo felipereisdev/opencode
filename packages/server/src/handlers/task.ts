@@ -1,9 +1,12 @@
+import { GitHost } from "@opencode/core/git-host"
 import { Task } from "@opencode/core/task"
-import { InvalidRequestError, TaskNotFoundError } from "@opencode/protocol/errors"
+import { GitLabConnectionNotFoundError, InvalidRequestError, TaskNotFoundError } from "@opencode/protocol/errors"
 import type {
   AttachmentPayload,
   CommentPayload,
   CreatePayload,
+  GitLabConnectionCreatePayload,
+  GitLabConnectionUpdatePayload,
   ListQuery,
   ProjectSettingsPayload,
   SettingsPayload,
@@ -17,6 +20,7 @@ import { HttpApiSchema } from "effect/http-api"
 /** `task.*` in the `server.experimental` group. */
 export const makeTask = Effect.gen(function* () {
   const tasks = yield* Task.Service
+  const gitHost = yield* GitHost.Service
   return {
     create: (payload: CreatePayload) =>
       tasks.create(payload).pipe(
@@ -104,6 +108,19 @@ export const makeTask = Effect.gen(function* () {
         Effect.map((data) => ({ data })),
         mapErrors,
       ),
+    gitlabList: () => gitHost.gitlab.list.pipe(Effect.map((data) => ({ data }))),
+    gitlabCreate: (payload: GitLabConnectionCreatePayload) =>
+      gitHost.gitlab.create(payload).pipe(
+        Effect.map((data) => ({ data })),
+        mapGitLabErrors,
+      ),
+    gitlabUpdate: (connectionID: Task.GitLabConnectionID, payload: GitLabConnectionUpdatePayload) =>
+      gitHost.gitlab.update(connectionID, payload).pipe(
+        Effect.map((data) => ({ data })),
+        mapGitLabErrors,
+      ),
+    gitlabRemove: (connectionID: Task.GitLabConnectionID) =>
+      gitHost.gitlab.remove(connectionID).pipe(Effect.as(HttpApiSchema.NoContent.make()), mapGitLabErrors),
   }
 })
 
@@ -113,6 +130,16 @@ function mapErrors<A>(effect: Effect.Effect<A, Task.NotFoundError | Task.Invalid
       "Task.NotFoundError": (error) =>
         Effect.fail(new TaskNotFoundError({ taskID: error.taskID, message: error.message })),
       "Task.InvalidError": (error) => Effect.fail(new InvalidRequestError({ message: error.message, kind: "task" })),
+    }),
+  )
+}
+
+function mapGitLabErrors<A>(effect: Effect.Effect<A, GitHost.NotFoundError | GitHost.Error>) {
+  return effect.pipe(
+    Effect.catchTags({
+      "GitHost.NotFoundError": (error) =>
+        Effect.fail(new GitLabConnectionNotFoundError({ connectionID: error.connectionID, message: error.message })),
+      "GitHost.Error": (error) => Effect.fail(new InvalidRequestError({ message: error.message, kind: "task" })),
     }),
   )
 }

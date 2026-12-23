@@ -2816,6 +2816,31 @@ export type ExperimentalTaskProjectSettingsUpdateOperation<E = never> = (
   input: ExperimentalTaskProjectSettingsUpdateInput,
 ) => Effect.Effect<ExperimentalTaskProjectSettingsUpdateOutput, E>
 
+export type ExperimentalTaskGitlabListOutput = ReadonlyArray<Task.GitLabConnection>
+export type ExperimentalTaskGitlabListOperation<E = never> = () => Effect.Effect<ExperimentalTaskGitlabListOutput, E>
+
+export type ExperimentalTaskGitlabCreateInput = { readonly name: string; readonly url: string; readonly token: string }
+export type ExperimentalTaskGitlabCreateOutput = Task.GitLabConnection
+export type ExperimentalTaskGitlabCreateOperation<E = never> = (
+  input: ExperimentalTaskGitlabCreateInput,
+) => Effect.Effect<ExperimentalTaskGitlabCreateOutput, E>
+
+export type ExperimentalTaskGitlabUpdateInput = {
+  readonly connectionID: Task.GitLabConnectionID
+  readonly name?: string | undefined
+  readonly token?: string | undefined
+}
+export type ExperimentalTaskGitlabUpdateOutput = Task.GitLabConnection
+export type ExperimentalTaskGitlabUpdateOperation<E = never> = (
+  input: ExperimentalTaskGitlabUpdateInput,
+) => Effect.Effect<ExperimentalTaskGitlabUpdateOutput, E>
+
+export type ExperimentalTaskGitlabDeleteInput = { readonly connectionID: Task.GitLabConnectionID }
+export type ExperimentalTaskGitlabDeleteOutput = void
+export type ExperimentalTaskGitlabDeleteOperation<E = never> = (
+  input: ExperimentalTaskGitlabDeleteInput,
+) => Effect.Effect<ExperimentalTaskGitlabDeleteOutput, E>
+
 export type ExperimentalWikiSettingsGetOutput = Wiki.Settings
 export type ExperimentalWikiSettingsGetOperation<E = never> = () => Effect.Effect<ExperimentalWikiSettingsGetOutput, E>
 
@@ -3331,6 +3356,12 @@ export interface ExperimentalApi<E = never> {
     readonly projectSettings: {
       readonly get: ExperimentalTaskProjectSettingsGetOperation<E>
       readonly update: ExperimentalTaskProjectSettingsUpdateOperation<E>
+    }
+    readonly gitlab: {
+      readonly list: ExperimentalTaskGitlabListOperation<E>
+      readonly create: ExperimentalTaskGitlabCreateOperation<E>
+      readonly update: ExperimentalTaskGitlabUpdateOperation<E>
+      readonly delete: ExperimentalTaskGitlabDeleteOperation<E>
     }
   }
   readonly wiki: {

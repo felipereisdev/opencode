@@ -361,6 +361,15 @@ export class TaskNotFoundError extends Schema.TaggedError<TaskNotFoundError>()(
   { httpApiStatus: 404 },
 ) {}
 
+export class GitLabConnectionNotFoundError extends Schema.TaggedError<GitLabConnectionNotFoundError>()(
+  "GitLabConnectionNotFoundError",
+  {
+    connectionID: Schema.String,
+    message: Schema.String,
+  },
+  { httpApiStatus: 404 },
+) {}
+
 export class WikiNotFoundError extends Schema.TaggedError<WikiNotFoundError>()(
   "WikiNotFoundError",
   {

@@ -3,7 +3,7 @@
 use serde_json::{Value, json};
 
 use super::{Server, encode_component};
-use crate::model::{self, BoardSettings, ModelRef, ProjectSettings, TaskAttachment, TaskComment, TaskInfo, TaskKind, WikiSettings};
+use crate::model::{self, BoardSettings, GitLabConnection, ModelRef, ProjectSettings, TaskAttachment, TaskComment, TaskInfo, TaskKind, WikiSettings};
 use crate::wire_error::{WireError, WireKind};
 
 /// Outcome of listing tasks on a server that may not offer the board.
@@ -224,6 +224,37 @@ impl Server {
     /// `DELETE /api/experimental/task/:id` (`experimental.task.delete`, 204).
     pub async fn delete_task(&self, id: &str) -> Result<(), WireError> {
         let path = format!("/api/experimental/task/{}", encode_component(id));
+        self.write("DELETE", &path, None).await.map(|_| ())
+    }
+
+    /// `GET /api/experimental/board/gitlab` (`experimental.task.gitlab.list`).
+    pub async fn gitlab_connections(&self) -> Result<Vec<GitLabConnection>, WireError> {
+        self.get("/api/experimental/board/gitlab").await.map(|v| model::parse_gitlab_connections(&v))
+    }
+
+    /// `POST /api/experimental/board/gitlab` (`experimental.task.gitlab.create`): tests the token
+    /// against the GitLab instance before saving.
+    pub async fn create_gitlab_connection(&self, name: &str, url: &str, token: &str) -> Result<GitLabConnection, WireError> {
+        let body = json!({ "name": name, "url": url, "token": token });
+        let value = self
+            .write_within("POST", "/api/experimental/board/gitlab", Some(body), std::time::Duration::from_secs(30))
+            .await?;
+        model::parse_gitlab_connection(&value)
+            .ok_or_else(|| WireError::new("POST", "/api/experimental/board/gitlab", WireKind::Shape("missing gitlab connection".into())))
+    }
+
+    /// `PATCH /api/experimental/board/gitlab/:id` (`experimental.task.gitlab.update`): renames the
+    /// connection or replaces its token after verifying it.
+    pub async fn update_gitlab_connection(&self, id: &str, changes: Value) -> Result<GitLabConnection, WireError> {
+        let path = format!("/api/experimental/board/gitlab/{}", encode_component(id));
+        let value = self.write_within("PATCH", &path, Some(changes), std::time::Duration::from_secs(30)).await?;
+        model::parse_gitlab_connection(&value)
+            .ok_or_else(|| WireError::new("PATCH", &path, WireKind::Shape("missing gitlab connection".into())))
+    }
+
+    /// `DELETE /api/experimental/board/gitlab/:id` (`experimental.task.gitlab.delete`, 204).
+    pub async fn delete_gitlab_connection(&self, id: &str) -> Result<(), WireError> {
+        let path = format!("/api/experimental/board/gitlab/{}", encode_component(id));
         self.write("DELETE", &path, None).await.map(|_| ())
     }
 }

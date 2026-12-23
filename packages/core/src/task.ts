@@ -35,6 +35,11 @@ import {
   CommentID,
   CommentInput,
   CreateInput,
+  GitLabConnection,
+  GitLabConnectionCreateInput,
+  GitLabConnectionID,
+  GitLabConnectionUpdateInput,
+  Host,
   ID,
   Info,
   Kind,
@@ -59,6 +64,7 @@ import { BlobStore } from "./blob-store.js"
 import { Credential } from "./credential.js"
 import { Database } from "./database/database.js"
 import { Flag } from "./flag.js"
+import { GitHost } from "./git-host.js"
 import { Job } from "./job.js"
 import { KV } from "./kv.js"
 import { LocationServiceMap } from "./location-service-map.js"
@@ -87,6 +93,11 @@ export {
   CommentID,
   CommentInput,
   CreateInput,
+  GitLabConnection,
+  GitLabConnectionCreateInput,
+  GitLabConnectionID,
+  GitLabConnectionUpdateInput,
+  Host,
   ID,
   Info,
   Kind,
@@ -438,6 +449,7 @@ const layer = Layer.effect(
     const sessions = yield* Session.Service
     const worktrees = yield* Worktree.Service
     const processes = yield* AppProcess.Service
+    const gitHost = yield* GitHost.Service
     const kv = yield* KV.Service
     const credentials = yield* Credential.Service
     const blobs = yield* BlobStore.Service
@@ -843,13 +855,7 @@ const layer = Layer.effect(
       Effect.map(modelsFor(task.projectID), (models) => stageModel(models, "implement", task.model))
 
     /** Whether a dependency's pull request was merged, so its work is on the base branch. Unknown counts as open. */
-    const merged = (dep: Info) =>
-      dep.pullRequest
-        ? exec(dep.directory, "gh", ["pr", "view", dep.pullRequest.url, "--json", "state", "--jq", ".state"]).pipe(
-            Effect.map((state) => state === "MERGED"),
-            Effect.orElseSucceed(() => false),
-          )
-        : Effect.succeed(false)
+    const merged = (dep: Info) => gitHost.merged(dep)
 
     /**
      * Where the task's branch starts and which branch its pull request targets. Without dependencies, the project
@@ -1123,60 +1129,61 @@ const layer = Layer.effect(
       }
     })
 
-    /** Commits the worktree, pushes the branch and opens the pull request with `gh`. */
-    const publish: (id: ID) => Effect.Effect<void, NotFoundError | InvalidError> = Effect.fn("Task.publish")(function* (
-      id: ID,
-    ) {
-      const task = yield* patch(id, () => ({ status: "publishing" }))
-      if (!task.worktree || !task.branch) return yield* new InvalidError({ reason: "The task has no worktree" })
-      const split = task.subtasks.length > 0
-      const draft = (yield* autopilotOf(id)).draft === true
-      yield* exec(task.worktree, "git", ["add", "-A"])
-      const staged = yield* exec(task.worktree, "git", ["status", "--porcelain"])
-      // A split task's subtasks are committed already; what is left is what QA fixed.
-      if (staged)
-        yield* exec(task.worktree, "git", ["commit", "-m", split ? `${task.title}: fixes from QA` : task.title])
-      // Without a remote there is nothing to push to: the branch is the result, and tasks that depend on it stack on it.
-      const remote = yield* exec(task.worktree, "git", ["remote", "get-url", "origin"]).pipe(Effect.option)
-      if (Option.isNone(remote)) {
-        yield* patch(id, () => ({ status: "done", error: null, autopilot: null }))
-        return yield* agentNote(id, `The project has no \`origin\` remote, so nothing was pushed: the work is on the branch \`${task.branch}\`.`)
-      }
-      yield* exec(task.worktree, "git", ["push", "-u", "origin", task.branch])
-      const body = [
-        Prompts.withoutWiki(task.report ?? "") || task.title,
-        split
-          ? [
-              "## Subtasks",
-              ...task.subtasks.map(
-                (entry) => `- ${entry.id} · ${entry.title}${entry.commit ? ` (${entry.commit})` : ""}`,
-              ),
-            ].join("\n")
-          : "",
-      ]
-        .filter(Boolean)
-        .join("\n\n")
-      const url = yield* exec(task.worktree, "gh", [
-        "pr",
-        "create",
-        "--title",
-        task.title,
-        "--body",
-        body,
-        "--head",
-        task.branch,
-        ...(task.base ? ["--base", task.base] : []),
-        ...(draft ? ["--draft"] : []),
-      ])
-      const link = url.split("\n").findLast((line) => line.startsWith("http")) ?? url
-      const number = Number(link.match(/\/(\d+)$/)?.[1])
-      yield* patch(id, () => ({
-        status: "done",
-        error: null,
-        autopilot: null,
-        pull_request: { url: link, ...(Number.isFinite(number) ? { number } : {}), ...(draft ? { draft } : {}) },
-      }))
-    })
+    /** Commits the worktree, pushes the branch and opens the pull or merge request on its git host. */
+    const publish: (id: ID) => Effect.Effect<void, NotFoundError | InvalidError | GitHost.UnconfiguredHostError> =
+      Effect.fn("Task.publish")(function* (id: ID) {
+        const task = yield* patch(id, () => ({ status: "publishing" }))
+        if (!task.worktree || !task.branch) return yield* new InvalidError({ reason: "The task has no worktree" })
+        const split = task.subtasks.length > 0
+        const draft = (yield* autopilotOf(id)).draft === true
+        yield* exec(task.worktree, "git", ["add", "-A"])
+        const staged = yield* exec(task.worktree, "git", ["status", "--porcelain"])
+        // A split task's subtasks are committed already; what is left is what QA fixed.
+        if (staged)
+          yield* exec(task.worktree, "git", ["commit", "-m", split ? `${task.title}: fixes from QA` : task.title])
+        // Without a remote there is nothing to push to: the branch is the result, and tasks that depend on it stack on it.
+        const remote = yield* exec(task.worktree, "git", ["remote", "get-url", "origin"]).pipe(Effect.option)
+        if (Option.isNone(remote)) {
+          yield* patch(id, () => ({ status: "done", error: null, autopilot: null }))
+          return yield* agentNote(
+            id,
+            `The project has no \`origin\` remote, so nothing was pushed: the work is on the branch \`${task.branch}\`.`,
+          )
+        }
+        const target = yield* gitHost
+          .resolve(task.worktree, remote.value)
+          .pipe(Effect.catchTag("GitHost.Error", (error) => Effect.fail(new InvalidError({ reason: error.message }))))
+        yield* exec(task.worktree, "git", ["push", "-u", "origin", task.branch])
+        const body = [
+          Prompts.withoutWiki(task.report ?? "") || task.title,
+          split
+            ? [
+                "## Subtasks",
+                ...task.subtasks.map(
+                  (entry) => `- ${entry.id} · ${entry.title}${entry.commit ? ` (${entry.commit})` : ""}`,
+                ),
+              ].join("\n")
+            : "",
+        ]
+          .filter(Boolean)
+          .join("\n\n")
+        const pullRequest = yield* gitHost
+          .publish(target, {
+            directory: task.worktree,
+            branch: task.branch,
+            base: task.base,
+            title: task.title,
+            body,
+            draft,
+          })
+          .pipe(Effect.catchTag("GitHost.Error", (error) => Effect.fail(new InvalidError({ reason: error.message }))))
+        yield* patch(id, () => ({
+          status: "done",
+          error: null,
+          autopilot: null,
+          pull_request: pullRequest,
+        }))
+      })
 
     /** Whether a task finished its work and only needs to publish its pull request. */
     const readyToPublish = (now: Info) =>
@@ -1255,6 +1262,7 @@ const layer = Layer.effect(
         ? publish(id)
         : Effect.flatMap(get(id), (task) => (task.run === "direct" ? advanceDirect(id) : advance(id)))
       ).pipe(
+        Effect.catchTag("GitHost.UnconfiguredHostError", (error) => fail(id, error.message)),
         Effect.catchTag("Task.InvalidError", (error) => retryOrFail(id, error.message)),
         // Every way a task ends passes here, except the person's stop, which interrupts it.
         Effect.andThen(get(id)),
@@ -1880,6 +1888,7 @@ export const node: LayerNode.Provider<Service, never, typeof Node.tags.values.gl
     Job.node,
     Worktree.node,
     AppProcess.node,
+    GitHost.node,
     KV.node,
     Credential.node,
     BlobStore.node,

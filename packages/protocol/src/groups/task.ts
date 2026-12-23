@@ -2,11 +2,12 @@ import { ProjectID } from "@opencode/schema/project-id"
 import { Task } from "@opencode/schema/task"
 import { Schema } from "effect"
 import { HttpApiEndpoint, HttpApiSchema, OpenApi } from "effect/http-api"
-import { InvalidRequestError, TaskNotFoundError } from "../errors.js"
+import { GitLabConnectionNotFoundError, InvalidRequestError, TaskNotFoundError } from "../errors.js"
 
 const EXPERIMENTAL = "Experimental: may change without compatibility guarantees."
 const params = { taskID: Task.ID }
 const errors = [TaskNotFoundError, InvalidRequestError] as const
+const gitlabErrors = [GitLabConnectionNotFoundError, InvalidRequestError] as const
 const success = Schema.Struct({ data: Task.Info })
 const annotations = (identifier: string, summary: string, description: string) =>
   OpenApi.annotations({
@@ -36,6 +37,16 @@ export type SettingsPayload = typeof SettingsPayload.Type
 
 export const ProjectSettingsPayload = Task.ProjectSettingsInput.annotate({ identifier: "Task.ProjectSettingsPayload" })
 export type ProjectSettingsPayload = typeof ProjectSettingsPayload.Type
+
+export const GitLabConnectionCreatePayload = Task.GitLabConnectionCreateInput.annotate({
+  identifier: "Task.GitLabConnectionCreatePayload",
+})
+export type GitLabConnectionCreatePayload = typeof GitLabConnectionCreatePayload.Type
+
+export const GitLabConnectionUpdatePayload = Task.GitLabConnectionUpdateInput.annotate({
+  identifier: "Task.GitLabConnectionUpdatePayload",
+})
+export type GitLabConnectionUpdatePayload = typeof GitLabConnectionUpdatePayload.Type
 
 export const ListQuery = Schema.Struct({
   directory: Schema.String.pipe(Schema.optional).annotate({
@@ -196,5 +207,41 @@ export const TaskEndpoints = [
       "Update project board settings",
       "Change a project's own models, which override the board's role by role. Null clears an override.",
     ),
+  ),
+  HttpApiEndpoint.get("task.gitlab.list", "/api/experimental/board/gitlab", {
+    success: Schema.Struct({ data: Schema.Array(Task.GitLabConnection) }),
+    error: gitlabErrors,
+  }).annotateMerge(
+    annotations("gitlab.list", "List GitLab connections", "List saved GitLab instances for publishing board tasks."),
+  ),
+  HttpApiEndpoint.post("task.gitlab.create", "/api/experimental/board/gitlab", {
+    payload: GitLabConnectionCreatePayload,
+    success: Schema.Struct({ data: Task.GitLabConnection }),
+    error: gitlabErrors,
+  }).annotateMerge(
+    annotations(
+      "gitlab.create",
+      "Add GitLab connection",
+      "Test a personal access token against a GitLab instance and save the connection. The token is never returned.",
+    ),
+  ),
+  HttpApiEndpoint.patch("task.gitlab.update", "/api/experimental/board/gitlab/:connectionID", {
+    params: { connectionID: Task.GitLabConnectionID },
+    payload: GitLabConnectionUpdatePayload,
+    success: Schema.Struct({ data: Task.GitLabConnection }),
+    error: gitlabErrors,
+  }).annotateMerge(
+    annotations(
+      "gitlab.update",
+      "Update GitLab connection",
+      "Rename a GitLab connection or replace its token after verifying it.",
+    ),
+  ),
+  HttpApiEndpoint.delete("task.gitlab.delete", "/api/experimental/board/gitlab/:connectionID", {
+    params: { connectionID: Task.GitLabConnectionID },
+    success: HttpApiSchema.NoContent,
+    error: gitlabErrors,
+  }).annotateMerge(
+    annotations("gitlab.delete", "Remove GitLab connection", "Remove a saved GitLab connection and its token."),
   ),
 ] as const

@@ -9,6 +9,7 @@
 mod card;
 mod detail;
 pub mod editor;
+pub mod gitlab;
 mod kind;
 mod modal;
 mod models;
@@ -177,6 +178,14 @@ pub struct Detail {
     pub uploading: usize,
 }
 
+/// Where the Settings › Board scroller should jump on the next tick (used by story scenes).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SettingsScroll {
+    #[default]
+    Idle,
+    GitLab,
+}
+
 /// Settings › Board as last read from the active server.
 #[derive(Default)]
 pub struct SettingsView {
@@ -191,6 +200,8 @@ pub struct SettingsView {
     pub wiki_loading: bool,
     pub wiki_saving: bool,
     pub wiki_failed: bool,
+    pub gitlab: gitlab::State,
+    pub scroll: SettingsScroll,
 }
 
 /// One project's role-model overrides on Settings › Board.

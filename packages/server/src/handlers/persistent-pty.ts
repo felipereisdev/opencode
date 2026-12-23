@@ -172,6 +172,10 @@ export const PersistentPtyHandler = HttpApiBuilder.group(Api, "server.experiment
       .handle("wiki.scan.start", (ctx) => wiki.startScan(ctx.params.projectID))
       .handle("task.projectSettings.get", (ctx) => task.projectSettings(ctx.params.projectID))
       .handle("task.projectSettings.update", (ctx) => task.configureProject(ctx.params.projectID, ctx.payload))
+      .handle("task.gitlab.list", () => task.gitlabList())
+      .handle("task.gitlab.create", (ctx) => task.gitlabCreate(ctx.payload))
+      .handle("task.gitlab.update", (ctx) => task.gitlabUpdate(ctx.params.connectionID, ctx.payload))
+      .handle("task.gitlab.delete", (ctx) => task.gitlabRemove(ctx.params.connectionID))
       .handle(
         "persistentPty.read",
         Effect.fnUntraced(function* (ctx) {

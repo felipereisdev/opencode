@@ -4488,6 +4488,21 @@ declare module "opencode:plugin" {
     error?: string
   }
 
+  export type TaskGitLabConnection = {
+    id: TaskGitLabConnectionID
+    name: string
+    url: string
+    username: string
+    time: {
+      created: number
+      updated: number
+    }
+  }
+
+  export type TaskGitLabConnectionID = string
+
+  export type TaskHost = "github" | "gitlab"
+
   export type TaskID = string
 
   export type TaskInfo = {
@@ -4543,6 +4558,7 @@ declare module "opencode:plugin" {
     url: string
     number?: number
     draft?: boolean
+    host?: TaskHost
   }
 
   export type TaskRun = "orchestrated" | "direct"
@@ -5867,6 +5883,22 @@ declare module "opencode:plugin" {
         get: (input: {
           taskID: string
         }) => Promise<TaskInfo>
+        gitlab: {
+          create: (input: {
+            name: string
+            url: string
+            token: string
+          }) => Promise<TaskGitLabConnection>
+          delete: (input: {
+            connectionID: string
+          }) => Promise<void>
+          list: (input?: {}) => Promise<TaskGitLabConnection[]>
+          update: (input: {
+            connectionID: string
+            name?: string
+            token?: string
+          }) => Promise<TaskGitLabConnection>
+        }
         list: (input?: {
           directory?: string
         }) => Promise<TaskInfo[]>
