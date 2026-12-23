@@ -32,6 +32,18 @@ pub struct WikiPageEdit {
     pub content: Option<String>,
 }
 
+/// What a page said before a change replaced it or a deletion removed it (`Wiki.Version`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct WikiVersion {
+    pub id: String,
+    pub slug: String,
+    pub title: String,
+    pub summary: String,
+    pub content: String,
+    pub version: u64,
+    pub replaced: i64,
+}
+
 /// One search result (`Wiki.SearchHit`): the best-matching section's snippet, never the content.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct WikiSearchHit {
@@ -119,7 +131,7 @@ pub struct WikiProposal {
     pub by_agent: bool,
     pub session_id: Option<String>,
     pub task_id: Option<String>,
-    /// Set once decided, or while pending when Jev left it to the person.
+    /// Set once decided, or while pending when Jev could not decide.
     pub decision: Option<WikiDecision>,
     pub created: i64,
     pub updated: i64,
@@ -169,6 +181,24 @@ pub fn parse_wiki_pages(v: &Value) -> Vec<WikiPageSummary> {
 pub fn parse_wiki_page(v: &Value) -> Option<WikiPage> {
     let v = object(v);
     Some(WikiPage { info: summary_of(v)?, content: text(v, "content") })
+}
+
+/// Parses `Wiki.Version[]`, enveloped or bare.
+pub fn parse_wiki_versions(v: &Value) -> Vec<WikiVersion> {
+    items(v)
+        .iter()
+        .filter_map(|h| {
+            Some(WikiVersion {
+                id: string(h, "id")?,
+                slug: text(h, "slug"),
+                title: text(h, "title"),
+                summary: text(h, "summary"),
+                content: text(h, "content"),
+                version: h.get("version").and_then(Value::as_u64).unwrap_or(1),
+                replaced: time(h, "replaced"),
+            })
+        })
+        .collect()
 }
 
 /// Parses `Wiki.SearchHit[]`, enveloped or bare.

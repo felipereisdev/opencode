@@ -101,5 +101,7 @@ mod wiki_scenes {
         ("wiki-proposals", story::setup_proposals),
         ("wiki-decided", story::setup_decided),
         ("wiki-empty", story::setup_empty),
+        ("wiki-history", story::setup_history),
+        ("wiki-deleted", story::setup_deleted),
     ]);
 }

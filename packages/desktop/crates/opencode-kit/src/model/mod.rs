@@ -43,8 +43,8 @@ pub use task::{
     ProjectSettings, WikiSettings, parse_project_settings, parse_wiki_settings,
 };
 pub use wiki::{
-    WikiDecider, WikiDecision, WikiPage, WikiPageEdit, WikiPageSummary, WikiProposal, WikiProposalKind, WikiProposalStatus, WikiSearchHit, parse_wiki_hits,
-    parse_wiki_page, parse_wiki_pages, parse_wiki_proposal, parse_wiki_proposals,
+    WikiDecider, WikiDecision, WikiPage, WikiPageEdit, WikiPageSummary, WikiProposal, WikiProposalKind, WikiProposalStatus, WikiSearchHit, WikiVersion, parse_wiki_hits,
+    parse_wiki_page, parse_wiki_pages, parse_wiki_proposal, parse_wiki_proposals, parse_wiki_versions,
 };
 pub use automation::{AutomationAction, AutomationExpiry, AutomationInfo, AutomationOutcome, AutomationStatus, AutomationTarget, AutomationTime, AutomationTrigger, AutomationUpdate, parse_automation, parse_automations};
 pub use background_result::{BackgroundResult, BackgroundResultKind, parse_background_result};

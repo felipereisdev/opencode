@@ -131,9 +131,11 @@ apps/desktop/src/surfaces/board/view.rs | Pointer+NotAllowed | 1 | fork conventi
 apps/desktop/src/surfaces/wiki/dialog.rs | Pointer | 2 | fork convention: Cancel and Delete in the delete-page confirmation
 apps/desktop/src/surfaces/wiki/editor.rs | Pointer+NotAllowed | 1 | fork convention: Save or Create page, not-allowed without a title, with a long summary or while saving
 apps/desktop/src/surfaces/wiki/editor.rs | Pointer | 3 | fork convention: the Write/Preview switch, Reload page after a conflict, and Cancel
+apps/desktop/src/surfaces/wiki/history.rs | NotAllowed+Pointer | 1 | fork convention: Restore, not-allowed while the version is being restored
+apps/desktop/src/surfaces/wiki/history.rs | Pointer | 2 | fork convention: Back, and Show/Hide content
 apps/desktop/src/surfaces/wiki/page.rs | NotAllowed+Pointer | 2 | fork convention: Edit and Delete page, not-allowed while the page has an action in flight
-apps/desktop/src/surfaces/wiki/page.rs | Pointer | 1 | fork convention: a page or search hit in the list, which opens the page
+apps/desktop/src/surfaces/wiki/page.rs | Pointer | 2 | fork convention: a page or search hit in the list, which opens the page, and Earlier versions
 apps/desktop/src/surfaces/wiki/proposals.rs | NotAllowed+Pointer | 2 | fork convention: Accept and Reject, not-allowed while the proposal is being decided
 apps/desktop/src/surfaces/wiki/proposals.rs | Pointer | 2 | fork convention: open the proposing session, and Show/Hide changes
 apps/desktop/src/surfaces/wiki/view.rs | Pointer+NotAllowed | 1 | fork convention: New page, not-allowed without a project
-apps/desktop/src/surfaces/wiki/view.rs | Pointer | 3 | fork convention: the project menu, the Pages/Proposals tabs and the Pending/Decided filter
+apps/desktop/src/surfaces/wiki/view.rs | Pointer | 4 | fork convention: the project menu, the Pages/Proposals tabs, the Pending/Decided filter and Deleted pages

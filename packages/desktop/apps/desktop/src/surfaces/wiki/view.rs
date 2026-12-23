@@ -14,7 +14,7 @@ use opencode_ui::focus::FocusExt as _;
 use crate::App;
 
 use super::source::Fetch;
-use super::{Filter, Tab, WIKI_STATE};
+use super::{Filter, Mode, Tab, Versions, WIKI_STATE};
 
 const TITLE: TextStyle = TextStyle::new(13.0, 530.0).lh(16.0).tracking(-0.04);
 const CTRL: TextStyle = TextStyle::new(13.0, 440.0).lh(16.0).tracking(-0.04);
@@ -31,7 +31,11 @@ pub fn page(s: &App, p: &Pal, panel_sz: [f32; 2]) -> El {
     if s.projects.is_empty() {
         return out.child(notice(p, Notice::NoProject));
     }
-    out = out.child(tabs(p, st.tab, st.pending.len(), st.filter)).child(rule(p));
+    let deleted = match &st.deleted {
+        Versions::Loaded(list) => list.len(),
+        _ => 0,
+    };
+    out = out.child(tabs(p, st.tab, st.pending.len(), st.filter, deleted, st.mode == Mode::Deleted)).child(rule(p));
     let body = match (&st.fetch, st.tab) {
         (Fetch::Unsupported, _) => notice(p, Notice::Unsupported),
         (Fetch::Failed(_), _) => notice(p, Notice::Failed),
@@ -143,7 +147,7 @@ fn project_menu(s: &App, p: &Pal) -> El {
         .child(icon(&ic::CHEVRON_DOWN, 14.0).color(p.icon_muted))
 }
 
-fn tabs(p: &Pal, tab: Tab, pending: usize, filter: Filter) -> El {
+fn tabs(p: &Pal, tab: Tab, pending: usize, filter: Filter, deleted: usize, showing_deleted: bool) -> El {
     let k = &kit(p);
     let proposals = if pending > 0 { format!("{} {pending}", t!("wiki.tab.proposals")) } else { t!("wiki.tab.proposals").to_owned() };
     let labels = [t!("wiki.tab.pages"), proposals.as_str()];
@@ -157,6 +161,17 @@ fn tabs(p: &Pal, tab: Tab, pending: usize, filter: Filter) -> El {
         .key("wiki-tabs")
         .cursor(Cursor::Pointer);
     let mut bar = row().key("wiki-tabs-row").w_full().px(16.0).py(10.0).gap(8.0).center_y().child(control).child(spacer());
+    if tab == Tab::Pages && deleted > 0 && !showing_deleted {
+        bar = bar.child(
+            button(format!("{} {deleted}", t!("wiki.deleted.title")), ButtonVariant::GhostMuted)
+                .control_size(ControlSize::Small)
+                .icon(&ic::OUTLINE_TRASH)
+                .on_press(super::open_deleted)
+                .build(k)
+                .key("wiki-deleted-open")
+                .cursor(Cursor::Pointer),
+        );
+    }
     if tab == Tab::Proposals {
         let words = [t!("wiki.proposal.filter.pending"), t!("wiki.proposal.filter.decided")];
         bar = bar.child(

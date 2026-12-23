@@ -1,6 +1,6 @@
 //! The Proposals tab: changes agents (or the person) proposed, each with its kind, rationale and
 //! origin, an expandable preview, and Accept or Reject while it waits; the Decided filter shows
-//! who accepted or rejected the rest.
+//! who accepted or rejected the rest, and lets the person accept a rejected one anyway.
 
 use opencode_i18n::t;
 use opencode_kit::model::{WikiDecider, WikiProposal, WikiProposalKind, WikiProposalStatus};
@@ -86,7 +86,7 @@ fn card(s: &App, p: &Pal, proposal: &WikiProposal, inner: f32) -> El {
     if let Some(decision) = &proposal.decision
         && let Some(detail) = &decision.detail
     {
-        // While pending, a decision is Jev's word on why it left the proposal to the person.
+        // While pending, a decision is why Jev could not decide.
         let words = if proposal.status == WikiProposalStatus::Pending {
             t!("wiki.proposal.jevLeft", detail = detail.clone())
         } else {
@@ -221,24 +221,32 @@ fn actions(p: &Pal, proposal: &WikiProposal, busy: bool, expanded: bool) -> El {
         .expanded(expanded)
         .cursor(Cursor::Pointer);
     let mut bar = row().w_full().gap(8.0).center_y().child(toggle).child(spacer());
-    if proposal.status != WikiProposalStatus::Pending {
+    if proposal.status == WikiProposalStatus::Accepted {
         return bar;
     }
+    let pending = proposal.status == WikiProposalStatus::Pending;
     let id = proposal.id.clone();
     let mut reject = button(t!("wiki.proposal.reject"), ButtonVariant::Ghost).control_size(ControlSize::Small).disabled(busy);
     if !busy {
         reject = reject.on_press(move |s: &mut App, tx: &mut Tx| super::reject(s, &id, tx));
     }
     let id = proposal.id.clone();
-    let mut accept = button(t!("wiki.proposal.accept"), if busy { ButtonVariant::Loading } else { ButtonVariant::Contrast })
+    let mut accept = button(
+        if pending { t!("wiki.proposal.accept") } else { t!("wiki.proposal.acceptAnyway") },
+        match (busy, pending) {
+            (true, _) => ButtonVariant::Loading,
+            (false, true) => ButtonVariant::Contrast,
+            (false, false) => ButtonVariant::Neutral,
+        },
+    )
         .control_size(ControlSize::Small)
         .icon(&ic::CHECK)
         .disabled(busy);
     if !busy {
         accept = accept.on_press(move |s: &mut App, tx: &mut Tx| super::accept(s, &id, tx));
     }
-    bar = bar
-        .child(reject.build(k).key(format!("wiki-proposal-reject-{}", proposal.id)).cursor(if busy { Cursor::NotAllowed } else { Cursor::Pointer }))
-        .child(accept.build(k).key(format!("wiki-proposal-accept-{}", proposal.id)).cursor(if busy { Cursor::NotAllowed } else { Cursor::Pointer }));
-    bar
+    if pending {
+        bar = bar.child(reject.build(k).key(format!("wiki-proposal-reject-{}", proposal.id)).cursor(if busy { Cursor::NotAllowed } else { Cursor::Pointer }));
+    }
+    bar.child(accept.build(k).key(format!("wiki-proposal-accept-{}", proposal.id)).cursor(if busy { Cursor::NotAllowed } else { Cursor::Pointer }))
 }
