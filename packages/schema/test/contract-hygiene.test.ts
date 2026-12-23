@@ -230,6 +230,7 @@ describe("contract hygiene", () => {
       SessionInbox.Move,
       SessionInbox.Info,
       Task.Kind,
+      Task.Usage,
       Vcs.Branch,
       Vcs.Info,
     ].map((schema) => Schema.resolveAnnotations(schema)?.identifier)
