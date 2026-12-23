@@ -1,8 +1,8 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "17151b56-573d-48a6-a279-9898769f2fcb",
-  "prevIds": ["ad00c998-91c1-4dc6-a589-1ab4eacb274d"],
+  "id": "6ee60eb2-975e-45e4-a85b-5d544fdeaad4",
+  "prevIds": ["17151b56-573d-48a6-a279-9898769f2fcb"],
   "ddl": [
     {
       "name": "account_state",
@@ -2987,6 +2987,16 @@
       "default": null,
       "generated": null,
       "name": "description",
+      "entityType": "columns",
+      "table": "task"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "kind",
       "entityType": "columns",
       "table": "task"
     },
