@@ -120,7 +120,7 @@ fn header(s: &App, p: &Pal, task: Option<&TaskInfo>, busy: bool) -> El {
     }
     if let Some(url) = task.pull_request.clone() {
         bar = bar.child(
-            button(t!("board.action.openPr"), ButtonVariant::GhostMuted)
+            button(super::card::open_pr_label(task), ButtonVariant::GhostMuted)
                 .control_size(ControlSize::Small)
                 .icon(&ic::ARROW_UP_RIGHT)
                 .on_press(move |_: &mut App, tx: &mut Tx| super::open_pr(&url, tx))
@@ -204,6 +204,9 @@ fn summary(s: &App, p: &Pal, task: &TaskInfo, detail: &Detail) -> El {
     let mut meta = row().w_full().gap(12.0).center_y().flex_wrap().child(text(project_name(s, task)).font(META).color(p.muted));
     if let Some(branch) = &task.branch {
         meta = meta.child(text(branch.clone()).font(MONO).color(p.muted).truncate());
+    }
+    if let Some(reference) = super::card::pull_reference(task) {
+        meta = meta.child(text(reference).font(MONO).color(p.muted));
     }
     let tasks = &s.kernel.slots.get(&BOARD_STATE).tasks;
     if let Some(deps) = dependencies(task, tasks) {
@@ -329,10 +332,11 @@ fn more(p: &Pal, task: &TaskInfo, busy: bool) -> Option<El> {
     if url.is_none() && !deletable {
         return None;
     }
+    let open_label = super::card::open_pr_label(task);
     let open = move |s: &mut App, tx: &mut Tx| {
         let mut menu = Menu::new(t!("common.moreOptions")).align(rune::Align::End).gap(4.0);
         if url.is_some() {
-            menu = menu.item(Item::new("pr", t!("board.action.openPr")).icon(&ic::ARROW_UP_RIGHT));
+            menu = menu.item(Item::new("pr", open_label).icon(&ic::ARROW_UP_RIGHT));
         }
         if url.is_some() && deletable {
             menu = menu.separator();
@@ -359,7 +363,8 @@ fn narrow_summary(s: &App, p: &Pal, task: &TaskInfo) -> El {
         .w_full()
         .gap(2.0)
         .child(text(project_name(s, task)).font(META).color(p.muted).truncate())
-        .children(task.branch.as_ref().map(|branch| text(branch.clone()).font(MONO).color(p.muted).w_full().wrap_anywhere()));
+        .children(task.branch.as_ref().map(|branch| text(branch.clone()).font(MONO).color(p.muted).w_full().wrap_anywhere()))
+        .children(super::card::pull_reference(task).map(|reference| text(reference).font(MONO).color(p.muted)));
     col()
         .key("board-detail-summary")
         .w_full()

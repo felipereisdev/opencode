@@ -6,16 +6,17 @@ use std::sync::atomic::Ordering;
 
 use opencode_feature_settings::SettingsHost as _;
 use opencode_kit::client::{Server, TaskAction, TaskEndpoint};
-use opencode_kit::model::{BoardSettings, ModelRef, ProjectSettings, TaskAttachment, TaskComment, TaskInfo, TaskKind, TaskStatus, WikiSettings};
+use opencode_kit::model::{BoardSettings, GitLabConnection, ModelRef, ProjectSettings, TaskAttachment, TaskComment, TaskInfo, TaskKind, TaskStatus, WikiSettings};
 use opencode_kit::servers::ServerKey;
-use opencode_kit::wire_error::WireError;
+use opencode_kit::wire_error::{WireError, WireKind};
 use rune::Tx;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::{App, Route};
 
 use super::editor::{self, Field};
-use super::{BOARD_STATE, Column, Draft, PendingFile};
+use super::gitlab;
+use super::{BOARD_STATE, Column, Draft, PendingFile, SettingsScroll};
 
 /// Seconds between list requests while a task moves, and while every task waits.
 const BUSY_INTERVAL: f64 = 1.5;
@@ -63,6 +64,12 @@ pub enum BgResult {
     ProjectSettings { project: String, res: Result<ProjectSettings, WireError> },
     /// The wiki's settings, read or saved.
     WikiSettings { res: Result<WikiSettings, WireError> },
+    /// Saved GitLab connections, read from the active server.
+    GitLabList { server: ServerKey, res: Result<Vec<GitLabConnection>, WireError> },
+    /// A GitLab connection created, renamed, or rotated.
+    GitLabSaved { server: ServerKey, res: Result<GitLabConnection, WireError> },
+    /// A GitLab connection removed.
+    GitLabRemoved { server: ServerKey, id: String, res: Result<(), WireError> },
     /// An attachment finished uploading.
     Uploaded { res: Result<(), WireError> },
     /// An attachment was saved, at this path when it is a file on disk.
@@ -137,6 +144,13 @@ pub fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
     if settings_page_open(s) {
         changed |= load_settings(s, tx);
         changed |= load_wiki_settings(s, tx);
+        changed |= load_gitlab(s, tx);
+        if s.kernel.slots.untracked(&BOARD_STATE).settings.scroll == SettingsScroll::GitLab {
+            s.kernel.slots.get_mut(&BOARD_STATE).settings.scroll = SettingsScroll::Idle;
+            tx.scroll_to_bottom_instant("settings");
+            tx.instant();
+            changed = true;
+        }
     }
     if *s.route != Route::Board || s.settings_open() {
         return changed;
@@ -255,6 +269,114 @@ pub fn save_wiki_settings(s: &mut App, auto_curate: bool, tx: &mut Tx) {
     tx.instant();
 }
 
+/// Loads the active server's GitLab connections once a visit.
+fn load_gitlab(s: &mut App, tx: &mut Tx) -> bool {
+    if !matches!(s.kernel.slots.untracked(&BOARD_STATE).settings.gitlab.load, gitlab::Load::Idle) {
+        return false;
+    }
+    if server(s).is_none() {
+        return false;
+    }
+    dispatch_gitlab(s, gitlab::Event::LoadRequested, tx);
+    true
+}
+
+/// Steps the GitLab connections state machine and executes any returned async effect.
+pub fn dispatch_gitlab(s: &mut App, event: gitlab::Event, tx: &mut Tx) {
+    let focus = match &event {
+        gitlab::Event::OpenAdd => Some("board-gitlab-add-name"),
+        gitlab::Event::OpenRename { .. } => Some("board-gitlab-rename-input"),
+        gitlab::Event::OpenReplaceToken { .. } => Some("board-gitlab-token-input"),
+        _ => None,
+    };
+    let effect = gitlab::step(&mut s.kernel.slots.get_mut(&BOARD_STATE).settings.gitlab, event);
+    if let Some(key) = focus {
+        tx.focus_when_shown(key, false);
+    }
+    tx.instant();
+    let Some(effect) = effect else { return };
+    let key = crate::servers::runtime::active(s).clone();
+    let started = match (server(s), &effect) {
+        (Some(server), gitlab::Effect::Fetch) => spawn(
+            s,
+            "board-gitlab-list",
+            Box::pin(async move { BgResult::GitLabList { server: key, res: server.gitlab_connections().await } }),
+        ),
+        (Some(server), gitlab::Effect::Create { name, url, token }) => {
+            let (name, url, token) = (name.clone(), url.clone(), token.clone());
+            spawn(
+                s,
+                "board-gitlab-create",
+                Box::pin(async move {
+                    BgResult::GitLabSaved { server: key, res: server.create_gitlab_connection(&name, &url, &token).await }
+                }),
+            )
+        }
+        (Some(server), gitlab::Effect::Rename { id, name }) => {
+            let (id, name) = (id.clone(), name.clone());
+            spawn(
+                s,
+                "board-gitlab-rename",
+                Box::pin(async move {
+                    BgResult::GitLabSaved {
+                        server: key,
+                        res: server.update_gitlab_connection(&id, json!({ "name": name })).await,
+                    }
+                }),
+            )
+        }
+        (Some(server), gitlab::Effect::ReplaceToken { id, token }) => {
+            let (id, token) = (id.clone(), token.clone());
+            spawn(
+                s,
+                "board-gitlab-token",
+                Box::pin(async move {
+                    BgResult::GitLabSaved {
+                        server: key,
+                        res: server.update_gitlab_connection(&id, json!({ "token": token })).await,
+                    }
+                }),
+            )
+        }
+        (Some(server), gitlab::Effect::Remove { id }) => {
+            let id = id.clone();
+            spawn(
+                s,
+                "board-gitlab-remove",
+                Box::pin(async move {
+                    let res = server.delete_gitlab_connection(&id).await;
+                    BgResult::GitLabRemoved { server: key, id, res }
+                }),
+            )
+        }
+        (None, _) => false,
+    };
+    if !started {
+        let msg = opencode_i18n::t!("board.settings.gitlabUnreachable").to_owned();
+        let revert = match effect {
+            gitlab::Effect::Fetch => gitlab::Event::Loaded(Err(msg)),
+            gitlab::Effect::Create { .. } | gitlab::Effect::Rename { .. } | gitlab::Effect::ReplaceToken { .. } => {
+                gitlab::Event::Saved(Err(msg))
+            }
+            gitlab::Effect::Remove { id } => gitlab::Event::Removed { id, res: Err(msg) },
+        };
+        gitlab::step(&mut s.kernel.slots.get_mut(&BOARD_STATE).settings.gitlab, revert);
+    }
+}
+
+/// Extracts the server's human-readable explanation for inline display without exposing tokens.
+fn gitlab_error_message(wire: &WireError) -> String {
+    if let Some(msg) = wire.message() {
+        return msg.to_owned();
+    }
+    match &wire.kind {
+        WireKind::Unreachable(_) => opencode_i18n::t!("board.settings.gitlabUnreachable").to_owned(),
+        WireKind::TimedOut => opencode_i18n::t!("board.settings.gitlabTimedOut").to_owned(),
+        WireKind::Tls(msg) => msg.clone(),
+        other => other.to_string(),
+    }
+}
+
 /// Forgets the settings read, so the next visit to the page reads them again.
 pub fn forget_settings(s: &mut App) {
     let settings = &mut s.kernel.slots.get_mut(&BOARD_STATE).settings;
@@ -262,6 +384,8 @@ pub fn forget_settings(s: &mut App) {
     settings.scope = None;
     settings.wiki = None;
     settings.wiki_failed = false;
+    settings.gitlab = gitlab::State::default();
+    settings.scroll = SettingsScroll::Idle;
 }
 
 fn apply(s: &mut App, msg: BgResult, tx: &mut Tx) -> bool {
@@ -365,6 +489,40 @@ fn apply(s: &mut App, msg: BgResult, tx: &mut Tx) -> bool {
                     }
                 }
             }
+            tx.instant();
+            true
+        }
+        BgResult::GitLabList { server, res } => {
+            if !crate::servers::runtime::same_peer_key(&server, crate::servers::runtime::active(s)) {
+                return false;
+            }
+            let mapped = res.map_err(|w| gitlab_error_message(&w));
+            gitlab::step(&mut s.kernel.slots.get_mut(&BOARD_STATE).settings.gitlab, gitlab::Event::Loaded(mapped));
+            tx.instant();
+            true
+        }
+        BgResult::GitLabSaved { server, res } => {
+            if !crate::servers::runtime::same_peer_key(&server, crate::servers::runtime::active(s)) {
+                return false;
+            }
+            let mapped = res.map_err(|w| gitlab_error_message(&w));
+            gitlab::step(&mut s.kernel.slots.get_mut(&BOARD_STATE).settings.gitlab, gitlab::Event::Saved(mapped));
+            tx.instant();
+            true
+        }
+        BgResult::GitLabRemoved { server, id, res } => {
+            if !crate::servers::runtime::same_peer_key(&server, crate::servers::runtime::active(s)) {
+                return false;
+            }
+            let mapped = match res {
+                Ok(()) => Ok(()),
+                Err(wire) => {
+                    let msg = gitlab_error_message(&wire);
+                    crate::status_toast::failed_wire(s, opencode_i18n::t!("board.settings.gitlabRemoveFailed"), &wire);
+                    Err(msg)
+                }
+            };
+            gitlab::step(&mut s.kernel.slots.get_mut(&BOARD_STATE).settings.gitlab, gitlab::Event::Removed { id, res: mapped });
             tx.instant();
             true
         }

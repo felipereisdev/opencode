@@ -136,6 +136,36 @@ impl TaskUsage {
     }
 }
 
+/// The forge that hosts a pull or merge request. Rows saved without `host` are GitHub.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TaskHost {
+    #[default]
+    GitHub,
+    GitLab,
+}
+
+impl TaskHost {
+    pub fn parse(s: &str) -> Self {
+        match s {
+            "gitlab" => Self::GitLab,
+            _ => Self::GitHub,
+        }
+    }
+
+    pub const fn is_gitlab(self) -> bool {
+        matches!(self, Self::GitLab)
+    }
+}
+
+/// A saved GitLab instance connection for publishing board tasks. The token is never returned.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GitLabConnection {
+    pub id: String,
+    pub name: String,
+    pub url: String,
+    pub username: String,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct TaskInfo {
     pub id: String,
@@ -158,6 +188,8 @@ pub struct TaskInfo {
     pub pull_number: Option<u64>,
     /// The pull request opened as a draft: QA reported a blocker, or Jev doubted it.
     pub pull_draft: bool,
+    /// The forge hosting the pull or merge request. Absent on the wire means GitHub.
+    pub pull_host: TaskHost,
     pub error: Option<String>,
     /// The model this task's stages run with; `None` follows the board's settings.
     pub model: Option<ModelRef>,
@@ -362,6 +394,7 @@ pub fn parse_task(v: &Value) -> Option<TaskInfo> {
         pull_request: pr.and_then(|p| string(p, "url")),
         pull_number: pr.and_then(|p| p.get("number")).and_then(Value::as_u64),
         pull_draft: pr.and_then(|p| p.get("draft")).and_then(Value::as_bool).unwrap_or(false),
+        pull_host: pr.and_then(|p| p["host"].as_str()).map(TaskHost::parse).unwrap_or_default(),
         error: string(v, "error"),
         model: v.get("model").filter(|m| m.is_object()).map(ModelRef::parse).filter(|m| !m.is_empty()),
         describe: v.get("describe").and_then(|d| match d.get("state").and_then(Value::as_str) {
@@ -579,4 +612,20 @@ pub struct WikiSettings {
 pub fn parse_wiki_settings(v: &Value) -> WikiSettings {
     let v = v.get("data").filter(|d| d.is_object()).unwrap_or(v);
     WikiSettings { auto_curate: v.get("autoCurate").and_then(Value::as_bool).unwrap_or(false) }
+}
+
+/// Parses one `Task.GitLabConnection`, unwrapping `{ data: ... }`.
+pub fn parse_gitlab_connection(v: &Value) -> Option<GitLabConnection> {
+    let v = v.get("data").filter(|d| d.is_object()).unwrap_or(v);
+    Some(GitLabConnection {
+        id: string(v, "id")?,
+        name: string(v, "name").unwrap_or_default(),
+        url: string(v, "url")?,
+        username: string(v, "username").unwrap_or_default(),
+    })
+}
+
+/// Parses `{ data: Task.GitLabConnection[] }` (or a bare array).
+pub fn parse_gitlab_connections(v: &Value) -> Vec<GitLabConnection> {
+    items(v).iter().filter_map(parse_gitlab_connection).collect()
 }

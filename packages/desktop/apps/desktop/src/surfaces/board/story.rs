@@ -2,8 +2,8 @@
 //! with `--scene board --snap`.
 
 use opencode_kit::model::{
-    SubtaskState, TaskAttachment, TaskAuthor, TaskComment, TaskInfo, TaskKind, TaskMode, TaskRun, TaskSizing, TaskStage, TaskStageState as S,
-    TaskStatus, TaskSubtask, TaskUsage, Tokens,
+    GitLabConnection, SubtaskState, TaskAttachment, TaskAuthor, TaskComment, TaskHost, TaskInfo, TaskKind, TaskMode, TaskRun, TaskSizing,
+    TaskStage, TaskStageState as S, TaskStatus, TaskSubtask, TaskUsage, Tokens,
 };
 use opencode_kit::servers::ServerKey;
 
@@ -31,6 +31,7 @@ fn task(id: &str, title: &str, project: (&str, &str), status: TaskStatus, stage:
         pull_request: (status == TaskStatus::Done).then(|| "https://github.com/acme/lumen/pull/412".to_owned()),
         pull_number: (status == TaskStatus::Done).then_some(412),
         pull_draft: false,
+        pull_host: TaskHost::GitHub,
         error: (status == TaskStatus::Failed).then(|| "The review stage failed: tests still fail in checkout.test.ts".to_owned()),
         model: None,
         describe: None,
@@ -70,6 +71,7 @@ pub(in crate::surfaces) fn setup_default(s: &mut App) {
         task("tsk_f", "Retry webhook deliveries with backoff", pick(1), T::Failed, Some(TaskStage::Review), [S::Succeeded, S::Succeeded, S::Failed, S::Pending]),
         task("tsk_g", "Show branch name in the session header", pick(0), T::AwaitingPublish, None, [S::Succeeded; 4]),
         task("tsk_h", "Remove the legacy onboarding flow", pick(1), T::Done, None, [S::Succeeded; 4]),
+        task("tsk_k", "Export pipeline metrics to Prometheus", pick(0), T::Done, None, [S::Succeeded; 4]),
         task("tsk_i", "Rename the health check endpoint", pick(0), T::Running, None, [S::Pending; 4]),
     ];
     for task in &mut tasks {
@@ -90,6 +92,11 @@ pub(in crate::surfaces) fn setup_default(s: &mut App) {
             "tsk_i" => usage(0.0, 15_800, 3_600, 4_200, 39_900, 700),
             _ => None,
         };
+    }
+    if let Some(task) = tasks.iter_mut().find(|t| t.id == "tsk_k") {
+        task.pull_host = TaskHost::GitLab;
+        task.pull_number = Some(18);
+        task.pull_request = Some("https://gitlab.example.com/acme/api/-/merge_requests/18".to_owned());
     }
     if let Some(task) = tasks.iter_mut().find(|t| t.id == "tsk_i") {
         task.run = Some(TaskRun::Direct);
@@ -299,6 +306,7 @@ pub(in crate::surfaces) fn setup_settings(s: &mut App) {
         jev_key: false,
     });
     st.settings.wiki = Some(opencode_kit::model::WikiSettings { auto_curate: false });
+    st.settings.gitlab.load = super::gitlab::Load::Loaded(Vec::new());
     crate::session::meta::flags::set_fixture(s, None, "wiki_proactive", true);
     s.open_settings_at(opencode_feature_settings::pages::Page::Plugin(super::source::SETTINGS_PAGE.to_owned()));
 }
@@ -379,6 +387,118 @@ pub(in crate::surfaces) fn setup_detail_tokens(s: &mut App) {
         );
     }
     open_other(s, "tsk_d");
+}
+
+/// The page of a published GitLab task: shows `!18` and "Open merge request".
+pub(in crate::surfaces) fn setup_detail_gitlab(s: &mut App) {
+    setup_detail(s, super::Tab::Description);
+    let st = s.kernel.slots.get_mut(&BOARD_STATE);
+    if let Some(task) = st.tasks.iter_mut().find(|t| t.id == "tsk_k") {
+        task.description = Some(
+            "## Goal\n\nExpose per-stage pipeline durations and failure counts on `/metrics` so Prometheus can scrape the runner.\n\n## Acceptance criteria\n\n- [x] Histogram `pipeline_stage_duration_seconds` labelled by stage.\n- [x] Counter `pipeline_stage_failures_total` incremented on failure.\n- [x] Merge request `!18` opened on `gitlab.example.com`."
+                .to_owned(),
+        );
+    }
+    open_other(s, "tsk_k");
+}
+
+fn gitlab_conn(id: &str, name: &str, url: &str, username: &str) -> GitLabConnection {
+    GitLabConnection { id: id.to_owned(), name: name.to_owned(), url: url.to_owned(), username: username.to_owned() }
+}
+
+fn setup_settings_gitlab(s: &mut App, connections: Vec<GitLabConnection>, editor: super::gitlab::Editor) {
+    setup_settings(s);
+    let st = s.kernel.slots.get_mut(&BOARD_STATE);
+    st.settings.gitlab.load = super::gitlab::Load::Loaded(connections);
+    st.settings.gitlab.editor = editor;
+    st.settings.scroll = super::SettingsScroll::GitLab;
+}
+
+/// Settings › Board › GitLab with no saved connections.
+pub(in crate::surfaces) fn setup_settings_gitlab_empty(s: &mut App) {
+    setup_settings_gitlab(s, Vec::new(), super::gitlab::Editor::Closed);
+}
+
+/// Settings › Board › GitLab with one saved connection.
+pub(in crate::surfaces) fn setup_settings_gitlab_one(s: &mut App) {
+    setup_settings_gitlab(
+        s,
+        vec![gitlab_conn("glc_1", "Client Alpha", "https://gitlab.alpha.example", "alice")],
+        super::gitlab::Editor::Closed,
+    );
+}
+
+/// Settings › Board › GitLab with multiple saved connections (SaaS, subpath/port, internal).
+pub(in crate::surfaces) fn setup_settings_gitlab_many(s: &mut App) {
+    setup_settings_gitlab(
+        s,
+        vec![
+            gitlab_conn("glc_1", "GitLab.com", "https://gitlab.com", "dev-ops"),
+            gitlab_conn("glc_2", "Work Self-Hosted", "https://git.corp.example:8443/gitlab", "a.silva"),
+            gitlab_conn("glc_3", "Client Beta Internal", "https://gitlab.beta-internal.example", "release-bot"),
+        ],
+        super::gitlab::Editor::Closed,
+    );
+}
+
+/// Settings › Board › GitLab with the Add form testing a token over http://.
+pub(in crate::surfaces) fn setup_settings_gitlab_testing(s: &mut App) {
+    setup_settings_gitlab(
+        s,
+        vec![gitlab_conn("glc_1", "Client Alpha", "https://gitlab.alpha.example", "alice")],
+        super::gitlab::Editor::Adding(Box::new(super::gitlab::AddDraft {
+            name: rune::TextEdit::new("Local GitLab"),
+            url: rune::TextEdit::new("http://gitlab.local:8080"),
+            token: rune::TextEdit::new("glpat-example-redacted"),
+            submit: super::gitlab::Submit::Testing,
+        })),
+    );
+}
+
+/// Settings › Board › GitLab with the Add form showing the unencrypted http:// warning while editing.
+pub(in crate::surfaces) fn setup_settings_gitlab_http(s: &mut App) {
+    setup_settings_gitlab(
+        s,
+        Vec::new(),
+        super::gitlab::Editor::Adding(Box::new(super::gitlab::AddDraft {
+            name: rune::TextEdit::new("Internal Mirror"),
+            url: rune::TextEdit::new("http://gitlab.internal.example:8080"),
+            token: rune::TextEdit::new("glpat-example-redacted"),
+            submit: super::gitlab::Submit::Editing,
+        })),
+    );
+}
+
+/// Settings › Board › GitLab with the Add form showing a refused token error inline.
+pub(in crate::surfaces) fn setup_settings_gitlab_refused(s: &mut App) {
+    setup_settings_gitlab(
+        s,
+        vec![gitlab_conn("glc_1", "Client Alpha", "https://gitlab.alpha.example", "alice")],
+        super::gitlab::Editor::Adding(Box::new(super::gitlab::AddDraft {
+            name: rune::TextEdit::new("Work GitLab"),
+            url: rune::TextEdit::new("https://gitlab.work.example"),
+            token: rune::TextEdit::new("glpat-invalid-example"),
+            submit: super::gitlab::Submit::Error(
+                "The GitLab token was refused. Check that it is valid and has the api scope.".to_owned(),
+            ),
+        })),
+    );
+}
+
+/// Settings › Board › GitLab with the Add form showing an unreachable host / VPN error inline.
+pub(in crate::surfaces) fn setup_settings_gitlab_unreachable(s: &mut App) {
+    setup_settings_gitlab(
+        s,
+        Vec::new(),
+        super::gitlab::Editor::Adding(Box::new(super::gitlab::AddDraft {
+            name: rune::TextEdit::new("Corporate GitLab"),
+            url: rune::TextEdit::new("https://git.corp.example"),
+            token: rune::TextEdit::new("glpat-example-redacted"),
+            submit: super::gitlab::Submit::Error(
+                "Could not reach https://git.corp.example. Check the address, VPN connection, or network settings.".to_owned(),
+            ),
+        })),
+    );
 }
 
 fn open_other(s: &mut App, id: &str) {

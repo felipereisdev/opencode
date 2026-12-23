@@ -58,6 +58,19 @@ fn bar_ink(p: &Pal, state: TaskStageState, waiting: bool) -> Color {
     }
 }
 
+pub(super) fn pull_reference(task: &TaskInfo) -> Option<String> {
+    let number = task.pull_number?;
+    Some(if task.pull_host.is_gitlab() { format!("!{number}") } else { format!("#{number}") })
+}
+
+pub(super) fn open_pr_label(task: &TaskInfo) -> &'static str {
+    if task.pull_host.is_gitlab() { t!("board.action.openMr") } else { t!("board.action.openPr") }
+}
+
+fn published_draft_label(task: &TaskInfo) -> &'static str {
+    if task.pull_host.is_gitlab() { t!("board.stage.publishedDraftMr") } else { t!("board.stage.publishedDraft") }
+}
+
 /// The status trail: what the task is doing, how many stages are done, and one bar per stage. A queued task
 /// that waits for another names it; a direct run has no stages, so it shows only its status.
 pub(super) fn trail(p: &Pal, task: &TaskInfo, waiting_for: Option<&TaskInfo>) -> El {
@@ -66,7 +79,7 @@ pub(super) fn trail(p: &Pal, task: &TaskInfo, waiting_for: Option<&TaskInfo>) ->
             TaskStatus::Queued if waiting_for.is_some() => {
                 [t!("board.status.waitingFor"), " ", waiting_for.map_or("", |dep| dep.title.as_str())].concat()
             }
-            TaskStatus::Done if task.pull_draft => t!("board.stage.publishedDraft").to_owned(),
+            TaskStatus::Done if task.pull_draft => published_draft_label(task).to_owned(),
             TaskStatus::Done => t!("board.stage.published").to_owned(),
             status => format!("{} · {}", t!("board.run.directStatus"), status_label(status)),
         };
@@ -94,7 +107,7 @@ pub(super) fn trail(p: &Pal, task: &TaskInfo, waiting_for: Option<&TaskInfo>) ->
         (TaskStatus::Running | TaskStatus::Failed, Some(stage)) => {
             [stage_label(stage), " · ", status_label(task.status)].concat()
         }
-        (TaskStatus::Done, _) if task.pull_draft => t!("board.stage.publishedDraft").to_owned(),
+        (TaskStatus::Done, _) if task.pull_draft => published_draft_label(task).to_owned(),
         (TaskStatus::Done, _) => t!("board.stage.published").to_owned(),
         (status, _) => status_label(status).to_owned(),
     };
@@ -223,11 +236,7 @@ fn facts(p: &Pal, task: &TaskInfo, mut lines: El) -> El {
         }
         _ => {}
     }
-    let reference = match (&task.pull_number, &task.branch) {
-        (Some(number), _) => Some(format!("#{number}")),
-        (None, Some(branch)) => Some(branch.clone()),
-        _ => None,
-    };
+    let reference = pull_reference(task).or_else(|| task.branch.clone());
     if let Some(reference) = reference {
         lines = lines.child(text(reference).font(MONO).color(p.muted).w_full().truncate());
     }
@@ -282,13 +291,14 @@ pub fn compact(s: &App, p: &Pal, task: &TaskInfo, waiting_for: Option<&TaskInfo>
             _ => control.grow(1.0).center(),
         }
     });
+    let open_label = open_pr_label(task);
     let pr = task.pull_request.clone().map(|url| {
         let open = move |_: &mut App, tx: &mut Tx| super::open_pr(&url, tx);
         let key = format!("board-pr-{id}");
         if action.is_some() {
-            return compact::icon_button(p, &key, &ic::ARROW_UP_RIGHT, t!("board.action.openPr"), open);
+            return compact::icon_button(p, &key, &ic::ARROW_UP_RIGHT, open_label, open);
         }
-        button(t!("board.action.openPr"), ButtonVariant::Neutral)
+        button(open_label, ButtonVariant::Neutral)
             .icon(&ic::ARROW_UP_RIGHT)
             .on_press(open)
             .build(&kit(p))
@@ -349,15 +359,16 @@ pub fn view(s: &App, p: &Pal, task: &TaskInfo, waiting_for: Option<&TaskInfo>, p
     actions = actions.child(spacer());
     actions = actions.children(counts(p, task));
     if let Some(url) = task.pull_request.clone() {
+        let open_label = open_pr_label(task);
         actions = actions.child(
             IconButton::new(&ic::ARROW_UP_RIGHT)
                 .variant(IconButtonVariant::GhostMuted)
                 .control_size(ControlSize::Small)
-                .label(t!("board.action.openPr"))
+                .label(open_label)
                 .on_press(move |_: &mut App, tx: &mut Tx| super::open_pr(&url, tx))
                 .build(k)
                 .key(format!("board-pr-{id}"))
-                .help(t!("board.action.openPr"))
+                .help(open_label)
                 .cursor(Cursor::Pointer),
         );
     }
