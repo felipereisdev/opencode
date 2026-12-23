@@ -1,5 +1,6 @@
 import fs from "fs/promises"
 import path from "path"
+import { resolveRipgrep } from "../../cli/script/ripgrep"
 import { leaksCredentials } from "../test/fixture/credentials"
 import { tmpdir } from "../test/fixture/tmpdir"
 
@@ -16,6 +17,16 @@ const singleProcess =
       arg.startsWith("--parallel") ||
       arg.startsWith("--shards"),
   )
+
+// Tests search with a real rg and can't download one (their network is blocked), so a machine without it gets the
+// pinned release here. Offline, the tests that need it fail by themselves.
+const ripgrep = Bun.which("rg")
+  ? undefined
+  : await resolveRipgrep({ os: process.platform, arch: process.arch }).catch((error) => {
+      console.warn(`No rg on PATH, and it could not be downloaded: ${error}`)
+      return undefined
+    })
+const pathName = Object.keys(process.env).find((name) => name.toUpperCase() === "PATH") ?? "PATH"
 
 async function createIsolatedEnv(prefix: string) {
   const directory = await tmpdir(prefix)
@@ -35,6 +46,9 @@ async function createIsolatedEnv(prefix: string) {
     OPENCODE_CONFIG: undefined,
     OPENCODE_CONFIG_CONTENT: undefined,
     TMPDIR: temporary,
+    ...(ripgrep
+      ? { [pathName]: [process.env[pathName], path.dirname(ripgrep.path)].filter(Boolean).join(path.delimiter) }
+      : {}),
     ...(process.platform === "win32" ? { USERPROFILE: home, TMP: temporary, TEMP: temporary } : {}),
   }
 
