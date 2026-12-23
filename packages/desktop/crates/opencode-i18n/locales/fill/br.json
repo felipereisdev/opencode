@@ -193,6 +193,8 @@
   "board.settings.saveKey": "Salvar chave",
   "board.settings.scope": "Vale para",
   "board.settings.scopeHint": "Escolha um projeto para dar a ele modelos próprios. Num projeto, um papel vazio herda a configuração de todos os projetos.",
+  "board.settings.wikiModel": "Modelo do agente da wiki",
+  "board.settings.wikiModelHint": "Lê cada tarefa concluída e propõe o que a wiki deve guardar ou corrigir. Vazio usa o modelo do plano.",
   "board.settings.title": "Quadro",
   "board.stage.implement": "Implementar",
   "board.stage.plan": "Planejar",

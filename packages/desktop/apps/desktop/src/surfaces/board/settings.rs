@@ -100,6 +100,11 @@ fn global_rows(s: &App, p: &Pal, value: &BoardSettings) -> Vec<El> {
         model_change("describeModel".to_owned()),
     );
     rows.push(setting(p, "board-settings-describe-model", t!("board.settings.describeModel"), t!("board.settings.describeModelHint"), describe));
+    if super::super::wiki::proactive(s) {
+        let key = "board-settings-wiki-model";
+        let wiki = super::models::picker(s, p, key, value.wiki_model.as_ref(), t!("board.model.plan"), model_change("wikiModel".to_owned()));
+        rows.push(setting(p, key, t!("board.settings.wikiModel"), t!("board.settings.wikiModelHint"), wiki));
+    }
     rows
 }
 
@@ -126,6 +131,12 @@ fn project_rows(s: &App, p: &Pal, global: &BoardSettings, id: &str, project: &Pr
     let key = "board-settings-project-describe-model";
     let control = override_control(s, p, key, project.describe_model.as_ref(), &none, id, "describeModel".to_owned());
     rows.push(setting(p, key, t!("board.settings.describeModel"), t!("board.settings.projectHint"), control));
+    if super::super::wiki::proactive(s) {
+        let none = inherited(s, global.wiki_model.as_ref(), t!("board.model.plan"));
+        let key = "board-settings-project-wiki-model";
+        let control = override_control(s, p, key, project.wiki_model.as_ref(), &none, id, "wikiModel".to_owned());
+        rows.push(setting(p, key, t!("board.settings.wikiModel"), t!("board.settings.projectHint"), control));
+    }
     rows
 }
 

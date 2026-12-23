@@ -944,6 +944,8 @@
   "board.settings.models": "Models by stage",
   "board.settings.describeModel": "Functional description model",
   "board.settings.describeModelHint": "Writes the functional description from the task's notes. Empty uses the plan's model.",
+  "board.settings.wikiModel": "Wiki agent model",
+  "board.settings.wikiModelHint": "Reads each finished task and proposes what the wiki should keep or correct. Empty uses the plan's model.",
   "board.settings.autopilot": "Autopilot",
   "board.settings.jevKey": "Jev key",
   "board.settings.jevKeyHint": "Optional. With a key, Jev answers the agents' questions, sizes tasks and checks plans and pull requests on the way. The key is tested before it is saved.",

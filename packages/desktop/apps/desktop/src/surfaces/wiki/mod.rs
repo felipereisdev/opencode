@@ -56,6 +56,11 @@ pub enum Mode {
     Deleted,
 }
 
+/// Whether the server keeps the wiki up to date by itself (its `wiki_proactive` flag).
+pub(in crate::surfaces) fn proactive(s: &App) -> bool {
+    crate::session::meta::flags::server_flag_state(s, crate::servers::runtime::active(s), "wiki_proactive") == Some(true)
+}
+
 /// Where a list of versions stands.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Versions {
