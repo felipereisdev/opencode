@@ -4496,6 +4496,7 @@ declare module "opencode:plugin" {
     directory: string
     title: string
     description?: string
+    kind?: TaskKind
     model?: ModelRef
     status: TaskStatus
     stage?: TaskStage
@@ -4521,6 +4522,8 @@ declare module "opencode:plugin" {
       updated: number
     }
   }
+
+  export type TaskKind = "feature" | "improvement" | "bug"
 
   export type TaskMode = "direct" | "split"
 
@@ -5844,6 +5847,7 @@ declare module "opencode:plugin" {
           directory: string
           title: string
           description?: string
+          kind?: TaskKind
           model?: ModelRef
           describe?: boolean
           dependsOn?: TaskID[]
@@ -5902,6 +5906,7 @@ declare module "opencode:plugin" {
           taskID: string
           title?: string
           description?: string
+          kind?: TaskKind | null
           position?: number
           model?: ModelRef | null
           dependsOn?: TaskID[]

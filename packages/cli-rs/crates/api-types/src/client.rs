@@ -1901,6 +1901,9 @@ pub fn experimental_task_create(input: &ExperimentalTaskCreateInput) -> Call<Exp
     if let Some(value) = &input.description {
         call.field("description", value);
     }
+    if let Some(value) = &input.kind {
+        call.field("kind", value);
+    }
     if let Some(value) = &input.model {
         call.field("model", value);
     }
@@ -1939,6 +1942,9 @@ pub fn experimental_task_update(input: &ExperimentalTaskUpdateInput) -> Call<Exp
     }
     if let Some(value) = &input.description {
         call.field("description", value);
+    }
+    if let Some(value) = &input.kind {
+        call.field("kind", value);
     }
     if let Some(value) = &input.position {
         call.field("position", value);
@@ -4004,6 +4010,7 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
                 directory: field(input, "directory")?,
                 title: field(input, "title")?,
                 description: field(input, "description")?,
+                kind: field(input, "kind")?,
                 model: field(input, "model")?,
                 describe: field(input, "describe")?,
                 depends_on: field(input, "dependsOn")?,
@@ -4021,6 +4028,7 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
                 task_id: field(input, "taskID")?,
                 title: field(input, "title")?,
                 description: field(input, "description")?,
+                kind: field(input, "kind")?,
                 position: field(input, "position")?,
                 model: field(input, "model")?,
                 depends_on: field(input, "dependsOn")?,

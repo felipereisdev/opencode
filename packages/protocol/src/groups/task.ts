@@ -66,7 +66,7 @@ export const TaskEndpoints = [
     payload: UpdatePayload,
     success,
     error: errors,
-  }).annotateMerge(annotations("update", "Update task", "Change a task's title, description or position.")),
+  }).annotateMerge(annotations("update", "Update task", "Change a task's title, description, kind or position.")),
   HttpApiEndpoint.post("task.start", "/api/experimental/task/:taskID/start", {
     params,
     payload: StartPayload,

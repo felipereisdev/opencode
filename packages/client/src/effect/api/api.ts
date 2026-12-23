@@ -2699,6 +2699,7 @@ export type ExperimentalTaskCreateInput = {
   readonly directory: string
   readonly title: string
   readonly description?: string | undefined
+  readonly kind?: Task.Kind | undefined
   readonly model?: Model.Ref | undefined
   readonly describe?: boolean | undefined
   readonly dependsOn?: ReadonlyArray<Task.ID> | undefined
@@ -2724,6 +2725,7 @@ export type ExperimentalTaskUpdateInput = {
   readonly taskID: Task.ID
   readonly title?: string | undefined
   readonly description?: string | undefined
+  readonly kind?: Task.Kind | null | undefined
   readonly position?: number | undefined
   readonly model?: Model.Ref | null | undefined
   readonly dependsOn?: ReadonlyArray<Task.ID> | undefined
