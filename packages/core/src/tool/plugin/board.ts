@@ -208,12 +208,13 @@ export const Plugin = {
         })
         editor.add({
           name: "task_start",
-          description: "Queue a task in To do, or retry a failed one from the stage that failed.",
-          input: Schema.Struct({ id: Task.ID }),
+          description:
+            "Queue a task in To do, or retry a failed one. run orchestrated (the default) uses plan, implement, review and QA; run direct solves the task without those stages.",
+          input: Schema.Struct({ id: Task.ID, run: Task.Run.pipe(optional) }),
           output: TaskView,
           options,
           execute: (input) =>
-            tasks.start(input.id).pipe(
+            tasks.start(input.id, { run: input.run }).pipe(
               Effect.map((task) => ({ output: view(task), content: `Started ${line(task)}` })),
               Effect.mapError(failure),
             ),

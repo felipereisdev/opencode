@@ -154,7 +154,7 @@
 "experimental.task.list":{"directory":"s1"},
 "experimental.task.get":{"taskID":"s0"},
 "experimental.task.update":{"taskID":"s0","title":"s0","description":"s0","position":2,"model":{"id":"s2","providerID":"s2","variant":"s2"}},
-"experimental.task.start":{"taskID":"s0"},
+"experimental.task.start":{"taskID":"s0","run":"orchestrated"},
 "experimental.task.approve":{"taskID":"s0"},
 "experimental.task.stop":{"taskID":"s0"},
 "experimental.task.delete":{"taskID":"s0"},

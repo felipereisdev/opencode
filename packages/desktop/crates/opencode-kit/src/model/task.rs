@@ -116,6 +116,8 @@ pub struct TaskInfo {
     pub describe: Option<TaskDescribe>,
     /// Whether the task runs directly or split into subtasks, and who chose; `None` until it is planned.
     pub sizing: Option<TaskSizing>,
+    /// How Start ran the task. `None` until it starts; treat a missing value as orchestrated.
+    pub run: Option<TaskRun>,
     /// The plan as the planning agent wrote it (Markdown).
     pub plan: Option<String>,
     /// The plan's subtasks, in order; empty unless the task is split.
@@ -136,6 +138,23 @@ pub enum TaskDescribe {
 pub enum TaskMode {
     Direct,
     Split,
+}
+
+/// How Start runs the task: the stage pipeline, or one Session that solves it directly.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TaskRun {
+    Orchestrated,
+    Direct,
+}
+
+impl TaskRun {
+    pub fn parse(s: &str) -> Option<Self> {
+        Some(match s {
+            "orchestrated" => Self::Orchestrated,
+            "direct" => Self::Direct,
+            _ => return None,
+        })
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -260,6 +279,7 @@ pub fn parse_task(v: &Value) -> Option<TaskInfo> {
             _ => None,
         }),
         sizing: v.get("sizing").and_then(parse_sizing),
+        run: v.get("run").and_then(Value::as_str).and_then(TaskRun::parse),
         plan: string(v, "plan").filter(|p| !p.trim().is_empty()),
         subtasks: v.get("subtasks").and_then(Value::as_array).map(|list| list.iter().filter_map(parse_subtask).collect()).unwrap_or_default(),
         comments: v.get("comments").and_then(Value::as_u64).unwrap_or(0),

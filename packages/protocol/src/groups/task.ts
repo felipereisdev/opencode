@@ -22,6 +22,9 @@ export type CreatePayload = typeof CreatePayload.Type
 export const UpdatePayload = Task.UpdateInput.annotate({ identifier: "Task.UpdatePayload" })
 export type UpdatePayload = typeof UpdatePayload.Type
 
+export const StartPayload = Task.StartInput.annotate({ identifier: "Task.StartPayload" })
+export type StartPayload = typeof StartPayload.Type
+
 export const CommentPayload = Task.CommentInput.annotate({ identifier: "Task.CommentPayload" })
 export type CommentPayload = typeof CommentPayload.Type
 
@@ -66,13 +69,14 @@ export const TaskEndpoints = [
   }).annotateMerge(annotations("update", "Update task", "Change a task's title, description or position.")),
   HttpApiEndpoint.post("task.start", "/api/experimental/task/:taskID/start", {
     params,
+    payload: StartPayload,
     success,
     error: errors,
   }).annotateMerge(
     annotations(
       "start",
       "Start task",
-      "Queue a task. It gets its own worktree on a new branch and one Session that runs plan, implement, review and QA. A failed task retries from the stage that failed.",
+      "Queue a task. Orchestrated (the default) gives it its own worktree on a new branch and one Session that runs plan, implement, review and QA. Direct skips those stages: one Session solves what the task asks. A failed task retries the run it already chose.",
     ),
   ),
   HttpApiEndpoint.post("task.approve", "/api/experimental/task/:taskID/approve", {

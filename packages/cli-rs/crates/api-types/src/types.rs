@@ -12542,6 +12542,14 @@ pub struct TaskSizing {
 }
 
 literal_enum! {
+/// `Task.Run`
+TaskRun {
+    Orchestrated => "orchestrated",
+    Direct => "direct",
+}
+}
+
+literal_enum! {
 /// `Task.SubtaskState`
 TaskSubtaskState {
     Pending => "pending",
@@ -12600,6 +12608,8 @@ pub struct TaskInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sizing: Option<TaskSizing>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<TaskRun>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plan: Option<String>,
     pub subtasks: Vec<TaskSubtask>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -12647,6 +12657,7 @@ pub type ExperimentalTaskUpdateOutput = TaskInfo;
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ExperimentalTaskStartInput {
     pub task_id: TaskID,
+    pub run: Option<TaskRun>,
 }
 
 /// Output of `Client::experimental_task_start`.

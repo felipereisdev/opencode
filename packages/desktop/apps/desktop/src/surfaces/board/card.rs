@@ -3,8 +3,9 @@
 
 use opencode_i18n::t;
 use opencode_kit::client::TaskAction;
-use opencode_kit::model::{SubtaskState, TASK_STAGES, TaskDescribe, TaskInfo, TaskStage, TaskStageState, TaskStatus};
+use opencode_kit::model::{SubtaskState, TASK_STAGES, TaskDescribe, TaskInfo, TaskRun, TaskStage, TaskStageState, TaskStatus};
 use opencode_ui::palette::{Pal, kit};
+use opencode_ui::popup::{self, Item, Menu, MenuButton as _, PopupHost as _};
 use opencode_ui::widgets::button;
 use rune::{Color, Cursor, El, TextStyle, Tx, col, el, icon, row, spacer, text};
 use rune_kit::{ButtonVariant, ControlSize, IconButton, IconButtonVariant};
@@ -55,7 +56,21 @@ fn bar_ink(p: &Pal, state: TaskStageState, waiting: bool) -> Color {
 }
 
 /// The status trail: what the task is doing, how many stages are done, and one bar per stage.
+/// A direct run has no stages, so it shows only its status.
 pub(super) fn trail(p: &Pal, task: &TaskInfo) -> El {
+    if task.run == Some(TaskRun::Direct) {
+        let label = match task.status {
+            TaskStatus::Done => t!("board.stage.published").to_owned(),
+            status => format!("{} · {}", t!("board.run.directStatus"), status_label(status)),
+        };
+        let ink = match task.status {
+            TaskStatus::Failed => p.danger,
+            TaskStatus::AwaitingPublish => p.warning,
+            TaskStatus::Done => p.success,
+            _ => p.muted,
+        };
+        return col().key(format!("board-trail-{}", task.id)).w_full().label(label.clone()).child(text(label).font(TRAIL).color(ink).truncate());
+    }
     let waiting = task.status.awaits_approval();
     let label = match (task.status, task.stage) {
         // A split task names the subtask it is on, and whether that subtask is in review.
@@ -118,11 +133,59 @@ pub(super) fn primary(task: &TaskInfo) -> Option<(&'static str, TaskAction, Butt
     })
 }
 
-pub fn view(p: &Pal, task: &TaskInfo, project: &str, busy: bool) -> El {
+/// The Start control: a dropdown that chooses orchestrated or direct. Retry keeps the run already chosen.
+pub(super) fn start_control(s: &App, p: &Pal, task: &TaskInfo, busy: bool, key: String) -> El {
+    let k = &kit(p);
+    if busy || task.status != TaskStatus::Todo {
+        let (label, action, variant) = primary(task).unwrap_or((t!("board.action.start"), TaskAction::Start, ButtonVariant::Neutral));
+        let target = task.id.clone();
+        let mut b = button(label, if busy { ButtonVariant::Loading } else { variant }).control_size(ControlSize::Small).disabled(busy);
+        if !busy {
+            b = b.on_press(move |s: &mut App, tx: &mut Tx| super::act(s, &target, action, tx));
+        }
+        return b.build(k).key(key).cursor(if busy { Cursor::NotAllowed } else { Cursor::Pointer });
+    }
+    let anchor = key.clone();
+    let open = s.popup().open_at(&anchor);
+    let id = task.id.clone();
+    row()
+        .key(anchor.clone())
+        .role("button")
+        .label(t!("board.action.start"))
+        .expanded(open)
+        .h(28.0)
+        .px(8.0)
+        .gap(4.0)
+        .center_y()
+        .radius(6.0)
+        .border(0.5, p.border)
+        .fill(if open { p.pressed } else { Color::TRANSPARENT })
+        .hover(if open { p.pressed } else { p.layer2 })
+        .press(p.pressed)
+        .cursor(Cursor::Pointer)
+        .menu_button(anchor.clone(), move |s: &mut App, tx: &mut Tx| {
+            let menu = Menu::new(t!("board.action.start"))
+                .item(Item::new("orchestrated", t!("board.run.orchestrated")).hint(t!("board.run.orchestratedHint")))
+                .item(Item::new("direct", t!("board.run.direct")).hint(t!("board.run.directHint")));
+            let task = id.clone();
+            popup::open(s, menu, anchor.clone(), tx, move |s: &mut App, picked, tx| {
+                if let Some(run) = picked {
+                    tx.instant();
+                    super::start(s, &task, if run == "direct" { "direct" } else { "orchestrated" }, tx);
+                }
+            });
+        })
+        .child(text(t!("board.action.start")).font(TRAIL).color(p.text))
+        .child(icon(&ic::CHEVRON_DOWN, 14.0).color(p.icon_muted))
+}
+
+pub fn view(s: &App, p: &Pal, task: &TaskInfo, project: &str, busy: bool) -> El {
     let k = &kit(p);
     let id = task.id.clone();
     let mut actions = row().w_full().gap(4.0).center_y();
-    if let Some((label, action, variant)) = primary(task) {
+    if task.status == TaskStatus::Todo {
+        actions = actions.child(start_control(s, p, task, busy, format!("board-action-{id}")));
+    } else if let Some((label, action, variant)) = primary(task) {
         let target = id.clone();
         let mut b = button(label, if busy { ButtonVariant::Loading } else { variant })
             .control_size(ControlSize::Small)

@@ -15093,8 +15093,18 @@
             }
           }
         },
-        "description": "Queue a task. It gets its own worktree on a new branch and one Session that runs plan, implement, review and QA. A failed task retries from the stage that failed. Experimental: may change without compatibility guarantees.",
-        "summary": "Start task"
+        "description": "Queue a task. Orchestrated (the default) gives it its own worktree on a new branch and one Session that runs plan, implement, review and QA. Direct skips those stages: one Session solves what the task asks. A failed task retries the run it already chose. Experimental: may change without compatibility guarantees.",
+        "summary": "Start task",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Task.StartPayload"
+              }
+            }
+          },
+          "required": true
+        }
       }
     },
     "/api/experimental/task/{taskID}/approve": {
@@ -34590,6 +34600,9 @@
           "sizing": {
             "$ref": "#/components/schemas/Task.Sizing"
           },
+          "run": {
+            "$ref": "#/components/schemas/Task.Run"
+          },
           "plan": {
             "type": "string"
           },
@@ -34753,6 +34766,10 @@
         },
         "required": ["url"],
         "additionalProperties": false
+      },
+      "Task.Run": {
+        "type": "string",
+        "enum": ["orchestrated", "direct"]
       },
       "Task.Settings": {
         "type": "object",
@@ -34918,6 +34935,15 @@
           }
         },
         "required": ["plan", "implement", "review", "qa"],
+        "additionalProperties": false
+      },
+      "Task.StartPayload": {
+        "type": "object",
+        "properties": {
+          "run": {
+            "$ref": "#/components/schemas/Task.Run"
+          }
+        },
         "additionalProperties": false
       },
       "Task.Status": {

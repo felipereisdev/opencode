@@ -2080,6 +2080,7 @@ export function make(options: ClientOptions) {
             {
               method: "POST",
               path: `/api/experimental/task/${encodeURIComponent(input.taskID)}/start`,
+              body: { run: input["run"] },
               successStatus: 200,
               declaredStatuses: [400, 401, 404],
               empty: false,

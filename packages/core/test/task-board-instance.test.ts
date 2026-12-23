@@ -62,7 +62,7 @@ describe("board run, in a booted instance", () => {
             const agents = yield* Agent.Service
             const resolved = Object.fromEntries(
               yield* Effect.forEach(
-                ["board-orchestrator", "board-planner", "board-implementer", "board-reviewer", "board-qa"],
+                ["board-orchestrator", "board-direct", "board-planner", "board-implementer", "board-reviewer", "board-qa"],
                 (id) => Effect.map(agents.resolve(id), (agent) => [id, agent] as const),
               ),
             )
@@ -71,6 +71,7 @@ describe("board run, in a booted instance", () => {
           }).pipe(Effect.scoped, Effect.provide(locations.get(ref)))
 
           expect(seen.resolved["board-orchestrator"]?.mode).toBe("primary")
+          expect(seen.resolved["board-direct"]?.mode).toBe("primary")
           for (const id of ["board-planner", "board-implementer", "board-reviewer", "board-qa"])
             expect(seen.resolved[id]?.mode).toBe("subagent")
           const reviewer = seen.resolved["board-reviewer"]

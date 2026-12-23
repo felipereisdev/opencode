@@ -109,7 +109,9 @@ fn header(s: &App, p: &Pal, task: Option<&TaskInfo>, busy: bool) -> El {
                 .no_window_drag(),
         );
     }
-    if let Some((label, action, variant)) = super::card::primary(task) {
+    if task.status == TaskStatus::Todo {
+        bar = bar.child(super::card::start_control(s, p, task, busy, "board-detail-action".to_owned()).no_window_drag());
+    } else if let Some((label, action, variant)) = super::card::primary(task) {
         let id = task.id.clone();
         let mut b = button(label, if busy { ButtonVariant::Loading } else { variant }).control_size(ControlSize::Small).disabled(busy);
         if !busy {

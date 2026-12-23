@@ -451,8 +451,13 @@ pub fn create(s: &mut App, draft: Draft, title: String, description: String, tx:
 }
 
 pub fn act(s: &mut App, id: &str, action: TaskAction, tx: &mut Tx) {
+    start(s, id, action, None, tx);
+}
+
+/// Start or retry a task. `run` is `orchestrated` or `direct` on the first start; a retry keeps the run already stored.
+pub fn start(s: &mut App, id: &str, action: TaskAction, run: Option<&'static str>, tx: &mut Tx) {
     let task = id.to_owned();
-    mutate(s, Some(id.to_owned()), move |server| Box::pin(async move { server.task_action(&task, action).await.map(|_| ()) }), tx);
+    mutate(s, Some(id.to_owned()), move |server| Box::pin(async move { server.task_action_run(&task, action, run).await.map(|_| ()) }), tx);
 }
 
 pub fn delete(s: &mut App, id: &str, tx: &mut Tx) {

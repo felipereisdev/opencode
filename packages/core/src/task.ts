@@ -28,11 +28,13 @@ import {
   ProjectSettings,
   ProjectSettingsInput,
   PullRequest,
+  Run,
   Settings,
   SettingsInput,
   Stage,
   STAGES,
   Stages,
+  StartInput,
   Status,
   Subtask,
   UpdateInput,
@@ -71,11 +73,13 @@ export {
   ProjectSettings,
   ProjectSettingsInput,
   PullRequest,
+  Run,
   Settings,
   SettingsInput,
   Stage,
   STAGES,
   Stages,
+  StartInput,
   Status,
   Subtask,
   UpdateInput,
@@ -104,8 +108,8 @@ export interface Interface {
   readonly create: (input: CreateInput) => Effect.Effect<Info, InvalidError>
   readonly update: (id: ID, input: UpdateInput) => Effect.Effect<Info, NotFoundError>
   readonly remove: (id: ID) => Effect.Effect<void, NotFoundError | InvalidError>
-  /** Queues a task that has not started, or retries a failed one from the stage that failed. */
-  readonly start: (id: ID) => Effect.Effect<Info, NotFoundError | InvalidError>
+  /** Queues a task that has not started, or retries a failed one. `run` chooses orchestrated or direct on the first start. */
+  readonly start: (id: ID, input?: StartInput) => Effect.Effect<Info, NotFoundError | InvalidError>
   /** Approves the plan, which queues the remaining stages, or the result, which publishes the pull request. */
   readonly approve: (id: ID) => Effect.Effect<Info, NotFoundError | InvalidError>
   /** Stops a running task's orchestrator Session and its subagents and marks it failed, so it can be retried. */
@@ -226,6 +230,7 @@ const toInfo = (row: Row, counts: Counts = { comments: 0, attachments: 0 }): Inf
   error: row.error ?? undefined,
   describe: row.describe ?? undefined,
   sizing: row.sizing ?? undefined,
+  run: row.run ?? undefined,
   plan: row.plan ?? undefined,
   subtasks: row.subtasks ?? [],
   report: row.report ?? undefined,
@@ -336,6 +341,8 @@ export const roleModel = (models: RoleModels, role: Role, task?: Model.Ref): Mod
 
 /** The primary agent of a task's Session, and the subagent of each stage. */
 export const ORCHESTRATOR = Agent.ID.make("board-orchestrator")
+/** The primary agent of a task started in direct mode: it solves the task itself, with no stage pipeline. */
+export const DIRECT = Agent.ID.make("board-direct")
 export const ROLE_AGENTS = {
   plan: Agent.ID.make("board-planner"),
   implement: Agent.ID.make("board-implementer"),
@@ -676,8 +683,16 @@ const layer = Layer.effect(
 
     // Running ----------------------------------------------------------------------------------------------
 
-    /** Creates the task's worktree on a new branch and its orchestrator Session there, once. */
-    const workspace = Effect.fn("Task.workspace")(function* (task: Info) {
+    /** The model a direct run uses: the task's own, else the implement stage's. */
+    const directModel = (task: Info) =>
+      Effect.map(modelsFor(task.projectID), (models) => stageModel(models, "implement", task.model))
+
+    /** Creates the task's worktree on a new branch and its Session there, once. */
+    const workspace = Effect.fn("Task.workspace")(function* (
+      task: Info,
+      agent: Agent.ID,
+      model: Model.Ref | undefined,
+    ) {
       if (task.sessionID && task.worktree) return task
       const base = yield* exec(task.directory, "git", ["rev-parse", "--abbrev-ref", "HEAD"])
       const branch = branchName(task)
@@ -688,8 +703,8 @@ const layer = Layer.effect(
       const session = yield* sessions
         .create({
           title: task.title,
-          agent: ORCHESTRATOR,
-          model: yield* modelFor(task, "orchestrator"),
+          agent,
+          model,
           metadata: { task: task.id },
           location: { directory: AbsolutePath.make(created.directory) },
         })
@@ -867,7 +882,8 @@ const layer = Layer.effect(
      * still running, which means the orchestrator stopped before finishing.
      */
     const advance = Effect.fn("Task.advance")(function* (id: ID) {
-      let task = yield* workspace(yield* get(id))
+      const current = yield* get(id)
+      let task = yield* workspace(current, ORCHESTRATOR, yield* modelFor(current, "orchestrator"))
       const sessionID = task.sessionID
       if (!sessionID) return
       const reason = reasons.get(id)
@@ -967,8 +983,47 @@ const layer = Layer.effect(
       }))
     })
 
+    /**
+     * Direct mode: one Session solves the task, with no plan, review or QA. When it finishes, the board asks to
+     * publish, the same gate an orchestrated run reaches after QA.
+     */
+    const advanceDirect = Effect.fn("Task.advanceDirect")(function* (id: ID) {
+      const current = yield* get(id)
+      const task = yield* workspace(current, DIRECT, yield* directModel(current))
+      const sessionID = task.sessionID
+      if (!sessionID) return
+      const reason = reasons.get(id)
+      reasons.delete(id)
+      const fresh =
+        (yield* sessions.messages({ sessionID, limit: 1 }).pipe(Effect.orElseSucceed(() => []))).length === 0
+      const running = yield* patch(id, () => ({ status: "running", error: null, stage: null }))
+      const ctx = yield* context(running)
+      yield* sessions.switchAgent({ sessionID, agent: DIRECT }).pipe(Effect.orDie)
+      const model = yield* directModel(running)
+      if (model) yield* sessions.switchModel({ sessionID, model }).pipe(Effect.orDie)
+      const files = fresh ? yield* promptFiles(ctx.attachments) : []
+      yield* sessions
+        .prompt({
+          sessionID,
+          text: fresh ? Prompts.direct(ctx) : Prompts.directResume(reason ?? "the last run stopped"),
+          files: files.length ? files : undefined,
+          metadata: { source: "task", task: { id, role: "direct", opening: fresh ? "kickoff" : "resume" } },
+        })
+        .pipe(Effect.mapError((error) => new InvalidError({ reason: `Prompt: ${String(error)}` })))
+      yield* settle(sessionID)
+      const ended = yield* outcome(sessionID)
+      if (ended) return yield* fail(id, `The direct run ${ended}`)
+      const report = yield* lastText(sessionID)
+      const next = yield* patch(id, () => ({ report: report || null }))
+      const publishing = yield* gate(next, "publish", false)
+      yield* patch(id, () => ({ status: publishing ? "publishing" : "awaiting_publish" })).pipe(Effect.orDie)
+    })
+
     const drive = (id: ID, status: Status) =>
-      (status === "publishing" ? publish(id) : advance(id)).pipe(
+      (status === "publishing"
+        ? publish(id)
+        : Effect.flatMap(get(id), (task) => (task.run === "direct" ? advanceDirect(id) : advance(id)))
+      ).pipe(
         Effect.catchTag("Task.InvalidError", (error) => fail(id, error.message)),
         Effect.catchTag("Task.NotFoundError", () => Effect.void),
       )
@@ -1328,17 +1383,18 @@ const layer = Layer.effect(
         yield* db.delete(TaskTable).where(eq(TaskTable.id, id)).run().pipe(Effect.orDie)
         for (const file of files) yield* releaseBlob(file.blobID)
       }),
-      start: (id) =>
+      start: (id, input) =>
         Effect.gen(function* () {
           const task = yield* get(id)
           if (task.status === "failed") reasons.set(id, task.error ?? "the last run failed")
+          const run = task.run ?? input?.run ?? "orchestrated"
           return yield* transition(
             id,
             ["todo", "failed"],
             (now) =>
               now.stage === undefined && now.stages.qa === "succeeded"
-                ? { status: "publishing", error: null }
-                : { status: "queued", error: null },
+                ? { status: "publishing", error: null, run }
+                : { status: "queued", error: null, run },
             "start",
           )
         }),

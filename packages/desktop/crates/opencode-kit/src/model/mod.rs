@@ -39,7 +39,7 @@ pub use assistant::{Assistant, AssistantCold};
 pub use attachment::{Attachment, base64_decode, has_user_files, media_hash, parse_attachment, prompt_extras_generation, retain_user_files_grace_detached, set_user_files, user_file_mentions, user_files, user_files_bytes};
 pub use task::{
     BoardAutonomy, BoardSettings, SubtaskState, TASK_STAGES, TaskAttachment, TaskAuthor, TaskComment, TaskDescribe, TaskInfo,
-    TaskMode, TaskSizing, TaskStage, TaskStageState, TaskStatus, TaskSubtask, parse_board_settings, parse_task, parse_task_attachments, parse_task_comments, parse_tasks,
+    TaskMode, TaskRun, TaskSizing, TaskStage, TaskStageState, TaskStatus, TaskSubtask, parse_board_settings, parse_task, parse_task_attachments, parse_task_comments, parse_tasks,
     ProjectSettings, WikiSettings, parse_project_settings, parse_wiki_settings,
 };
 pub use wiki::{

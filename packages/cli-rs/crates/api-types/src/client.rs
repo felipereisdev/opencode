@@ -1950,6 +1950,10 @@ pub fn experimental_task_update(input: &ExperimentalTaskUpdateInput) -> Call<Exp
 pub fn experimental_task_start(input: &ExperimentalTaskStartInput) -> Call<ExperimentalTaskStartOutput> {
     let mut call = Call::new("POST", String::new(), Reply::Data, 200, &[400, 401, 404]);
     call.path = format!("/api/experimental/task/{}/start", call.param(&input.task_id));
+    call.object();
+    if let Some(value) = &input.run {
+        call.field("run", value);
+    }
     call
 }
 
@@ -3964,7 +3968,11 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
             .cast())
         })()),
         "experimental.task.start" => Some((|| {
-            Ok(experimental_task_start(&ExperimentalTaskStartInput { task_id: field(input, "taskID")? }).cast())
+            Ok(experimental_task_start(&ExperimentalTaskStartInput {
+                task_id: field(input, "taskID")?,
+                run: field(input, "run")?,
+            })
+            .cast())
         })()),
         "experimental.task.approve" => Some((|| {
             Ok(experimental_task_approve(&ExperimentalTaskApproveInput { task_id: field(input, "taskID")? }).cast())

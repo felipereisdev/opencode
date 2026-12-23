@@ -2731,7 +2731,7 @@ export type ExperimentalTaskUpdateOperation<E = never> = (
   input: ExperimentalTaskUpdateInput,
 ) => Effect.Effect<ExperimentalTaskUpdateOutput, E>
 
-export type ExperimentalTaskStartInput = { readonly taskID: Task.ID }
+export type ExperimentalTaskStartInput = { readonly taskID: Task.ID; readonly run?: Task.Run | undefined }
 export type ExperimentalTaskStartOutput = Task.Info
 export type ExperimentalTaskStartOperation<E = never> = (
   input: ExperimentalTaskStartInput,

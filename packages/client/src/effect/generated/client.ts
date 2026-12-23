@@ -2066,7 +2066,7 @@ const EndpointExperimentalTaskUpdate =
 
 const EndpointExperimentalTaskStart = (raw: RawClient["server.experimental"]) => (input: ExperimentalTaskStartInput) =>
   preserveEffect<ExperimentalTaskStartOutput>()(
-    raw["task.start"]({ params: { taskID: input["taskID"] } }).pipe(
+    raw["task.start"]({ params: { taskID: input["taskID"] }, payload: { run: input["run"] } }).pipe(
       Effect.mapError(mapClientError),
       Effect.map((value) => value.data),
     ),

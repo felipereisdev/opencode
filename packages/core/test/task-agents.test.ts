@@ -52,6 +52,20 @@ describe("board agents", () => {
     }),
   )
 
+  it.effect("registers the direct agent as a hidden primary agent that edits and skips the stage roles", () =>
+    Effect.gen(function* () {
+      const agents = yield* board
+      const direct = yield* agents.resolve("board-direct")
+      expect(direct?.mode).toBe("primary")
+      expect(direct?.hidden).toBe(true)
+      expect(direct?.instructions).toBe(Prompts.DIRECT)
+      expect(effect(direct, "edit", "/project/src/a.ts")).toBe("allow")
+      expect(effect(direct, "subagent", "explore")).toBe("allow")
+      for (const role of ROLES) expect(effect(direct, "subagent", role)).toBe("deny")
+      expect(effect(direct, "board_task_start")).toBe("deny")
+    }),
+  )
+
   it.effect("registers each role as a hidden subagent with its stage's instructions", () =>
     Effect.gen(function* () {
       const agents = yield* board
@@ -118,6 +132,8 @@ describe("board orchestrator tools", () => {
         expect(hidden("board-orchestrator", false)).toEqual([ASK])
         expect(hidden("board-reviewer", true)).toEqual([...TOOLS])
         expect(hidden("board-reviewer", false)).toEqual([...TOOLS, ASK])
+        expect(hidden("board-direct", true)).toEqual([...TOOLS])
+        expect(hidden("board-direct", false)).toEqual([...TOOLS, ASK])
         expect(hidden("build", true)).toEqual([...TOOLS, ASK])
       }),
   )

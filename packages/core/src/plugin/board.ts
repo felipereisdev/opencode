@@ -53,6 +53,15 @@ export const Plugin = define({
         )
       })
 
+      editor.update(Task.DIRECT, (item) => {
+        item.name = Agent.Name.make("Board direct")
+        item.description = "Solves one board task directly, without the plan, review and QA stages."
+        item.mode = "primary"
+        item.hidden = true
+        item.instructions = Prompts.DIRECT
+        item.permissions.push(...UNATTENDED, deny("subagent"), allow("subagent", "explore"))
+      })
+
       editor.update(Task.ROLE_AGENTS.plan, (item) => {
         item.name = Agent.Name.make("Board planner")
         item.description = "Investigates the repository read-only and writes a board task's plan."

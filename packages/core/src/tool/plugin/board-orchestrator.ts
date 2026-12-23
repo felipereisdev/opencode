@@ -25,7 +25,8 @@ export const TOOLS = [
 export const ASK = "jev_ask"
 
 /** The agents of a board run: the orchestrator and its role subagents. */
-export const isBoardAgent = (agent: string) => agent === Task.ORCHESTRATOR || Task.roleOf(agent) !== undefined
+export const isBoardAgent = (agent: string) =>
+  agent === Task.ORCHESTRATOR || agent === Task.DIRECT || Task.roleOf(agent) !== undefined
 
 /** The tools to hide from an agent: the orchestrator's own tools elsewhere, and `jev_ask` outside a board run or while Jev is disabled. */
 export const hidden = (agent: string, jevEnabled: boolean): ReadonlyArray<string> => [

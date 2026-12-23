@@ -305,6 +305,29 @@ export const verdict = (text: string): Verdict | undefined => {
 /** A report without its status line, for the pull request's description. */
 export const withoutStatus = (text: string) => text.replace(/^\s*\**STATUS\**:?\**[^\n]*\n+/i, "").trim()
 
+/** Direct mode: one agent solves the task, with no plan, review or QA. */
+export const DIRECT = `You are solving a board task directly, in the task's worktree. There is no plan, review or QA stage: read the task and do what it asks.
+
+Investigate the repository as needed, implement the change, and run the tests that cover it plus the project's fast static checks (format, lint, types). Do not commit, push or open a pull request: the board publishes.
+
+${COMMON}
+
+Your last message, after every tool call, is the report the person reads before publishing:
+- **Summary**: what you did, in 2 to 5 sentences.
+- **Tests and checks**: each command and its real result line.
+- **Left undone**: anything the task asked for that you did not do, or "None".`
+
+/** The kickoff message of a direct run. */
+export const direct = (context: Context) => `${DIRECT}
+
+The task:
+
+${brief(context)}`
+
+/** Resume a direct run that stopped before the task was done. */
+export const directResume = (reason: string) =>
+  `Resume: ${reason}. Continue from the work already in the worktree; do not start over.`
+
 /** Writes the functional description an agent plans and implements from. */
 export const describe = (
   context: Context,

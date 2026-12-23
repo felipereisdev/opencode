@@ -11,7 +11,7 @@ describe("task prompts", () => {
   })
 
   test("every board agent keeps the wiki rule and asks Jev before the person", () => {
-    for (const text of [Prompts.ORCHESTRATOR, Prompts.PLANNER, Prompts.IMPLEMENTER, Prompts.REVIEWER, Prompts.QA]) {
+    for (const text of [Prompts.ORCHESTRATOR, Prompts.PLANNER, Prompts.IMPLEMENTER, Prompts.REVIEWER, Prompts.QA, Prompts.DIRECT]) {
       expect(text).toContain("wiki_search")
       expect(text).toContain("jev_ask")
       expect(text).toContain("`question` tool")
@@ -33,5 +33,29 @@ describe("task prompts", () => {
       "Resume: Stopped. Check the subtask states (`board_task_get`) and `git log --oneline main..HEAD` before continuing; never redo a committed subtask.",
     )
     expect(Prompts.approved()).toBe("The person approved the plan. Continue.")
+  })
+
+  test("a direct run asks the agent to solve the task without the stage pipeline", () => {
+    const text = Prompts.direct({
+      task: {
+        id: "tsk_1" as never,
+        projectID: "prj" as never,
+        directory: "/repo",
+        title: "Fix the login button",
+        status: "running",
+        stages: { plan: "pending", implement: "pending", review: "pending", qa: "pending" },
+        position: 0,
+        subtasks: [],
+        comments: 0,
+        attachments: 0,
+        time: { created: 0 as never, updated: 0 as never },
+      },
+      comments: [],
+      attachments: [],
+    })
+    expect(text).toContain("There is no plan, review or QA stage")
+    expect(text).toContain("Fix the login button")
+    expect(text).toContain("Do not commit, push or open a pull request")
+    expect(Prompts.directResume("Stopped")).toContain("Continue from the work already in the worktree")
   })
 })
