@@ -460,6 +460,8 @@ export type AutomationOutcome = "fired" | "late" | "skipped" | "disabled" | "fai
 
 export type TaskID = string
 
+export type TaskKind = "feature" | "improvement" | "bug"
+
 export type TaskStatus =
   | "todo"
   | "queued"
@@ -473,6 +475,8 @@ export type TaskStatus =
 export type TaskStage = "plan" | "implement" | "review" | "qa"
 
 export type TaskStageState = "pending" | "running" | "succeeded" | "failed"
+
+export type TaskHost = "github" | "gitlab"
 
 export type TaskPullRequestState = "open" | "merged" | "closed"
 
@@ -493,6 +497,8 @@ export type TaskAuthor = "user" | "agent" | "jev"
 export type TaskAttachmentID = string
 
 export type TaskAutonomy = "off" | "cautious" | "balanced" | "high"
+
+export type TaskGitLabConnectionID = string
 
 export type WikiSettings = { autoCurate: boolean }
 
@@ -694,6 +700,8 @@ export type SessionMessageCompactionRunning = {
 export type UsageLimitsBudgetModel = { providerID: ProviderID; modelID: string; name: string; spent?: MoneyUSD }
 
 export type SessionGenerateResponse = { data: { text: string; tokens: TokenUsageInfo; cost: MoneyUSD } }
+
+export type TaskUsage = { cost: MoneyUSD; tokens: TokenUsageInfo }
 
 export type FileSystemEntry = { path: RelativePath; type: "file" | "directory" }
 
@@ -1379,6 +1387,7 @@ export type TaskPullRequest = {
   url: string
   number?: number
   draft?: boolean
+  host?: TaskHost
   state?: TaskPullRequestState
   checks?: TaskPullRequestChecks
   changesRequested?: boolean
@@ -1416,6 +1425,14 @@ export type TaskAttachment = {
   size: number
   author: TaskAuthor
   time: { created: number }
+}
+
+export type TaskGitLabConnection = {
+  id: TaskGitLabConnectionID
+  name: string
+  url: string
+  username: string
+  time: { created: number; updated: number }
 }
 
 export type WikiPageSummary = {
@@ -3003,6 +3020,7 @@ export type TaskInfo = {
   directory: string
   title: string
   description?: string
+  kind?: TaskKind
   model?: ModelRef
   status: TaskStatus
   stage?: TaskStage
@@ -3023,6 +3041,7 @@ export type TaskInfo = {
   dependsOn: Array<TaskID>
   comments: number
   attachments: number
+  usage?: TaskUsage
   time: { created: number; updated: number }
 }
 
@@ -4215,6 +4234,14 @@ export type TaskNotFoundError = {
 }
 export const isTaskNotFoundError = (value: unknown): value is TaskNotFoundError =>
   typeof value === "object" && value !== null && "_tag" in value && value["_tag"] === "TaskNotFoundError"
+
+export type GitLabConnectionNotFoundError = {
+  readonly _tag: "GitLabConnectionNotFoundError"
+  readonly connectionID: string
+  readonly message: string
+}
+export const isGitLabConnectionNotFoundError = (value: unknown): value is GitLabConnectionNotFoundError =>
+  typeof value === "object" && value !== null && "_tag" in value && value["_tag"] === "GitLabConnectionNotFoundError"
 
 export type WikiNotFoundError = { readonly _tag: "WikiNotFoundError"; readonly message: string }
 export const isWikiNotFoundError = (value: unknown): value is WikiNotFoundError =>
@@ -5817,6 +5844,7 @@ export type ExperimentalTaskCreateInput = {
   readonly directory: string
   readonly title: string
   readonly description?: string | undefined
+  readonly kind?: ("feature" | "improvement" | "bug") | undefined
   readonly model?: { readonly id: string; readonly providerID: string; readonly variant?: string } | undefined
   readonly describe?: boolean | undefined
   readonly dependsOn?: ReadonlyArray<string> | undefined
@@ -5836,6 +5864,7 @@ export type ExperimentalTaskUpdateInput = {
   readonly taskID: string
   readonly title?: string | undefined
   readonly description?: string | undefined
+  readonly kind?: ("feature" | "improvement" | "bug") | null | undefined
   readonly position?: number | undefined
   readonly model?: { readonly id: string; readonly providerID: string; readonly variant?: string } | null | undefined
   readonly dependsOn?: ReadonlyArray<string> | undefined
@@ -5973,6 +6002,24 @@ export type ExperimentalTaskProjectSettingsUpdateInput = {
 }
 
 export type ExperimentalTaskProjectSettingsUpdateOutput = { data: TaskProjectSettings }["data"]
+
+export type ExperimentalTaskGitlabListOutput = { data: Array<TaskGitLabConnection> }["data"]
+
+export type ExperimentalTaskGitlabCreateInput = { readonly name: string; readonly url: string; readonly token: string }
+
+export type ExperimentalTaskGitlabCreateOutput = { data: TaskGitLabConnection }["data"]
+
+export type ExperimentalTaskGitlabUpdateInput = {
+  readonly connectionID: string
+  readonly name?: string | undefined
+  readonly token?: string | undefined
+}
+
+export type ExperimentalTaskGitlabUpdateOutput = { data: TaskGitLabConnection }["data"]
+
+export type ExperimentalTaskGitlabDeleteInput = { readonly connectionID: string }
+
+export type ExperimentalTaskGitlabDeleteOutput = void
 
 export type ExperimentalWikiSettingsGetOutput = { data: WikiSettings }["data"]
 

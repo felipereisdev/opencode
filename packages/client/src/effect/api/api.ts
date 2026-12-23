@@ -14,6 +14,7 @@ import type { SessionInbox } from "@opencode/schema/session-inbox"
 import type { PromptInput } from "@opencode/schema/prompt-input"
 import type { AgentAttachment } from "@opencode/schema/prompt"
 import type { FileDiff } from "@opencode/schema/file-diff"
+import type { TokenUsage } from "@opencode/schema/token-usage"
 import type { Money } from "@opencode/schema/money"
 import type { Form } from "@opencode/schema/form"
 import type { DateTime } from "effect"
@@ -336,12 +337,7 @@ export type SessionGenerateInput = {
 }
 export type SessionGenerateOutput = {
   readonly text: string
-  readonly tokens: {
-    readonly input: number
-    readonly output: number
-    readonly reasoning: number
-    readonly cache: { readonly read: number; readonly write: number }
-  }
+  readonly tokens: TokenUsage.Info
   readonly cost: Money.USD
 }
 export type SessionGenerateOperation<E = never> = (
@@ -510,12 +506,7 @@ export type ExperimentalSessionStatsOutput = {
   readonly subagents: number
   readonly prompts: number
   readonly steps: number
-  readonly tokens: {
-    readonly input: number
-    readonly output: number
-    readonly reasoning: number
-    readonly cache: { readonly read: number; readonly write: number }
-  }
+  readonly tokens: TokenUsage.Info
   readonly cost: Money.USD
   readonly tools:
     | { readonly mode: "none" }
@@ -551,12 +542,7 @@ export type ExperimentalSessionStatsOutput = {
   readonly models: ReadonlyArray<{
     readonly model: Model.Ref
     readonly steps: number
-    readonly tokens: {
-      readonly input: number
-      readonly output: number
-      readonly reasoning: number
-      readonly cache: { readonly read: number; readonly write: number }
-    }
+    readonly tokens: TokenUsage.Info
     readonly cost: Money.USD
   }>
 }
@@ -1077,12 +1063,7 @@ export type ExperimentalSessionLogOutput =
             readonly rawFinish?: string | undefined
             readonly native?: SessionMessage.Native | undefined
             readonly cost: Money.USD
-            readonly tokens: {
-              readonly input: number
-              readonly output: number
-              readonly reasoning: number
-              readonly cache: { readonly read: number; readonly write: number }
-            }
+            readonly tokens: TokenUsage.Info
             readonly snapshot?: Snapshot.ID | undefined
             readonly files?: ReadonlyArray<RelativePath> | undefined
           }
@@ -1110,14 +1091,7 @@ export type ExperimentalSessionLogOutput =
             readonly rawFinish?: string | undefined
             readonly native?: SessionMessage.Native | undefined
             readonly cost?: Money.USD | undefined
-            readonly tokens?:
-              | {
-                  readonly input: number
-                  readonly output: number
-                  readonly reasoning: number
-                  readonly cache: { readonly read: number; readonly write: number }
-                }
-              | undefined
+            readonly tokens?: TokenUsage.Info | undefined
             readonly snapshot?: Snapshot.ID | undefined
             readonly files?: ReadonlyArray<RelativePath> | undefined
           }
@@ -1393,14 +1367,7 @@ export type ExperimentalSessionLogOutput =
             readonly native?: SessionMessage.Native | undefined
             readonly text: string
             readonly cost?: Money.USD | undefined
-            readonly tokens?:
-              | {
-                  readonly input: number
-                  readonly output: number
-                  readonly reasoning: number
-                  readonly cache: { readonly read: number; readonly write: number }
-                }
-              | undefined
+            readonly tokens?: TokenUsage.Info | undefined
           }
         }
       | {
@@ -1424,14 +1391,7 @@ export type ExperimentalSessionLogOutput =
             }
             readonly inputID?: SessionMessage.ID | undefined
             readonly cost?: Money.USD | undefined
-            readonly tokens?:
-              | {
-                  readonly input: number
-                  readonly output: number
-                  readonly reasoning: number
-                  readonly cache: { readonly read: number; readonly write: number }
-                }
-              | undefined
+            readonly tokens?: TokenUsage.Info | undefined
           }
         }
       | {
@@ -1480,12 +1440,7 @@ export type ExperimentalSessionLogOutput =
             readonly sessionID: Session.ID
             readonly source: "title" | "compaction" | "generate"
             readonly cost: Money.USD
-            readonly tokens: {
-              readonly input: number
-              readonly output: number
-              readonly reasoning: number
-              readonly cache: { readonly read: number; readonly write: number }
-            }
+            readonly tokens: TokenUsage.Info
           }
         }
       | {
@@ -2699,6 +2654,7 @@ export type ExperimentalTaskCreateInput = {
   readonly directory: string
   readonly title: string
   readonly description?: string | undefined
+  readonly kind?: Task.Kind | undefined
   readonly model?: Model.Ref | undefined
   readonly describe?: boolean | undefined
   readonly dependsOn?: ReadonlyArray<Task.ID> | undefined
@@ -2724,6 +2680,7 @@ export type ExperimentalTaskUpdateInput = {
   readonly taskID: Task.ID
   readonly title?: string | undefined
   readonly description?: string | undefined
+  readonly kind?: Task.Kind | null | undefined
   readonly position?: number | undefined
   readonly model?: Model.Ref | null | undefined
   readonly dependsOn?: ReadonlyArray<Task.ID> | undefined
@@ -2858,6 +2815,31 @@ export type ExperimentalTaskProjectSettingsUpdateOutput = Task.ProjectSettings
 export type ExperimentalTaskProjectSettingsUpdateOperation<E = never> = (
   input: ExperimentalTaskProjectSettingsUpdateInput,
 ) => Effect.Effect<ExperimentalTaskProjectSettingsUpdateOutput, E>
+
+export type ExperimentalTaskGitlabListOutput = ReadonlyArray<Task.GitLabConnection>
+export type ExperimentalTaskGitlabListOperation<E = never> = () => Effect.Effect<ExperimentalTaskGitlabListOutput, E>
+
+export type ExperimentalTaskGitlabCreateInput = { readonly name: string; readonly url: string; readonly token: string }
+export type ExperimentalTaskGitlabCreateOutput = Task.GitLabConnection
+export type ExperimentalTaskGitlabCreateOperation<E = never> = (
+  input: ExperimentalTaskGitlabCreateInput,
+) => Effect.Effect<ExperimentalTaskGitlabCreateOutput, E>
+
+export type ExperimentalTaskGitlabUpdateInput = {
+  readonly connectionID: Task.GitLabConnectionID
+  readonly name?: string | undefined
+  readonly token?: string | undefined
+}
+export type ExperimentalTaskGitlabUpdateOutput = Task.GitLabConnection
+export type ExperimentalTaskGitlabUpdateOperation<E = never> = (
+  input: ExperimentalTaskGitlabUpdateInput,
+) => Effect.Effect<ExperimentalTaskGitlabUpdateOutput, E>
+
+export type ExperimentalTaskGitlabDeleteInput = { readonly connectionID: Task.GitLabConnectionID }
+export type ExperimentalTaskGitlabDeleteOutput = void
+export type ExperimentalTaskGitlabDeleteOperation<E = never> = (
+  input: ExperimentalTaskGitlabDeleteInput,
+) => Effect.Effect<ExperimentalTaskGitlabDeleteOutput, E>
 
 export type ExperimentalWikiSettingsGetOutput = Wiki.Settings
 export type ExperimentalWikiSettingsGetOperation<E = never> = () => Effect.Effect<ExperimentalWikiSettingsGetOutput, E>
@@ -3374,6 +3356,12 @@ export interface ExperimentalApi<E = never> {
     readonly projectSettings: {
       readonly get: ExperimentalTaskProjectSettingsGetOperation<E>
       readonly update: ExperimentalTaskProjectSettingsUpdateOperation<E>
+    }
+    readonly gitlab: {
+      readonly list: ExperimentalTaskGitlabListOperation<E>
+      readonly create: ExperimentalTaskGitlabCreateOperation<E>
+      readonly update: ExperimentalTaskGitlabUpdateOperation<E>
+      readonly delete: ExperimentalTaskGitlabDeleteOperation<E>
     }
   }
   readonly wiki: {

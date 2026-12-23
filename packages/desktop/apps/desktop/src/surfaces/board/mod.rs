@@ -9,6 +9,8 @@
 mod card;
 mod detail;
 pub mod editor;
+pub mod gitlab;
+mod kind;
 mod modal;
 mod models;
 mod plan;
@@ -18,6 +20,7 @@ pub mod settings;
 pub mod source;
 #[cfg(all(not(target_arch = "wasm32"), feature = "stories"))]
 pub(super) mod story;
+mod usage;
 pub mod view;
 
 use std::cell::Cell;
@@ -26,7 +29,7 @@ use std::sync::{Arc, Mutex};
 
 use opencode_kernel::{CommandEntry, Feature, KernelBuilder, OverlayRegistration, Slot};
 use opencode_kit::client::TaskAction;
-use opencode_kit::model::{BoardSettings, ModelRef, ProjectSettings, TaskAttachment, TaskComment, TaskInfo, TaskStage, TaskStageState, TaskStatus, WikiSettings};
+use opencode_kit::model::{BoardSettings, ModelRef, ProjectSettings, TaskAttachment, TaskComment, TaskInfo, TaskKind, TaskStage, TaskStageState, TaskStatus, WikiSettings};
 use rune::{Icon, TextEdit, Tx};
 
 use crate::{App, Route};
@@ -138,6 +141,8 @@ impl Need {
 pub struct Draft {
     /// The project the task will belong to.
     pub directory: String,
+    /// Optional task kind; nothing is preselected.
+    pub kind: Option<TaskKind>,
     /// Have an agent write the functional description from the notes.
     pub describe: bool,
     /// This task's model; `None` follows the board's settings.
@@ -180,6 +185,14 @@ pub struct Detail {
     pub uploading: usize,
 }
 
+/// Where the Settings › Board scroller should jump on the next tick (used by story scenes).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SettingsScroll {
+    #[default]
+    Idle,
+    GitLab,
+}
+
 /// Settings › Board as last read from the active server.
 #[derive(Default)]
 pub struct SettingsView {
@@ -194,6 +207,8 @@ pub struct SettingsView {
     pub wiki_loading: bool,
     pub wiki_saving: bool,
     pub wiki_failed: bool,
+    pub gitlab: gitlab::State,
+    pub scroll: SettingsScroll,
 }
 
 /// One project's role-model overrides on Settings › Board.
@@ -310,7 +325,7 @@ pub fn pick_column(s: &mut App, column: Column, tx: &mut Tx) {
 pub fn open_new(s: &mut App, tx: &mut Tx) {
     let Some(directory) = default_directory(s) else { return };
     let st = state(s);
-    st.draft = Some(Draft { directory, describe: true, model: None, files: Vec::new() });
+    st.draft = Some(Draft { directory, kind: None, describe: true, model: None, files: Vec::new() });
     st.parked = None;
     st.editors[0] = editor::Ui::default();
     st.title = TextEdit::default();
@@ -335,6 +350,13 @@ pub fn pick_project(s: &mut App, directory: String, tx: &mut Tx) {
 pub fn toggle_describe(s: &mut App, tx: &mut Tx) {
     if let Some(draft) = &mut state(s).draft {
         draft.describe = !draft.describe;
+    }
+    tx.instant();
+}
+
+pub fn set_draft_kind(s: &mut App, kind: Option<TaskKind>, tx: &mut Tx) {
+    if let Some(draft) = &mut state(s).draft {
+        draft.kind = kind;
     }
     tx.instant();
 }
@@ -442,11 +464,15 @@ pub fn save_edit(s: &mut App, tx: &mut Tx) {
     }
     let body = st.edit_body.text.clone();
     cancel_edit(s, tx);
-    source::update(s, &id, Some(title), Some(body), None, tx);
+    source::update(s, &id, Some(title), Some(body), None, None, tx);
 }
 
 pub fn set_task_model(s: &mut App, id: &str, model: Option<ModelRef>, tx: &mut Tx) {
-    source::update(s, id, None, None, Some(model), tx);
+    source::update(s, id, None, None, Some(model), None, tx);
+}
+
+pub fn set_task_kind(s: &mut App, id: &str, kind: Option<TaskKind>, tx: &mut Tx) {
+    source::update(s, id, None, None, None, Some(kind), tx);
 }
 
 pub fn describe(s: &mut App, id: &str, tx: &mut Tx) {

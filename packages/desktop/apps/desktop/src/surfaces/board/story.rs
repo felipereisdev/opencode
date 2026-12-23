@@ -2,8 +2,9 @@
 //! with `--scene board --snap`.
 
 use opencode_kit::model::{
-    SubtaskState, TaskAttachment, TaskAuthor, TaskComment, TaskInfo, TaskMode, TaskPullRequestChecks, TaskPullRequestState, TaskRun, TaskSizing,
-    TaskStage, TaskStageState as S, TaskStatus, TaskSubtask,
+    GitLabConnection, SubtaskState, TaskAttachment, TaskAuthor, TaskComment, TaskHost, TaskInfo, TaskKind, TaskMode,
+    TaskPullRequestChecks, TaskPullRequestState, TaskRun, TaskSizing, TaskStage, TaskStageState as S, TaskStatus,
+    TaskSubtask, TaskUsage, Tokens,
 };
 use opencode_kit::servers::ServerKey;
 
@@ -19,6 +20,7 @@ fn task(id: &str, title: &str, project: (&str, &str), status: TaskStatus, stage:
         directory: project.1.to_owned(),
         title: title.to_owned(),
         description: None,
+        kind: None,
         status,
         stage,
         stages,
@@ -30,6 +32,7 @@ fn task(id: &str, title: &str, project: (&str, &str), status: TaskStatus, stage:
         pull_request: (status == TaskStatus::Done).then(|| "https://github.com/acme/lumen/pull/412".to_owned()),
         pull_number: (status == TaskStatus::Done).then_some(412),
         pull_draft: false,
+        pull_host: TaskHost::GitHub,
         pull_state: None,
         pull_checks: None,
         pull_changes_requested: false,
@@ -45,8 +48,16 @@ fn task(id: &str, title: &str, project: (&str, &str), status: TaskStatus, stage:
         depends_on: Vec::new(),
         comments: 0,
         attachments: 0,
+        usage: None,
         updated: 0,
     }
+}
+
+fn usage(cost: f64, input: u64, output: u64, reasoning: u64, cache_read: u64, cache_write: u64) -> Option<TaskUsage> {
+    Some(TaskUsage {
+        cost,
+        tokens: Tokens { input, output, reasoning, cache_read, cache_write },
+    })
 }
 
 pub(in crate::surfaces) fn setup_default(s: &mut App) {
@@ -73,56 +84,79 @@ pub(in crate::surfaces) fn setup_default(s: &mut App) {
         task("tsk_pr_merged", "Normalize trailing slashes in remote URLs", pick(0), T::Done, None, [S::Succeeded; 4]),
         task("tsk_pr_closed", "Switch audit export to NDJSON format", pick(1), T::Done, None, [S::Succeeded; 4]),
         task("tsk_h", "Remove the legacy onboarding flow", pick(1), T::Done, None, [S::Succeeded; 4]),
+        task("tsk_k", "Export pipeline metrics to Prometheus", pick(0), T::Done, None, [S::Succeeded; 4]),
         task("tsk_i", "Rename the health check endpoint", pick(0), T::Running, None, [S::Pending; 4]),
     ];
-    for t in &mut tasks {
-        match t.id.as_str() {
+    for task in &mut tasks {
+        task.kind = match task.id.as_str() {
+            "tsk_a" | "tsk_g" => Some(TaskKind::Feature),
+            "tsk_c" | "tsk_f" => Some(TaskKind::Bug),
+            "tsk_d" | "tsk_e" => Some(TaskKind::Improvement),
+            _ => None,
+        };
+        task.usage = match task.id.as_str() {
+            "tsk_b" => usage(0.004, 1_200, 320, 0, 4_800, 150),
+            "tsk_c" => usage(0.42, 12_400, 2_850, 4_100, 31_200, 890),
+            "tsk_d" => usage(0.0, 42_180, 8_420, 12_300, 118_500, 1_050),
+            "tsk_e" => usage(2.18, 64_300, 14_920, 18_400, 215_600, 3_480),
+            "tsk_f" => usage(1.05, 28_400, 6_200, 9_800, 66_800, 1_200),
+            "tsk_g" => usage(3.84, 98_500, 22_140, 27_600, 342_000, 5_260),
+            "tsk_h" => usage(4.60, 118_200, 29_400, 34_100, 428_500, 6_800),
+            "tsk_i" => usage(0.0, 15_800, 3_600, 4_200, 39_900, 700),
+            _ => None,
+        };
+        match task.id.as_str() {
             "tsk_pr_pending" => {
-                t.pull_request = Some("https://github.com/acme/lumen/pull/415".to_owned());
-                t.pull_number = Some(415);
-                t.pull_state = Some(TaskPullRequestState::Open);
-                t.pull_checks = Some(TaskPullRequestChecks::Pending);
-                t.pull_checked_at = Some(now - 60_000);
+                task.pull_request = Some("https://github.com/acme/lumen/pull/415".to_owned());
+                task.pull_number = Some(415);
+                task.pull_state = Some(TaskPullRequestState::Open);
+                task.pull_checks = Some(TaskPullRequestChecks::Pending);
+                task.pull_checked_at = Some(now - 60_000);
             }
             "tsk_pr_pass" => {
-                t.pull_request = Some("https://github.com/acme/lumen/pull/416".to_owned());
-                t.pull_number = Some(416);
-                t.pull_state = Some(TaskPullRequestState::Open);
-                t.pull_checks = Some(TaskPullRequestChecks::Passing);
-                t.pull_checked_at = Some(now - 180_000);
+                task.pull_request = Some("https://github.com/acme/lumen/pull/416".to_owned());
+                task.pull_number = Some(416);
+                task.pull_state = Some(TaskPullRequestState::Open);
+                task.pull_checks = Some(TaskPullRequestChecks::Passing);
+                task.pull_checked_at = Some(now - 180_000);
             }
             "tsk_pr_fix" => {
-                t.pull_request = Some("https://github.com/acme/lumen/pull/417".to_owned());
-                t.pull_number = Some(417);
-                t.pull_state = Some(TaskPullRequestState::Open);
-                t.pull_checks = Some(TaskPullRequestChecks::Failing);
-                t.pull_checked_at = Some(now - 90_000);
+                task.pull_request = Some("https://github.com/acme/lumen/pull/417".to_owned());
+                task.pull_number = Some(417);
+                task.pull_state = Some(TaskPullRequestState::Open);
+                task.pull_checks = Some(TaskPullRequestChecks::Failing);
+                task.pull_checked_at = Some(now - 90_000);
             }
             "tsk_pr_attn" => {
-                t.pull_request = Some("https://github.com/acme/lumen/pull/418".to_owned());
-                t.pull_number = Some(418);
-                t.pull_draft = true;
-                t.pull_state = Some(TaskPullRequestState::Open);
-                t.pull_checks = Some(TaskPullRequestChecks::Failing);
-                t.pull_changes_requested = true;
-                t.pull_needs_attention = true;
-                t.pull_checked_at = Some(now - 120_000);
-                t.comments = 3;
+                task.pull_request = Some("https://github.com/acme/lumen/pull/418".to_owned());
+                task.pull_number = Some(418);
+                task.pull_draft = true;
+                task.pull_state = Some(TaskPullRequestState::Open);
+                task.pull_checks = Some(TaskPullRequestChecks::Failing);
+                task.pull_changes_requested = true;
+                task.pull_needs_attention = true;
+                task.pull_checked_at = Some(now - 120_000);
+                task.comments = 3;
             }
             "tsk_pr_merged" => {
-                t.pull_request = Some("https://github.com/acme/lumen/pull/410".to_owned());
-                t.pull_number = Some(410);
-                t.pull_state = Some(TaskPullRequestState::Merged);
-                t.pull_checks = Some(TaskPullRequestChecks::Passing);
-                t.pull_checked_at = Some(now - 900_000);
+                task.pull_request = Some("https://github.com/acme/lumen/pull/410".to_owned());
+                task.pull_number = Some(410);
+                task.pull_state = Some(TaskPullRequestState::Merged);
+                task.pull_checks = Some(TaskPullRequestChecks::Passing);
+                task.pull_checked_at = Some(now - 900_000);
             }
             "tsk_pr_closed" => {
-                t.pull_request = Some("https://github.com/acme/lumen/pull/411".to_owned());
-                t.pull_number = Some(411);
-                t.pull_state = Some(TaskPullRequestState::Closed);
-                t.pull_checks = Some(TaskPullRequestChecks::Failing);
-                t.pull_checked_at = Some(now - 720_000);
-                t.comments = 1;
+                task.pull_request = Some("https://github.com/acme/lumen/pull/411".to_owned());
+                task.pull_number = Some(411);
+                task.pull_state = Some(TaskPullRequestState::Closed);
+                task.pull_checks = Some(TaskPullRequestChecks::Failing);
+                task.pull_checked_at = Some(now - 720_000);
+                task.comments = 1;
+            }
+            "tsk_k" => {
+                task.pull_host = TaskHost::GitLab;
+                task.pull_number = Some(18);
+                task.pull_request = Some("https://gitlab.example.com/acme/api/-/merge_requests/18".to_owned());
             }
             _ => {}
         }
@@ -299,7 +333,7 @@ pub(in crate::surfaces) fn setup_new(s: &mut App) {
     setup_default(s);
     let directory = s.projects.first().map(|p| p.directory.clone()).unwrap_or_default();
     let st = s.kernel.slots.get_mut(&BOARD_STATE);
-    st.draft = Some(super::Draft { directory, describe: true, model: None, files: Vec::new() });
+    st.draft = Some(super::Draft { directory, kind: None, describe: true, model: None, files: Vec::new() });
     st.title = rune::TextEdit::new("Retry webhook deliveries with backoff");
     st.description = rune::TextEdit::new("Receivers that are down for a minute lose events. Retry with **backoff** and show the attempts in the dashboard.\n\n- [ ] Retry 5 times\n- [ ] Show attempts\n\n[receiver-logs.txt](attachments/blob_1/receiver-logs.txt)");
 }
@@ -335,6 +369,7 @@ pub(in crate::surfaces) fn setup_settings(s: &mut App) {
         jev_key: false,
     });
     st.settings.wiki = Some(opencode_kit::model::WikiSettings { auto_curate: false });
+    st.settings.gitlab.load = super::gitlab::Load::Loaded(Vec::new());
     crate::session::meta::flags::set_fixture(s, None, "wiki_proactive", true);
     s.open_settings_at(opencode_feature_settings::pages::Page::Plugin(super::source::SETTINGS_PAGE.to_owned()));
 }
@@ -461,6 +496,130 @@ pub(in crate::surfaces) fn setup_detail_pr_closed(s: &mut App) {
         uploading: 0,
     });
     st.next_detail.set(f64::MAX);
+}
+
+/// The page of a subscription task (zero USD spend, non-zero tokens) awaiting plan approval.
+pub(in crate::surfaces) fn setup_detail_tokens(s: &mut App) {
+    setup_detail(s, super::Tab::Plan);
+    if let Some(task) = s.kernel.slots.get_mut(&BOARD_STATE).tasks.iter_mut().find(|t| t.id == "tsk_d") {
+        task.plan = Some(
+            "## Summary\n\nReplace the legacy settings forms with the shared field components while preserving keyboard navigation and unsaved-change warnings.\n\n## Steps\n\n- Migrate billing, members, and security sections.\n- Keep existing validation messages and audit log entries intact."
+                .to_owned(),
+        );
+    }
+    open_other(s, "tsk_d");
+}
+
+/// The page of a published GitLab task: shows `!18` and "Open merge request".
+pub(in crate::surfaces) fn setup_detail_gitlab(s: &mut App) {
+    setup_detail(s, super::Tab::Description);
+    let st = s.kernel.slots.get_mut(&BOARD_STATE);
+    if let Some(task) = st.tasks.iter_mut().find(|t| t.id == "tsk_k") {
+        task.description = Some(
+            "## Goal\n\nExpose per-stage pipeline durations and failure counts on `/metrics` so Prometheus can scrape the runner.\n\n## Acceptance criteria\n\n- [x] Histogram `pipeline_stage_duration_seconds` labelled by stage.\n- [x] Counter `pipeline_stage_failures_total` incremented on failure.\n- [x] Merge request `!18` opened on `gitlab.example.com`."
+                .to_owned(),
+        );
+    }
+    open_other(s, "tsk_k");
+}
+
+fn gitlab_conn(id: &str, name: &str, url: &str, username: &str) -> GitLabConnection {
+    GitLabConnection { id: id.to_owned(), name: name.to_owned(), url: url.to_owned(), username: username.to_owned() }
+}
+
+fn setup_settings_gitlab(s: &mut App, connections: Vec<GitLabConnection>, editor: super::gitlab::Editor) {
+    setup_settings(s);
+    let st = s.kernel.slots.get_mut(&BOARD_STATE);
+    st.settings.gitlab.load = super::gitlab::Load::Loaded(connections);
+    st.settings.gitlab.editor = editor;
+    st.settings.scroll = super::SettingsScroll::GitLab;
+}
+
+/// Settings › Board › GitLab with no saved connections.
+pub(in crate::surfaces) fn setup_settings_gitlab_empty(s: &mut App) {
+    setup_settings_gitlab(s, Vec::new(), super::gitlab::Editor::Closed);
+}
+
+/// Settings › Board › GitLab with one saved connection.
+pub(in crate::surfaces) fn setup_settings_gitlab_one(s: &mut App) {
+    setup_settings_gitlab(
+        s,
+        vec![gitlab_conn("glc_1", "Client Alpha", "https://gitlab.alpha.example", "alice")],
+        super::gitlab::Editor::Closed,
+    );
+}
+
+/// Settings › Board › GitLab with multiple saved connections (SaaS, subpath/port, internal).
+pub(in crate::surfaces) fn setup_settings_gitlab_many(s: &mut App) {
+    setup_settings_gitlab(
+        s,
+        vec![
+            gitlab_conn("glc_1", "GitLab.com", "https://gitlab.com", "dev-ops"),
+            gitlab_conn("glc_2", "Work Self-Hosted", "https://git.corp.example:8443/gitlab", "a.silva"),
+            gitlab_conn("glc_3", "Client Beta Internal", "https://gitlab.beta-internal.example", "release-bot"),
+        ],
+        super::gitlab::Editor::Closed,
+    );
+}
+
+/// Settings › Board › GitLab with the Add form testing a token over http://.
+pub(in crate::surfaces) fn setup_settings_gitlab_testing(s: &mut App) {
+    setup_settings_gitlab(
+        s,
+        vec![gitlab_conn("glc_1", "Client Alpha", "https://gitlab.alpha.example", "alice")],
+        super::gitlab::Editor::Adding(Box::new(super::gitlab::AddDraft {
+            name: rune::TextEdit::new("Local GitLab"),
+            url: rune::TextEdit::new("http://gitlab.local:8080"),
+            token: rune::TextEdit::new("glpat-example-redacted"),
+            submit: super::gitlab::Submit::Testing,
+        })),
+    );
+}
+
+/// Settings › Board › GitLab with the Add form showing the unencrypted http:// warning while editing.
+pub(in crate::surfaces) fn setup_settings_gitlab_http(s: &mut App) {
+    setup_settings_gitlab(
+        s,
+        Vec::new(),
+        super::gitlab::Editor::Adding(Box::new(super::gitlab::AddDraft {
+            name: rune::TextEdit::new("Internal Mirror"),
+            url: rune::TextEdit::new("http://gitlab.internal.example:8080"),
+            token: rune::TextEdit::new("glpat-example-redacted"),
+            submit: super::gitlab::Submit::Editing,
+        })),
+    );
+}
+
+/// Settings › Board › GitLab with the Add form showing a refused token error inline.
+pub(in crate::surfaces) fn setup_settings_gitlab_refused(s: &mut App) {
+    setup_settings_gitlab(
+        s,
+        vec![gitlab_conn("glc_1", "Client Alpha", "https://gitlab.alpha.example", "alice")],
+        super::gitlab::Editor::Adding(Box::new(super::gitlab::AddDraft {
+            name: rune::TextEdit::new("Work GitLab"),
+            url: rune::TextEdit::new("https://gitlab.work.example"),
+            token: rune::TextEdit::new("glpat-invalid-example"),
+            submit: super::gitlab::Submit::Error(
+                "The GitLab token was refused. Check that it is valid and has the api scope.".to_owned(),
+            ),
+        })),
+    );
+}
+
+/// Settings › Board › GitLab with the Add form showing an unreachable host / VPN error inline.
+pub(in crate::surfaces) fn setup_settings_gitlab_unreachable(s: &mut App) {
+    setup_settings_gitlab(
+        s,
+        Vec::new(),
+        super::gitlab::Editor::Adding(Box::new(super::gitlab::AddDraft {
+            name: rune::TextEdit::new("Corporate GitLab"),
+            url: rune::TextEdit::new("https://git.corp.example"),
+            token: rune::TextEdit::new("glpat-example-redacted"),
+            submit: super::gitlab::Submit::Error(
+                "Could not reach https://git.corp.example. Check the address, VPN connection, or network settings.".to_owned(),
+            ),
+        })),
+    );
 }
 
 fn open_other(s: &mut App, id: &str) {

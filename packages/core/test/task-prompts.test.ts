@@ -108,4 +108,38 @@ describe("task prompts", () => {
     expect(Prompts.orchestratorPrFix(input)).toContain("board-qa")
     expect(Prompts.prFixResume("server restarted", "dev")).toContain("git log --oneline dev..HEAD")
   })
+
+  test("brief states the kind on one line when present and omits it when unset", () => {
+    const base = {
+      id: "tsk_1" as never,
+      projectID: "prj" as never,
+      directory: "/repo",
+      title: "Fix the login button",
+      description: "The submit button ignores Enter.",
+      status: "todo" as const,
+      stages: { plan: "pending", implement: "pending", review: "pending", qa: "pending" } as const,
+      position: 0,
+      subtasks: [],
+      dependsOn: [],
+      comments: 0,
+      attachments: 0,
+      time: { created: 0 as never, updated: 0 as never },
+    }
+
+    const withoutKind = Prompts.brief({ task: base, comments: [], attachments: [] })
+    expect(withoutKind).toBe("# Fix the login button\n\nThe submit button ignores Enter.")
+    expect(withoutKind).not.toContain("Kind:")
+
+    for (const kind of ["feature", "improvement", "bug"] as const) {
+      const withKind = Prompts.brief({ task: { ...base, kind }, comments: [], attachments: [] })
+      expect(withKind).toBe(`# Fix the login button\n\nKind: ${kind}\n\nThe submit button ignores Enter.`)
+    }
+
+    const titleOnly = Prompts.brief({
+      task: { ...base, description: undefined, kind: "feature" },
+      comments: [],
+      attachments: [],
+    })
+    expect(titleOnly).toBe("# Fix the login button\n\nKind: feature")
+  })
 })

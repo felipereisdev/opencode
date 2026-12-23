@@ -4,9 +4,11 @@ import { Schema } from "effect"
 import { BlobStore } from "./blob-store.js"
 import { ascending } from "./identifier.js"
 import { Model } from "./model.js"
+import { Money } from "./money.js"
 import { ProjectID } from "./project-id.js"
 import { DateTimeUtcFromMillis, NonNegativeInt, optional, statics } from "./schema.js"
 import { SessionID } from "./session-id.js"
+import { TokenUsage } from "./token-usage.js"
 
 export const ID = Schema.String.check(Schema.isStartingWith("tsk_")).pipe(
   Schema.brand("Task.ID"),
@@ -16,6 +18,9 @@ export const ID = Schema.String.check(Schema.isStartingWith("tsk_")).pipe(
   })),
 )
 export type ID = typeof ID.Type
+
+export const Kind = Schema.Literals(["feature", "improvement", "bug"]).annotate({ identifier: "Task.Kind" })
+export type Kind = typeof Kind.Type
 
 /** The stages a task runs through, in order. */
 export const STAGES = ["plan", "implement", "review", "qa"] as const
@@ -108,11 +113,17 @@ export const PullRequestChecks = Schema.Literals(["none", "pending", "passing", 
 })
 export type PullRequestChecks = typeof PullRequestChecks.Type
 
+/** The forge that hosts a pull or merge request. Rows saved before this field are GitHub. */
+export const Host = Schema.Literals(["github", "gitlab"]).annotate({ identifier: "Task.Host" })
+export type Host = typeof Host.Type
+
 export const PullRequest = Schema.Struct({
   url: Schema.String,
   number: NonNegativeInt.pipe(optional),
   /** Opened as a draft: QA reported a blocker, or Jev doubted it could be published. */
   draft: Schema.Boolean.pipe(optional),
+  /** The forge that hosts this pull or merge request. Absent means GitHub. */
+  host: Host.pipe(optional),
   state: PullRequestState.pipe(optional),
   checks: PullRequestChecks.pipe(optional),
   changesRequested: Schema.Boolean.pipe(optional),
@@ -128,6 +139,13 @@ export const Describe = Schema.Struct({
 }).annotate({ identifier: "Task.Describe" })
 export interface Describe extends Schema.Schema.Type<typeof Describe> {}
 
+/** Total cost and tokens spent across every surviving Session of the task (its own, side Sessions and subagents). */
+export const Usage = Schema.Struct({
+  cost: Money.USD,
+  tokens: TokenUsage.Info,
+}).annotate({ identifier: "Task.Usage" })
+export interface Usage extends Schema.Schema.Type<typeof Usage> {}
+
 export const Info = Schema.Struct({
   id: ID,
   projectID: ProjectID,
@@ -135,6 +153,7 @@ export const Info = Schema.Struct({
   directory: Schema.String,
   title: Schema.String,
   description: Schema.String.pipe(optional),
+  kind: Kind.pipe(optional),
   /** The model every stage runs with. Absent means the server's default. */
   model: Model.Ref.pipe(optional),
   status: Status,
@@ -169,6 +188,8 @@ export const Info = Schema.Struct({
   dependsOn: Schema.Array(ID),
   comments: NonNegativeInt,
   attachments: NonNegativeInt,
+  /** Cost and tokens spent across the task's surviving Sessions. Absent when none exist. */
+  usage: Usage.pipe(optional),
   time: Schema.Struct({ created: DateTimeUtcFromMillis, updated: DateTimeUtcFromMillis }),
 }).annotate({ identifier: "Task.Info" })
 export interface Info extends Schema.Schema.Type<typeof Info> {}
@@ -179,6 +200,7 @@ export const CreateInput = Schema.Struct({
   }),
   title: Schema.String.check(Schema.isMinLength(1)),
   description: Schema.String.pipe(optional),
+  kind: Kind.pipe(optional),
   model: Model.Ref.pipe(optional),
   /** Have an agent write the functional description from the title and the notes in `description`. */
   describe: Schema.Boolean.pipe(optional),
@@ -196,6 +218,8 @@ export interface StartInput extends Schema.Schema.Type<typeof StartInput> {}
 export const UpdateInput = Schema.Struct({
   title: Schema.String.check(Schema.isMinLength(1)).pipe(optional),
   description: Schema.String.pipe(optional),
+  /** Null clears the kind; absent leaves it unchanged. */
+  kind: Schema.NullOr(Kind).pipe(optional),
   position: NonNegativeInt.pipe(optional),
   /** The model for this task's stages; null goes back to the board's default. */
   model: Schema.NullOr(Model.Ref).pipe(optional),
@@ -346,3 +370,35 @@ export const ProjectSettingsInput = Schema.Struct({
   wikiModel: Schema.NullOr(Model.Ref).pipe(optional),
 }).annotate({ identifier: "Task.ProjectSettingsInput" })
 export interface ProjectSettingsInput extends Schema.Schema.Type<typeof ProjectSettingsInput> {}
+
+export const GitLabConnectionID = Schema.String.check(Schema.isStartingWith("glc_")).pipe(
+  Schema.brand("Task.GitLabConnectionID"),
+  Schema.annotate({ identifier: "Task.GitLabConnectionID" }),
+  statics((schema) => ({
+    create: () => schema.make("glc_" + ascending()),
+  })),
+)
+export type GitLabConnectionID = typeof GitLabConnectionID.Type
+
+/** A saved GitLab instance connection for publishing board tasks. The token is never returned. */
+export const GitLabConnection = Schema.Struct({
+  id: GitLabConnectionID,
+  name: Schema.String,
+  url: Schema.String,
+  username: Schema.String,
+  time: Schema.Struct({ created: DateTimeUtcFromMillis, updated: DateTimeUtcFromMillis }),
+}).annotate({ identifier: "Task.GitLabConnection" })
+export interface GitLabConnection extends Schema.Schema.Type<typeof GitLabConnection> {}
+
+export const GitLabConnectionCreateInput = Schema.Struct({
+  name: Schema.String.check(Schema.isMinLength(1)),
+  url: Schema.String.check(Schema.isMinLength(1)),
+  token: Schema.String.check(Schema.isMinLength(1)),
+}).annotate({ identifier: "Task.GitLabConnectionCreateInput" })
+export interface GitLabConnectionCreateInput extends Schema.Schema.Type<typeof GitLabConnectionCreateInput> {}
+
+export const GitLabConnectionUpdateInput = Schema.Struct({
+  name: Schema.String.check(Schema.isMinLength(1)).pipe(optional),
+  token: Schema.String.check(Schema.isMinLength(1)).pipe(optional),
+}).annotate({ identifier: "Task.GitLabConnectionUpdateInput" })
+export interface GitLabConnectionUpdateInput extends Schema.Schema.Type<typeof GitLabConnectionUpdateInput> {}

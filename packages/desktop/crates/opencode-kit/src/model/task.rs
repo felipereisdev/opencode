@@ -3,7 +3,7 @@
 
 use serde_json::{Map, Value};
 
-use super::ModelRef;
+use super::{ModelRef, Tokens};
 
 /// The four stages a task runs through, in order; the board card draws one trail bar each.
 pub const TASK_STAGES: [TaskStage; 4] = [TaskStage::Plan, TaskStage::Implement, TaskStage::Review, TaskStage::Qa];
@@ -53,6 +53,34 @@ impl TaskStageState {
             "succeeded" => Self::Succeeded,
             "failed" => Self::Failed,
             _ => Self::Pending,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TaskKind {
+    Feature,
+    Improvement,
+    Bug,
+}
+
+impl TaskKind {
+    pub const ALL: [Self; 3] = [Self::Feature, Self::Improvement, Self::Bug];
+
+    pub fn parse(s: &str) -> Option<Self> {
+        Some(match s {
+            "feature" => Self::Feature,
+            "improvement" => Self::Improvement,
+            "bug" => Self::Bug,
+            _ => return None,
+        })
+    }
+
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Feature => "feature",
+            Self::Improvement => "improvement",
+            Self::Bug => "bug",
         }
     }
 }
@@ -128,6 +156,53 @@ impl TaskPullRequestChecks {
     }
 }
 
+/// Spend and token totals accumulated across a task's sessions and subtasks.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct TaskUsage {
+    pub cost: f64,
+    pub tokens: Tokens,
+}
+
+impl TaskUsage {
+    pub fn total_tokens(&self) -> u64 {
+        self.tokens
+            .input
+            .saturating_add(self.tokens.output)
+            .saturating_add(self.tokens.reasoning)
+            .saturating_add(self.tokens.cache_read)
+            .saturating_add(self.tokens.cache_write)
+    }
+}
+
+/// The forge that hosts a pull or merge request. Rows saved without `host` are GitHub.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TaskHost {
+    #[default]
+    GitHub,
+    GitLab,
+}
+
+impl TaskHost {
+    pub fn parse(s: &str) -> Self {
+        match s {
+            "gitlab" => Self::GitLab,
+            _ => Self::GitHub,
+        }
+    }
+
+    pub const fn is_gitlab(self) -> bool {
+        matches!(self, Self::GitLab)
+    }
+}
+
+/// A saved GitLab instance connection for publishing board tasks. The token is never returned.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GitLabConnection {
+    pub id: String,
+    pub name: String,
+    pub url: String,
+    pub username: String,
+}
 #[derive(Clone, Debug, PartialEq)]
 pub struct TaskInfo {
     pub id: String,
@@ -135,6 +210,7 @@ pub struct TaskInfo {
     pub directory: String,
     pub title: String,
     pub description: Option<String>,
+    pub kind: Option<TaskKind>,
     pub status: TaskStatus,
     /// The next stage to run, or the one running; `None` once every stage succeeded.
     pub stage: Option<TaskStage>,
@@ -149,6 +225,8 @@ pub struct TaskInfo {
     pub pull_number: Option<u64>,
     /// The pull request opened as a draft: QA reported a blocker, or Jev doubted it.
     pub pull_draft: bool,
+    /// The forge hosting the pull or merge request. Absent on the wire means GitHub.
+    pub pull_host: TaskHost,
     /// Watched pull request state (`None` when the PR is not watched).
     pub pull_state: Option<TaskPullRequestState>,
     pub pull_checks: Option<TaskPullRequestChecks>,
@@ -172,6 +250,7 @@ pub struct TaskInfo {
     pub depends_on: Vec<String>,
     pub comments: u64,
     pub attachments: u64,
+    pub usage: Option<TaskUsage>,
     pub updated: i64,
 }
 
@@ -308,6 +387,33 @@ fn parse_subtask(v: &Value) -> Option<TaskSubtask> {
     })
 }
 
+fn parse_u64(v: &Value) -> u64 {
+    v.as_u64()
+        .or_else(|| {
+            v.as_f64()
+                .filter(|n| n.is_finite() && *n >= 0.0)
+                .map(|n| n.round().min(u64::MAX as f64) as u64)
+        })
+        .unwrap_or(0)
+}
+
+fn parse_usage(v: &Value) -> Option<TaskUsage> {
+    if !v.is_object() {
+        return None;
+    }
+    let cost = v.get("cost").and_then(Value::as_f64).filter(|n| n.is_finite() && *n >= 0.0).unwrap_or(0.0);
+    let tokens_val = v.get("tokens");
+    let cache_val = tokens_val.and_then(|t| t.get("cache"));
+    let tokens = Tokens {
+        input: tokens_val.and_then(|t| t.get("input")).map_or(0, parse_u64),
+        output: tokens_val.and_then(|t| t.get("output")).map_or(0, parse_u64),
+        reasoning: tokens_val.and_then(|t| t.get("reasoning")).map_or(0, parse_u64),
+        cache_read: cache_val.and_then(|c| c.get("read")).map_or(0, parse_u64),
+        cache_write: cache_val.and_then(|c| c.get("write")).map_or(0, parse_u64),
+    };
+    Some(TaskUsage { cost, tokens })
+}
+
 fn string(v: &Value, key: &str) -> Option<String> {
     v.get(key).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned)
 }
@@ -330,6 +436,7 @@ pub fn parse_task(v: &Value) -> Option<TaskInfo> {
         directory: string(v, "directory").unwrap_or_default(),
         title: string(v, "title")?,
         description: string(v, "description"),
+        kind: v.get("kind").and_then(Value::as_str).and_then(TaskKind::parse),
         status: v.get("status").and_then(Value::as_str).and_then(TaskStatus::parse)?,
         stage: v.get("stage").and_then(Value::as_str).and_then(TaskStage::parse),
         stages: TASK_STAGES.map(stage_state),
@@ -341,6 +448,7 @@ pub fn parse_task(v: &Value) -> Option<TaskInfo> {
         pull_request: pr.and_then(|p| string(p, "url")),
         pull_number: pr.and_then(|p| p.get("number")).and_then(Value::as_u64),
         pull_draft: pr.and_then(|p| p.get("draft")).and_then(Value::as_bool).unwrap_or(false),
+        pull_host: pr.and_then(|p| p["host"].as_str()).map(TaskHost::parse).unwrap_or_default(),
         pull_state: pr.and_then(|p| p.get("state")).and_then(Value::as_str).and_then(TaskPullRequestState::parse),
         pull_checks: pr.and_then(|p| p.get("checks")).and_then(Value::as_str).and_then(TaskPullRequestChecks::parse),
         pull_changes_requested: pr.and_then(|p| p.get("changesRequested")).and_then(Value::as_bool).unwrap_or(false),
@@ -364,6 +472,7 @@ pub fn parse_task(v: &Value) -> Option<TaskInfo> {
             .unwrap_or_default(),
         comments: v.get("comments").and_then(Value::as_u64).unwrap_or(0),
         attachments: v.get("attachments").and_then(Value::as_u64).unwrap_or(0),
+        usage: v.get("usage").and_then(parse_usage),
         updated: v.get("time").and_then(|t| t.get("updated")).and_then(Value::as_i64).unwrap_or(0),
     })
 }
@@ -562,4 +671,20 @@ pub struct WikiSettings {
 pub fn parse_wiki_settings(v: &Value) -> WikiSettings {
     let v = v.get("data").filter(|d| d.is_object()).unwrap_or(v);
     WikiSettings { auto_curate: v.get("autoCurate").and_then(Value::as_bool).unwrap_or(false) }
+}
+
+/// Parses one `Task.GitLabConnection`, unwrapping `{ data: ... }`.
+pub fn parse_gitlab_connection(v: &Value) -> Option<GitLabConnection> {
+    let v = v.get("data").filter(|d| d.is_object()).unwrap_or(v);
+    Some(GitLabConnection {
+        id: string(v, "id")?,
+        name: string(v, "name").unwrap_or_default(),
+        url: string(v, "url")?,
+        username: string(v, "username").unwrap_or_default(),
+    })
+}
+
+/// Parses `{ data: Task.GitLabConnection[] }` (or a bare array).
+pub fn parse_gitlab_connections(v: &Value) -> Vec<GitLabConnection> {
+    items(v).iter().filter_map(parse_gitlab_connection).collect()
 }

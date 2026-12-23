@@ -12443,6 +12443,15 @@ pub struct ExperimentalAutomationDeleteInput {
     pub automation_id: AutomationID,
 }
 
+literal_enum! {
+/// `Task.Kind`
+TaskKind {
+    Feature => "feature",
+    Improvement => "improvement",
+    Bug => "bug",
+}
+}
+
 string_type!(TaskID, "`Task.ID`");
 
 /// Input of `Client::experimental_task_create`.
@@ -12451,6 +12460,7 @@ pub struct ExperimentalTaskCreateInput {
     pub directory: String,
     pub title: String,
     pub description: Option<String>,
+    pub kind: Option<TaskKind>,
     pub model: Option<ModelRef>,
     pub describe: Option<bool>,
     pub depends_on: Option<Vec<TaskID>>,
@@ -12499,6 +12509,14 @@ pub struct TaskStages {
 }
 
 literal_enum! {
+/// `Task.Host`
+TaskHost {
+    Github => "github",
+    Gitlab => "gitlab",
+}
+}
+
+literal_enum! {
 /// `Task.PullRequestState`
 TaskPullRequestState {
     Open => "open",
@@ -12524,6 +12542,8 @@ pub struct TaskPullRequest {
     pub number: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub draft: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host: Option<TaskHost>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state: Option<TaskPullRequestState>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -12612,6 +12632,13 @@ pub struct TaskSubtask {
     pub commit: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct TaskUsage {
+    #[serde(serialize_with = "crate::ser::number")]
+    pub cost: MoneyUSD,
+    pub tokens: TokenUsageInfo,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TaskInfo {
     pub id: TaskID,
@@ -12621,6 +12648,8 @@ pub struct TaskInfo {
     pub title: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<TaskKind>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<ModelRef>,
     pub status: TaskStatus,
@@ -12655,6 +12684,8 @@ pub struct TaskInfo {
     pub depends_on: Vec<TaskID>,
     pub comments: i64,
     pub attachments: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage: Option<TaskUsage>,
     pub time: BlobImageTime,
 }
 
@@ -12685,6 +12716,7 @@ pub struct ExperimentalTaskUpdateInput {
     pub task_id: TaskID,
     pub title: Option<String>,
     pub description: Option<String>,
+    pub kind: Option<Option<TaskKind>>,
     pub position: Option<i64>,
     pub model: Option<Option<ModelRef>>,
     pub depends_on: Option<Vec<TaskID>>,
@@ -12941,6 +12973,48 @@ pub struct ExperimentalTaskProjectSettingsUpdateInput {
 
 /// Output of `Client::experimental_task_project_settings_update`.
 pub type ExperimentalTaskProjectSettingsUpdateOutput = TaskProjectSettings;
+
+string_type!(TaskGitLabConnectionID, "`Task.GitLabConnectionID`");
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct TaskGitLabConnection {
+    pub id: TaskGitLabConnectionID,
+    pub name: String,
+    pub url: String,
+    pub username: String,
+    pub time: BlobImageTime,
+}
+
+/// Output of `Client::experimental_task_gitlab_list`.
+pub type ExperimentalTaskGitlabListOutput = Vec<TaskGitLabConnection>;
+
+/// Input of `Client::experimental_task_gitlab_create`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalTaskGitlabCreateInput {
+    pub name: String,
+    pub url: String,
+    pub token: String,
+}
+
+/// Output of `Client::experimental_task_gitlab_create`.
+pub type ExperimentalTaskGitlabCreateOutput = TaskGitLabConnection;
+
+/// Input of `Client::experimental_task_gitlab_update`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalTaskGitlabUpdateInput {
+    pub connection_id: TaskGitLabConnectionID,
+    pub name: Option<String>,
+    pub token: Option<String>,
+}
+
+/// Output of `Client::experimental_task_gitlab_update`.
+pub type ExperimentalTaskGitlabUpdateOutput = TaskGitLabConnection;
+
+/// Input of `Client::experimental_task_gitlab_delete`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalTaskGitlabDeleteInput {
+    pub connection_id: TaskGitLabConnectionID,
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct WikiSettings {
@@ -16544,6 +16618,19 @@ pub struct TaskNotFoundError {
 
 impl crate::TaggedError for TaskNotFoundError {
     const TAG: &'static str = "TaskNotFoundError";
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct GitLabConnectionNotFoundError {
+    #[serde(rename = "_tag")]
+    pub tag: String,
+    #[serde(rename = "connectionID")]
+    pub connection_id: String,
+    pub message: String,
+}
+
+impl crate::TaggedError for GitLabConnectionNotFoundError {
+    const TAG: &'static str = "GitLabConnectionNotFoundError";
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]

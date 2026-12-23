@@ -14963,7 +14963,7 @@
             }
           }
         },
-        "description": "Change a task's title, description or position. Experimental: may change without compatibility guarantees.",
+        "description": "Change a task's title, description, kind or position. Experimental: may change without compatibility guarantees.",
         "summary": "Update task",
         "requestBody": {
           "content": {
@@ -16081,6 +16081,265 @@
           },
           "required": true
         }
+      }
+    },
+    "/api/experimental/board/gitlab": {
+      "get": {
+        "tags": ["experimental"],
+        "operationId": "experimental.task.gitlab.list",
+        "parameters": [],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Task.GitLabConnection"
+                      }
+                    }
+                  },
+                  "required": ["data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "GitLabConnectionNotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GitLabConnectionNotFoundErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "List saved GitLab instances for publishing board tasks. Experimental: may change without compatibility guarantees.",
+        "summary": "List GitLab connections"
+      },
+      "post": {
+        "tags": ["experimental"],
+        "operationId": "experimental.task.gitlab.create",
+        "parameters": [],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Task.GitLabConnection"
+                    }
+                  },
+                  "required": ["data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "GitLabConnectionNotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GitLabConnectionNotFoundErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Test a personal access token against a GitLab instance and save the connection. The token is never returned. Experimental: may change without compatibility guarantees.",
+        "summary": "Add GitLab connection",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Task.GitLabConnectionCreatePayload"
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
+    "/api/experimental/board/gitlab/{connectionID}": {
+      "patch": {
+        "tags": ["experimental"],
+        "operationId": "experimental.task.gitlab.update",
+        "parameters": [
+          {
+            "name": "connectionID",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/Task.GitLabConnectionID"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Task.GitLabConnection"
+                    }
+                  },
+                  "required": ["data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "GitLabConnectionNotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GitLabConnectionNotFoundErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Rename a GitLab connection or replace its token after verifying it. Experimental: may change without compatibility guarantees.",
+        "summary": "Update GitLab connection",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Task.GitLabConnectionUpdatePayload"
+              }
+            }
+          },
+          "required": true
+        }
+      },
+      "delete": {
+        "tags": ["experimental"],
+        "operationId": "experimental.task.gitlab.delete",
+        "parameters": [
+          {
+            "name": "connectionID",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/Task.GitLabConnectionID"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "204": {
+            "description": "<No Content>"
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "GitLabConnectionNotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GitLabConnectionNotFoundErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Remove a saved GitLab connection and its token. Experimental: may change without compatibility guarantees.",
+        "summary": "Remove GitLab connection"
       }
     },
     "/api/experimental/wiki/settings": {
@@ -27624,6 +27883,23 @@
         "required": ["data"],
         "additionalProperties": false
       },
+      "GitLabConnectionNotFoundErrorEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["GitLabConnectionNotFoundError"]
+          },
+          "connectionID": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": ["_tag", "connectionID", "message"],
+        "additionalProperties": false
+      },
       "Instruction.Hash": {
         "type": "string",
         "pattern": "^[a-f0-9]{64}$"
@@ -34886,6 +35162,9 @@
           "description": {
             "type": "string"
           },
+          "kind": {
+            "$ref": "#/components/schemas/Task.Kind"
+          },
           "model": {
             "$ref": "#/components/schemas/Model.Ref"
           },
@@ -34916,6 +35195,79 @@
         "required": ["state"],
         "additionalProperties": false
       },
+      "Task.GitLabConnection": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Task.GitLabConnectionID"
+          },
+          "name": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
+          },
+          "time": {
+            "type": "object",
+            "properties": {
+              "created": {
+                "type": "number"
+              },
+              "updated": {
+                "type": "number"
+              }
+            },
+            "required": ["created", "updated"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["id", "name", "url", "username", "time"],
+        "additionalProperties": false
+      },
+      "Task.GitLabConnectionCreatePayload": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "url": {
+            "type": "string",
+            "minLength": 1
+          },
+          "token": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": ["name", "url", "token"],
+        "additionalProperties": false
+      },
+      "Task.GitLabConnectionID": {
+        "type": "string",
+        "pattern": "^glc_"
+      },
+      "Task.GitLabConnectionUpdatePayload": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "token": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "additionalProperties": false
+      },
+      "Task.Host": {
+        "type": "string",
+        "enum": ["github", "gitlab"]
+      },
       "Task.ID": {
         "type": "string",
         "pattern": "^tsk_"
@@ -34937,6 +35289,9 @@
           },
           "description": {
             "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/Task.Kind"
           },
           "model": {
             "$ref": "#/components/schemas/Model.Ref"
@@ -35010,6 +35365,9 @@
             "minimum": 0,
             "maximum": 9007199254740991
           },
+          "usage": {
+            "$ref": "#/components/schemas/Task.Usage"
+          },
           "time": {
             "type": "object",
             "properties": {
@@ -35039,6 +35397,10 @@
           "time"
         ],
         "additionalProperties": false
+      },
+      "Task.Kind": {
+        "type": "string",
+        "enum": ["feature", "improvement", "bug"]
       },
       "Task.Mode": {
         "type": "string",
@@ -35164,6 +35526,9 @@
           },
           "draft": {
             "type": "boolean"
+          },
+          "host": {
+            "$ref": "#/components/schemas/Task.Host"
           },
           "state": {
             "$ref": "#/components/schemas/Task.PullRequestState"
@@ -35432,6 +35797,16 @@
           "description": {
             "type": "string"
           },
+          "kind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Task.Kind"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "position": {
             "type": "integer",
             "minimum": 0,
@@ -35454,6 +35829,19 @@
             }
           }
         },
+        "additionalProperties": false
+      },
+      "Task.Usage": {
+        "type": "object",
+        "properties": {
+          "cost": {
+            "$ref": "#/components/schemas/Money.USD"
+          },
+          "tokens": {
+            "$ref": "#/components/schemas/TokenUsage.Info"
+          }
+        },
+        "required": ["cost", "tokens"],
         "additionalProperties": false
       },
       "TaskNotFoundErrorEncoded": {

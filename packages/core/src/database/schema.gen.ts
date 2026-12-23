@@ -451,6 +451,7 @@ const schema: Omit<DatabaseMigration.Imperative, "id"> = {
           \`directory\` text NOT NULL,
           \`title\` text NOT NULL,
           \`description\` text,
+          \`kind\` text,
           \`model\` text,
           \`status\` text DEFAULT 'todo' NOT NULL,
           \`stage\` text,

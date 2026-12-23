@@ -45,6 +45,7 @@ pub fn view(s: &App, p: &Pal, cx: &Cx<App>) -> Vec<El> {
         super::editor::Field::New,
         super::editor::Spec { label: t!("board.form.notes"), placeholder: t!("board.form.description"), rows, width },
     );
+    let kind = super::kind::chips(s, p, "board-new-kind", draft.kind, super::set_draft_kind);
     let model = super::models::picker(s, p, "board-new-model", draft.model.as_ref(), t!("board.model.default"), |s, model, tx| {
         super::set_draft_model(s, model, tx)
     });
@@ -71,7 +72,7 @@ pub fn view(s: &App, p: &Pal, cx: &Cx<App>) -> Vec<El> {
         .key("board-new-create")
         .cursor(if can_create { Cursor::Pointer } else { Cursor::NotAllowed });
     if narrow {
-        let fields = NarrowFields { title, notes, describe, model, cancel, create };
+        let fields = NarrowFields { title, kind, notes, describe, model, cancel, create };
         return narrow_view(s, p, draft, win, fields);
     }
 
@@ -83,6 +84,7 @@ pub fn view(s: &App, p: &Pal, cx: &Cx<App>) -> Vec<El> {
         .gap(18.0)
         .child(group("board-new-project-group", vec![label(p, t!("board.form.project")), project(s, p, draft)]))
         .child(group("board-new-title-group", vec![label(p, t!("board.form.title")), title]))
+        .child(group("board-new-kind-group", vec![label(p, t!("board.form.kind")), kind]))
         .child(group("board-new-notes-group", vec![label(p, t!("board.form.notes")), notes]))
         .child(group("board-new-model-group", vec![label(p, t!("board.form.model")), row().child(model)]))
         .child(describe);
@@ -108,6 +110,7 @@ pub fn view(s: &App, p: &Pal, cx: &Cx<App>) -> Vec<El> {
 /// The form's controls, laid out by [`narrow_view`].
 struct NarrowFields {
     title: El,
+    kind: El,
     notes: El,
     describe: El,
     model: El,
@@ -138,6 +141,7 @@ fn narrow_view(s: &App, p: &Pal, draft: &Draft, win: [f32; 2], fields: NarrowFie
         .padding(compact::GUTTER)
         .gap(12.0)
         .child(fields.title.h(compact::TOUCH))
+        .child(fields.kind)
         .child(fields.notes)
         .child(fields.describe.min_h(compact::TOUCH).items_start())
         .child(

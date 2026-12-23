@@ -740,6 +740,8 @@
   "rune.navigation.rowAction.reopen": "Reabrir",
   "rune.navigation.rowAction.settle": "Concluir",
   "rune.navigation.section.settled": "Concluídas",
+  "rune.navigation.settled.deleteAll": "Excluir todas as sessões concluídas",
+  "rune.navigation.settled.deleteConfirm": "Todas as sessões concluídas e seus subagentes serão excluídos permanentemente, inclusive as que se concluíram sozinhas após uma semana sem atividade. Você pode desfazer por alguns segundos.",
   "rune.navigation.sort.active": "Em andamento",
   "rune.undo.sessionSettled": "Sessão concluída",
   "rune.undo.sessionsArchived": "{{count}} sessões arquivadas",
@@ -771,5 +773,17 @@
   "board.pr.changesRequested": "Alterações solicitadas",
   "board.pr.needsAttention": "Precisa de atenção",
   "board.pr.needsAttentionDetail": "Precisa da sua atenção",
-  "board.pr.checkedAt": "Última verificação {{when}}"
+  "board.pr.checkedAt": "Última verificação {{when}}",
+  "board.form.kind": "Tipo",
+  "board.kind.none": "Nenhum",
+  "board.kind.feature": "Feature",
+  "board.kind.improvement": "Melhoria",
+  "board.kind.bug": "Bug",
+  "board.usage.tokens": "{{count}} tokens",
+  "board.usage.token": "{{count}} token",
+  "board.usage.input": "Entrada",
+  "board.usage.output": "Saída",
+  "board.usage.reasoning": "Raciocínio",
+  "board.usage.cacheRead": "Leitura de cache",
+  "board.usage.cacheWrite": "Escrita de cache"
 }

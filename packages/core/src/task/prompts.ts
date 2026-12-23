@@ -13,6 +13,7 @@ const AUTHOR: Record<Task.Author, string> = { user: "person", agent: "agent", je
 export const brief = ({ task, comments, attachments }: Context) =>
   [
     `# ${task.title}`,
+    task.kind ? `Kind: ${task.kind}` : "",
     task.description ? task.description : "",
     comments.length
       ? ["## Comments", ...comments.map((comment) => `- (${AUTHOR[comment.author]}) ${comment.body}`)].join("\n")

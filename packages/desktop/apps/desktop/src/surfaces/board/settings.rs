@@ -71,7 +71,13 @@ pub fn page(s: &App, p: &Pal) -> (String, String, El, Option<El>) {
         let loading = row().gap(8.0).center_y().child(Loader::new().build(&kit(p))).child(text(t!("board.settings.loading")).font(CTRL).color(p.muted));
         return (title, description, col().w_full().child(loading), None);
     };
-    let body = col().key("board-settings").w_full().gap(32.0).child(models(s, p, value)).child(autopilot(s, p, value));
+    let body = col()
+        .key("board-settings")
+        .w_full()
+        .gap(32.0)
+        .child(models(s, p, value))
+        .child(autopilot(s, p, value))
+        .child(super::gitlab::section(s, p));
     (title, description, body, None)
 }
 

@@ -373,6 +373,16 @@ const buildTaskLayer = (options: {
   ])
 }
 
+const gitRemoteAsGithub = async (repoRoot: string) => {
+  const repo = await gitRemote(repoRoot)
+  await git(repo.source, "remote", "set-url", "origin", "https://github.com/acme/widget.git")
+  await fs.appendFile(
+    path.join(repo.source, ".git", "config"),
+    `\n[url "${repo.remote}"]\n\tinsteadOf = https://github.com/acme/widget.git\n`,
+  )
+  return repo
+}
+
 const setupHarness = (options: {
   readonly flagOverrides?: string
   readonly ghState?: FakeGhState
@@ -384,7 +394,7 @@ const setupHarness = (options: {
     const repoRoot = path.join(tmp.path, "git")
     yield* Effect.promise(() => fs.mkdir(globalRoot, { recursive: true }))
     yield* Effect.promise(() => fs.mkdir(repoRoot, { recursive: true }))
-    const repo = yield* Effect.promise(() => gitRemote(repoRoot))
+    const repo = yield* Effect.promise(() => gitRemoteAsGithub(repoRoot))
     const gh = yield* Effect.promise(() => setupFakeGh(tmp.path, options.ghState))
     let tasksRef: Task.Interface | undefined
     const fakeSessions = makeFakeSessionService((event) => options.onPrompt(event, () => tasksRef!))
@@ -978,7 +988,7 @@ describe("task PR watch integration", () => {
       const repoRoot = path.join(tmp.path, "git")
       yield* Effect.promise(() => fs.mkdir(globalRoot, { recursive: true }))
       yield* Effect.promise(() => fs.mkdir(repoRoot, { recursive: true }))
-      const repo = yield* Effect.promise(() => gitRemote(repoRoot))
+      const repo = yield* Effect.promise(() => gitRemoteAsGithub(repoRoot))
       const gh = yield* Effect.promise(() => setupFakeGh(tmp.path))
 
       yield* withFakeGhEnv(gh, () =>

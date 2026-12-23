@@ -58,6 +58,19 @@ fn bar_ink(p: &Pal, state: TaskStageState, waiting: bool) -> Color {
     }
 }
 
+pub(super) fn pull_reference(task: &TaskInfo) -> Option<String> {
+    let number = task.pull_number?;
+    Some(if task.pull_host.is_gitlab() { format!("!{number}") } else { format!("#{number}") })
+}
+
+pub(super) fn open_pr_label(task: &TaskInfo) -> &'static str {
+    if task.pull_host.is_gitlab() { t!("board.action.openMr") } else { t!("board.action.openPr") }
+}
+
+fn published_draft_label(task: &TaskInfo) -> &'static str {
+    if task.pull_host.is_gitlab() { t!("board.stage.publishedDraftMr") } else { t!("board.stage.publishedDraft") }
+}
+
 /// Label and ink for a finished task, reflecting watched pull request state when present.
 fn done_trail(p: &Pal, task: &TaskInfo) -> (&'static str, Color) {
     match task.pull_state {
@@ -65,7 +78,7 @@ fn done_trail(p: &Pal, task: &TaskInfo) -> (&'static str, Color) {
         Some(TaskPullRequestState::Merged) => (t!("board.pr.merged"), p.success),
         Some(TaskPullRequestState::Open) if task.pull_draft => (t!("board.pr.openDraft"), p.muted),
         Some(TaskPullRequestState::Open) => (t!("board.pr.open"), p.accent),
-        None if task.pull_draft => (t!("board.stage.publishedDraft"), p.success),
+        None if task.pull_draft => (published_draft_label(task), p.success),
         None => (t!("board.stage.published"), p.success),
     }
 }
@@ -252,11 +265,7 @@ fn facts(p: &Pal, task: &TaskInfo, mut lines: El) -> El {
         }
         _ => {}
     }
-    let reference = match (&task.pull_number, &task.branch) {
-        (Some(number), _) => Some(format!("#{number}")),
-        (None, Some(branch)) => Some(branch.clone()),
-        _ => None,
-    };
+    let reference = pull_reference(task).or_else(|| task.branch.clone());
     if let Some(reference) = reference {
         lines = lines.child(text(reference).font(MONO).color(p.muted).w_full().truncate());
     }
@@ -285,9 +294,16 @@ pub fn compact(s: &App, p: &Pal, task: &TaskInfo, waiting_for: Option<&TaskInfo>
         .child(
             row()
                 .w_full()
-                .gap(4.0)
+                .gap(6.0)
                 .center_y()
                 .child(text(project).font(PROJECT).color(p.muted).truncate().grow(1.0).shrink().min_w(0.0))
+                .children(task.kind.map(|k| super::kind::badge(p, k)))
+                .children(
+                    task.usage
+                        .as_ref()
+                        .and_then(super::usage::card_label)
+                        .map(|label| text(label).font(COUNT).color(p.muted).px(2.0)),
+                )
                 .children(counts(p, task)),
         )
         .child(text(&task.title).font(TITLE).color(p.text).w_full().wrap().max_lines(3))
@@ -307,13 +323,14 @@ pub fn compact(s: &App, p: &Pal, task: &TaskInfo, waiting_for: Option<&TaskInfo>
             _ => control.grow(1.0).center(),
         }
     });
+    let open_label = open_pr_label(task);
     let pr = task.pull_request.clone().map(|url| {
         let open = move |_: &mut App, tx: &mut Tx| super::open_pr(&url, tx);
         let key = format!("board-pr-{id}");
         if action.is_some() {
-            return compact::icon_button(p, &key, &ic::ARROW_UP_RIGHT, t!("board.action.openPr"), open);
+            return compact::icon_button(p, &key, &ic::ARROW_UP_RIGHT, open_label, open);
         }
-        button(t!("board.action.openPr"), ButtonVariant::Neutral)
+        button(open_label, ButtonVariant::Neutral)
             .icon(&ic::ARROW_UP_RIGHT)
             .on_press(open)
             .build(&kit(p))
@@ -374,15 +391,16 @@ pub fn view(s: &App, p: &Pal, task: &TaskInfo, waiting_for: Option<&TaskInfo>, p
     actions = actions.child(spacer());
     actions = actions.children(counts(p, task));
     if let Some(url) = task.pull_request.clone() {
+        let open_label = open_pr_label(task);
         actions = actions.child(
             IconButton::new(&ic::ARROW_UP_RIGHT)
                 .variant(IconButtonVariant::GhostMuted)
                 .control_size(ControlSize::Small)
-                .label(t!("board.action.openPr"))
+                .label(open_label)
                 .on_press(move |_: &mut App, tx: &mut Tx| super::open_pr(&url, tx))
                 .build(k)
                 .key(format!("board-pr-{id}"))
-                .help(t!("board.action.openPr"))
+                .help(open_label)
                 .cursor(Cursor::Pointer),
         );
     }
@@ -402,10 +420,22 @@ pub fn view(s: &App, p: &Pal, task: &TaskInfo, waiting_for: Option<&TaskInfo>, p
         );
     }
 
+    let head = row()
+        .w_full()
+        .gap(8.0)
+        .center_y()
+        .child(text(project).font(PROJECT).color(p.muted).truncate().grow(1.0).shrink().min_w(0.0))
+        .children(task.kind.map(|k| super::kind::badge(p, k)))
+        .children(
+            task.usage
+                .as_ref()
+                .and_then(super::usage::card_label)
+                .map(|label| text(label).font(COUNT).color(p.muted)),
+        );
     let mut lines = col()
         .w_full()
         .gap(10.0)
-        .child(text(project).font(PROJECT).color(p.muted).truncate())
+        .child(head)
         .child(text(&task.title).font(TITLE).color(p.text).w_full().wrap().max_lines(3))
         .child(trail(p, task, waiting_for));
     lines = facts(p, task, lines);

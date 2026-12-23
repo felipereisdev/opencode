@@ -120,6 +120,10 @@ apps/desktop/src/surfaces/board/detail.rs | NotAllowed+Pointer | 2 | fork conven
 apps/desktop/src/surfaces/board/detail.rs | Pointer+NotAllowed | 3 | fork convention: Save, Write description and Comment, not-allowed until they can run
 apps/desktop/src/surfaces/board/detail.rs | Pointer | 13 | fork convention: back, open session, open PR, delete, tabs, Cancel, add/save/remove attachment, delete comment; narrow: back, the way to the composer, and the attachment that downloads itself
 apps/desktop/src/surfaces/board/editor.rs | Pointer | 2 | fork convention: the Markdown editor's formatting and attach buttons, and its Write/Preview switch
+apps/desktop/src/surfaces/board/gitlab.rs | NotAllowed+Pointer | 6 | fork convention: Add GitLab host, Rename, Replace token, Remove, and inline/add Cancel buttons, not-allowed while a GitLab request is in flight
+apps/desktop/src/surfaces/board/gitlab.rs | Pointer+NotAllowed | 2 | fork convention: inline Save and Add GitLab host Save buttons, not-allowed until required fields are filled and not testing
+apps/desktop/src/surfaces/board/gitlab.rs | Pointer | 1 | fork convention: Retry after a failed load
+apps/desktop/src/surfaces/board/kind.rs | Pointer | 2 | fork convention: the new-task kind toggle chips and the task detail kind menu button
 apps/desktop/src/surfaces/board/modal.rs | Pointer+NotAllowed | 1 | fork convention: Create task, not-allowed without a title
 apps/desktop/src/surfaces/board/modal.rs | Pointer | 3 | fork convention: the project menu, the describe checkbox and Cancel
 apps/desktop/src/surfaces/board/models.rs | Pointer | 1 | fork convention: the model and effort menu button
@@ -147,4 +151,5 @@ apps/desktop/src/shell/navigation/list.rs | Pointer | 1 | fork convention: the s
 apps/desktop/src/shell/navigation/list/section.rs | Pointer | 1 | fork convention: a section heading that folds, in the narrow tabs drawer
 apps/desktop/src/shell/navigation/row.rs | Pointer | 1 | fork convention: a session card in the narrow tabs drawer
 apps/desktop/src/shell/navigation/row_actions.rs | Pointer | 1 | fork convention: Settle and Reopen on an Active row
+apps/desktop/src/shell/navigation/settle.rs | Pointer | 1 | fork convention: the Settled heading's Delete all
 apps/desktop/src/shell/view/sidebar.rs | Pointer | 1 | fork convention: side tabs' menu rows (New session to Settings)

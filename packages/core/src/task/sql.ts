@@ -12,6 +12,7 @@ export interface StoredPullRequest {
   readonly url: string
   readonly number?: number
   readonly draft?: boolean
+  readonly host?: Task.Host
   readonly state?: Task.PullRequestState
   readonly checks?: Task.PullRequestChecks
   readonly changesRequested?: boolean
@@ -35,6 +36,7 @@ export const TaskTable = sqliteTable(
     directory: text().notNull(),
     title: text().notNull(),
     description: text(),
+    kind: text().$type<Task.Kind>(),
     model: text({ mode: "json" }).$type<Model.Ref>(),
     status: text().$type<Task.Status>().notNull().default("todo"),
     stage: text().$type<Task.Stage>(),

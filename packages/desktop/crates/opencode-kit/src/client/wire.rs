@@ -300,8 +300,8 @@ pub enum Write {
     Shell { session: String, id: Option<String>, command: String },
     /// Renames a session (`PATCH /api/session/:id`, as Desktop's `session.update`).
     Rename { session: String, title: String },
-    /// Deletes a session and its subagents (`DELETE /api/session/:id`).
-    Delete(String),
+    /// Deletes a session and its subagents (`DELETE /api/session/:id`). Quitting waits for it.
+    Delete(super::SessionDelete),
     /// Archives a session (`PATCH /api/session/:id` with `{ archived: true }`).
     Archive(String),
     /// Brings an archived session back (`PATCH /api/session/:id` with `{ archived: false }`).
@@ -357,11 +357,17 @@ pub enum Write {
 ///   metadata), keeping shells and prompts in Enter-press order (`packages/app/src/composer/submit.ts`).
 /// - `Control(id)`: urgent control replies (`Interrupt`, `Background`, `Permission`, `Form`,
 ///   `CancelForm`) that must never queue behind long-running shell/command executions.
+/// - `Delete(n)`: session deletes, spread over `DELETE_LANES`. Each lane holds a thread and a
+///   connection, so a lane per session would run a bulk delete of hundreds past macOS's 256 open
+///   files per app.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) enum WriteLane {
     Session(Option<String>),
     Control(String),
+    Delete(u8),
 }
+
+const DELETE_LANES: u8 = 16;
 
 impl Write {
     /// The ordering lane, including writes held for durable storage or tracked by a caller.
@@ -377,6 +383,7 @@ impl Write {
             Self::Tracked { write, .. } => write.lane(),
             #[cfg(not(target_arch = "wasm32"))]
             Self::Gated { write, .. } => write.lane(),
+            Self::Delete(delete) => WriteLane::Delete(delete.session().bytes().fold(0, u8::wrapping_add) % DELETE_LANES),
             _ => WriteLane::Session(self.session().map(str::to_owned)),
         }
     }
@@ -394,9 +401,10 @@ impl Write {
             | Self::Compact { session, .. }
             | Self::RevertStage { session, .. } | Self::SendFromRevert { session, .. }
             | Self::Fork { session, .. } | Self::StartInNewWorktree { session, .. }
-            | Self::Interrupt(session) | Self::Delete(session) | Self::Archive(session)
+            | Self::Interrupt(session) | Self::Archive(session)
             | Self::Unarchive(session) | Self::RevertClear(session)
             | Self::RevertCommit(session) => Some(session),
+            Self::Delete(delete) => Some(delete.session()),
             Self::Tracked { write, .. } => write.session(),
             #[cfg(not(target_arch = "wasm32"))]
             Self::Gated { write, .. } => write.session(),

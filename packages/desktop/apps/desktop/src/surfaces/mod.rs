@@ -80,11 +80,20 @@ mod board_scenes {
         ("board-detail-attachments", story::setup_detail_attachments),
         ("board-settings", story::setup_settings),
         ("board-settings-project", story::setup_settings_project),
+        ("board-settings-gitlab-empty", story::setup_settings_gitlab_empty),
+        ("board-settings-gitlab-one", story::setup_settings_gitlab_one),
+        ("board-settings-gitlab-many", story::setup_settings_gitlab_many),
+        ("board-settings-gitlab-testing", story::setup_settings_gitlab_testing),
+        ("board-settings-gitlab-http", story::setup_settings_gitlab_http),
+        ("board-settings-gitlab-refused", story::setup_settings_gitlab_refused),
+        ("board-settings-gitlab-unreachable", story::setup_settings_gitlab_unreachable),
         ("board-detail-long", story::setup_detail_long),
         ("board-detail-start", story::setup_detail_start),
         ("board-detail-done", story::setup_detail_done),
         ("board-detail-pr", story::setup_detail_pr),
         ("board-detail-pr-closed", story::setup_detail_pr_closed),
+        ("board-detail-tokens", story::setup_detail_tokens),
+        ("board-detail-gitlab", story::setup_detail_gitlab),
     ]);
 }
 

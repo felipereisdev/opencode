@@ -746,6 +746,13 @@ fn first_reads(s: &mut App, tx: &mut Tx) -> bool {
     }
 }
 
+/// Waits for the session deletes the windows' quit hooks just sent, before this process ends.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn finish_deletes() {
+    opencode_kit::client::deletes::wait_for_deletes(std::time::Duration::from_secs_f64(crate::session_menu::delete::TIMEOUT));
+    rune::marks::mark("deletes.answered");
+}
+
 /// The windows' last step on the way out (`rune::fast_exit`), on the UI thread once every window's
 /// quit hook ran: the database's last write, an install-on-quit's helper (it must exist before this
 /// process ends), the launch trace, then a training build's profile. Rune's fast exit raises every
@@ -757,6 +764,7 @@ pub(crate) fn quit_last() {
     crate::appearance::disarm_gpu_probe_on_quit();
     // Run plugin `App.BeforeQuit` / `ctx.Disposing("quit")`, flush detached spawns, and clean temp dirs.
     crate::plugin_host::finish_app_quit();
+    finish_deletes();
     // Release waiters on local server startup and stop the local daemon when the user turned
     // off "Keep running in the background" (`opencode#66499`).
     crate::servers::sidecar::shutdown_on_quit(crate::background_notice::should_stop_service_on_quit());

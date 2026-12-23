@@ -4,6 +4,7 @@ import path from "path"
 import { ToolFailure } from "@opencode/ai/effect"
 import type { Context } from "@opencode/plugin/effect/plugin"
 import { optional } from "@opencode/schema/schema"
+import { TokenUsage } from "@opencode/schema/token-usage"
 import { FSUtil } from "@opencode/util/fs-util"
 import { Effect, Schema, Stream } from "effect"
 import { BlobStore } from "../../blob-store.js"
@@ -22,6 +23,7 @@ const TaskView = Schema.Struct({
   id: Task.ID,
   title: Schema.String,
   description: Schema.String.pipe(optional),
+  kind: Task.Kind.pipe(optional),
   status: Task.Status,
   stage: Task.Stage.pipe(optional),
   branch: Schema.String.pipe(optional),
@@ -36,6 +38,7 @@ const view = (task: Task.Info): typeof TaskView.Type => ({
   id: task.id,
   title: task.title,
   description: task.description,
+  kind: task.kind,
   status: task.status,
   stage: task.stage,
   branch: task.branch,
@@ -47,9 +50,22 @@ const view = (task: Task.Info): typeof TaskView.Type => ({
 })
 
 const line = (task: Task.Info) =>
-  `${task.id} [${task.status}${task.stage ? `/${task.stage}` : ""}] ${task.title}` +
+  `${task.id} [${task.status}${task.stage ? `/${task.stage}` : ""}]${task.kind ? ` (${task.kind})` : ""} ${task.title}` +
   (task.dependsOn.length ? ` (depends on ${task.dependsOn.join(", ")})` : "") +
   (task.comments || task.attachments ? ` (${task.comments} comments, ${task.attachments} attachments)` : "")
+
+const formatCost = (cost: number) => {
+  if (cost >= 0.01) return `$${cost.toFixed(2)}`
+  if (cost >= 0.0001) return `$${cost.toFixed(4)}`
+  return "<$0.0001"
+}
+
+const formatUsage = (usage: Task.Usage) => {
+  const tokens = usage.tokens
+  const breakdown = `${TokenUsage.total(tokens)} tokens (${tokens.input} input, ${tokens.output} output, ${tokens.reasoning} reasoning, ${tokens.cache.read} cache read, ${tokens.cache.write} cache write)`
+  if (usage.cost > 0) return `Usage: ${formatCost(usage.cost)} · ${breakdown}`
+  return `Usage: ${breakdown}`
+}
 
 const failure = (error: { readonly message: string }) => new ToolFailure({ message: error.message, error })
 
@@ -120,12 +136,13 @@ export const Plugin = {
         editor.add({
           name: "task_get",
           description:
-            "Read a task with its description, comments and attachment list, and once planned its approved plan and the state of each subtask.",
+            "Read a task with its description, usage, comments and attachment list, and once planned its approved plan and the state of each subtask.",
           input: TaskRef,
           output: Schema.Struct({
             task: TaskView,
             comments: Schema.Array(Task.Comment),
             attachments: Schema.Array(Task.Attachment),
+            usage: Task.Usage.pipe(optional),
             mode: Task.Mode.pipe(optional),
             plan: Schema.String.pipe(optional),
             subtasks: Schema.Array(Task.Subtask),
@@ -141,6 +158,7 @@ export const Plugin = {
                   task: view(task),
                   comments,
                   attachments,
+                  usage: task.usage,
                   mode: task.sizing?.mode,
                   plan: task.plan,
                   subtasks: task.subtasks,
@@ -150,6 +168,7 @@ export const Plugin = {
                   task.description ?? "(no description)",
                   ...comments.map((comment) => `[${comment.id}] (${comment.author}) ${comment.body}`),
                   ...attachments.map((file) => `[${file.id}] ${file.name} (${file.mime}, ${file.size} bytes)`),
+                  ...(task.usage ? [formatUsage(task.usage)] : []),
                   ...(task.sizing ? [`Run mode: ${task.sizing.mode}`] : []),
                   ...(task.subtasks.length
                     ? [
@@ -174,6 +193,7 @@ export const Plugin = {
           input: Schema.Struct({
             title: Schema.String.check(Schema.isMinLength(1)),
             description: Schema.String.pipe(optional).annotate({ description: "Markdown." }),
+            kind: Task.Kind.pipe(optional),
             describe: Schema.Boolean.pipe(optional),
             start: Schema.Boolean.pipe(optional),
             dependsOn: Schema.Array(Task.ID).pipe(optional).annotate({
@@ -190,6 +210,7 @@ export const Plugin = {
                 directory: session.location.directory,
                 title: input.title,
                 description: input.description,
+                kind: input.kind,
                 describe: input.describe,
                 dependsOn: input.dependsOn,
               })
@@ -200,11 +221,12 @@ export const Plugin = {
         editor.add({
           name: "task_update",
           description:
-            "Change a task's title, Markdown description or the tasks it depends on (the list replaces the old one); omitted fields stay unchanged.",
+            "Change a task's title, Markdown description, kind (null clears it) or the tasks it depends on (the list replaces the old one); omitted fields stay unchanged.",
           input: Schema.Struct({
             ...TaskRef.fields,
             title: Schema.String.check(Schema.isMinLength(1)).pipe(optional),
             description: Schema.String.pipe(optional),
+            kind: Schema.NullOr(Task.Kind).pipe(optional),
             dependsOn: Schema.Array(Task.ID).pipe(optional).annotate({
               description:
                 "Tasks of this project that must be done first. The board starts this one after them, on top of their branches, and starting it starts them too.",

@@ -19,7 +19,9 @@ pub(super) fn finish(
     make_session_row: &dyn Fn(SessionEntry) -> Row,
 ) -> Section {
     // Today can't collapse: at midnight its sessions would slide into a collapsed Yesterday.
-    let collapsible = item.heading.is_some() && !matches!(item.heading, Some(SectionHeading::Date(DateSection::Today)));
+    // An empty Active has nothing to fold.
+    let empty_active = item.kind == super::SectionKind::Main && item.entries.is_empty();
+    let collapsible = item.heading.is_some() && !matches!(item.heading, Some(SectionHeading::Date(DateSection::Today))) && !empty_active;
     let collapsed = collapsible && input.collapsed.contains(&item.id) != item.kind.starts_folded();
     let selected_key = input.selected.as_deref();
     let vhdr_key = format!("nav-vhdr-{}", item.id);

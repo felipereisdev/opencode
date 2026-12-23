@@ -8,7 +8,7 @@ use opencode_ui::focus::FocusExt as _;
 use opencode_ui::palette::{Pal, kit};
 use opencode_ui::popup::{self, Item, Menu, MenuButton as _};
 use opencode_ui::widgets::button;
-use rune::{Cursor, El, TextStyle, Tx, col, el, icon, row, spacer, text};
+use rune::{Align, Cursor, El, TextStyle, Tx, col, el, icon, row, spacer, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit, Loader, SegmentedControl, TextInput};
 use rune_theme_opencode::icons as ic;
 
@@ -120,7 +120,7 @@ fn header(s: &App, p: &Pal, task: Option<&TaskInfo>, busy: bool) -> El {
     }
     if let Some(url) = task.pull_request.clone() {
         bar = bar.child(
-            button(t!("board.action.openPr"), ButtonVariant::GhostMuted)
+            button(super::card::open_pr_label(task), ButtonVariant::GhostMuted)
                 .control_size(ControlSize::Small)
                 .icon(&ic::ARROW_UP_RIGHT)
                 .on_press(move |_: &mut App, tx: &mut Tx| super::open_pr(&url, tx))
@@ -181,6 +181,11 @@ fn project_name(s: &App, task: &TaskInfo) -> String {
     s.projects.iter().find(|project| project.directory == task.directory).map_or_else(|| task.directory.clone(), |project| project.name.to_string())
 }
 
+fn kind_picker(s: &App, p: &Pal, task: &TaskInfo, align: Align) -> El {
+    let id = task.id.clone();
+    super::kind::picker(s, p, "board-detail-kind", task.kind, align, move |s, kind, tx| super::set_task_kind(s, &id, kind, tx))
+}
+
 fn model_picker(s: &App, p: &Pal, task: &TaskInfo) -> El {
     let id = task.id.clone();
     super::models::picker(s, p, "board-detail-model", task.model.as_ref(), t!("board.model.default"), move |s, model, tx| {
@@ -200,11 +205,16 @@ fn summary(s: &App, p: &Pal, task: &TaskInfo, detail: &Detail) -> El {
     if let Some(branch) = &task.branch {
         meta = meta.child(text(branch.clone()).font(MONO).color(p.muted).truncate());
     }
+    if let Some(reference) = super::card::pull_reference(task) {
+        meta = meta.child(text(reference).font(MONO).color(p.muted));
+    }
     let tasks = &s.kernel.slots.get(&BOARD_STATE).tasks;
     if let Some(deps) = dependencies(task, tasks) {
         meta = meta.child(text(deps).font(META).color(p.muted).truncate());
     }
-    meta = meta.child(spacer()).child(model_picker(s, p, task));
+    meta = meta
+        .child(spacer())
+        .child(row().gap(8.0).center_y().child(kind_picker(s, p, task, Align::End)).child(model_picker(s, p, task)));
     let labels = [
         t!("board.tab.description").to_owned(),
         t!("board.tab.plan").to_owned(),
@@ -227,7 +237,16 @@ fn summary(s: &App, p: &Pal, task: &TaskInfo, detail: &Detail) -> El {
         .build(&kit(p))
         .key("board-detail-tabs")
         .cursor(Cursor::Pointer);
-    let mut block = col().key("board-detail-summary").w_full().px(24.0).py(16.0).gap(14.0).child(super::card::trail(p, task, task.waiting_for(tasks))).children(super::pr::detail_strip(s, p, task)).child(meta);
+    let mut block = col()
+        .key("board-detail-summary")
+        .w_full()
+        .px(24.0)
+        .py(16.0)
+        .gap(14.0)
+        .child(super::card::trail(p, task, task.waiting_for(tasks)))
+        .children(super::pr::detail_strip(s, p, task))
+        .child(meta)
+        .children(task.usage.as_ref().and_then(|u| super::usage::detail_row(p, u)));
     if let (TaskStatus::Failed, Some(error)) = (task.status, &task.error) {
         block = block.child(text(error.clone()).font(META).color(p.danger).w_full().wrap());
     }
@@ -314,10 +333,11 @@ fn more(p: &Pal, task: &TaskInfo, busy: bool) -> Option<El> {
     if url.is_none() && !deletable {
         return None;
     }
+    let open_label = super::card::open_pr_label(task);
     let open = move |s: &mut App, tx: &mut Tx| {
         let mut menu = Menu::new(t!("common.moreOptions")).align(rune::Align::End).gap(4.0);
         if url.is_some() {
-            menu = menu.item(Item::new("pr", t!("board.action.openPr")).icon(&ic::ARROW_UP_RIGHT));
+            menu = menu.item(Item::new("pr", open_label).icon(&ic::ARROW_UP_RIGHT));
         }
         if url.is_some() && deletable {
             menu = menu.separator();
@@ -336,17 +356,16 @@ fn more(p: &Pal, task: &TaskInfo, busy: bool) -> Option<El> {
 }
 
 /// What the page is about: the whole title, the stage trail, what went wrong, where the task
-/// runs and on which model.
+/// runs, its kind and its model.
 fn narrow_summary(s: &App, p: &Pal, task: &TaskInfo) -> El {
     let tasks = &s.kernel.slots.get(&BOARD_STATE).tasks;
     let error = task.error.as_ref().filter(|_| task.status == TaskStatus::Failed);
     let place = col()
-        .grow(1.0)
-        .shrink()
-        .min_w(0.0)
+        .w_full()
         .gap(2.0)
         .child(text(project_name(s, task)).font(META).color(p.muted).truncate())
-        .children(task.branch.as_ref().map(|branch| text(branch.clone()).font(MONO).color(p.muted).w_full().wrap_anywhere()));
+        .children(task.branch.as_ref().map(|branch| text(branch.clone()).font(MONO).color(p.muted).w_full().wrap_anywhere()))
+        .children(super::card::pull_reference(task).map(|reference| text(reference).font(MONO).color(p.muted)));
     col()
         .key("board-detail-summary")
         .w_full()
@@ -359,7 +378,9 @@ fn narrow_summary(s: &App, p: &Pal, task: &TaskInfo) -> El {
         .children(super::pr::detail_strip(s, p, task))
         .children(error.map(|error| text(error.clone()).font(META).color(p.danger).w_full().wrap_anywhere()))
         .children(dependencies(task, tasks).map(|deps| text(deps).font(META).color(p.muted).w_full().wrap()))
-        .child(row().w_full().gap(12.0).center_y().child(place).child(model_picker(s, p, task)))
+        .child(place)
+        .child(row().w_full().gap(8.0).center_y().flex_wrap().child(kind_picker(s, p, task, Align::Start)).child(model_picker(s, p, task)))
+        .children(task.usage.as_ref().and_then(|u| super::usage::detail_row(p, u)))
 }
 
 fn narrow_tabs(p: &Pal, task: &TaskInfo, detail: &Detail) -> El {

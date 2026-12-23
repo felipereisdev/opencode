@@ -21,6 +21,7 @@ use crate::App;
 use crate::shell::navigation::{self, NavCacheStamp};
 use crate::tabs::actions::NavSurface;
 
+pub(crate) use actions::confirm_delete_settled;
 use machine::{SidebarSelectionEvent, SidebarSelectionState};
 use model::SelectionSummary;
 
@@ -67,11 +68,32 @@ enum PruneStamp {
     Sessions(Box<NavCacheStamp>),
 }
 
+/// The sessions the bulk delete dialog asks about.
+pub(crate) enum BulkDelete {
+    Selected(Vec<(ServerKey, String)>),
+    /// Every session in the Active list's Settled section.
+    Settled(Vec<(ServerKey, String)>),
+}
+
+impl BulkDelete {
+    fn count(&self) -> usize {
+        match self {
+            Self::Selected(targets) | Self::Settled(targets) => targets.len(),
+        }
+    }
+
+    fn into_targets(self) -> Vec<(ServerKey, String)> {
+        match self {
+            Self::Selected(targets) | Self::Settled(targets) => targets,
+        }
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct SidebarSelectionStore {
     pub(crate) state: SidebarSelectionState,
     pub(crate) last_mode: Option<NavSurface>,
-    pub(crate) confirm_delete: Option<Vec<(ServerKey, String)>>,
+    pub(crate) confirm_delete: Option<BulkDelete>,
     pub(crate) mod_held: bool,
     prune_stamp: Option<PruneStamp>,
 }

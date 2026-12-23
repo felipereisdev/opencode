@@ -149,6 +149,25 @@ fn active_sidebar(s: &mut App) {
     crate::session_menu::preferences::set_settle_mark(s, &server, "ses_fx0006aaaaaaaaaaaaaaaaaa", mark, now);
 }
 
+/// [`active_sidebar`] with no pins, nothing running and every session settled.
+#[cfg(not(target_arch = "wasm32"))]
+fn all_settled(s: &mut App) {
+    active_sidebar(s);
+    crate::tabs::pins::update(s, |d| {
+        *d = Default::default();
+        true
+    });
+    s.running.clear();
+    s.requests.clear();
+    let server = crate::servers::runtime::active(s).clone();
+    let now = *s.now_ms;
+    let ids: Vec<String> = s.sessions.iter().map(|x| x.id.to_string()).collect();
+    for id in ids {
+        let mark = Some(crate::session_menu::preferences::SettleMark::Settled(now));
+        crate::session_menu::preferences::set_settle_mark(s, &server, &id, mark, now);
+    }
+}
+
 /// Ensures each `(id, title, created, updated)` child session exists under `parent` (inheriting
 /// its project and directory, falling back to `default_dir`) and marks it running when `running`.
 #[cfg(not(target_arch = "wasm32"))]
@@ -296,6 +315,14 @@ rune_register::register!(SCENE_LIST: Scene = [
             s.tabs.push(crate::tabs::Tab::draft(id, dir.clone()));
         }
         s.kernel.slots.get_mut(&crate::restore::RESTORE).set_draft_text("draft_fx_written".into(), "Investigate the slow start on cold caches".into());
+    }),
+    // Every session settled: Active stays, empty, over the Settled fold.
+    ("sidebar-active-all-settled", all_settled),
+    ("sidebar-active-delete-settled", |s| {
+        all_settled(s);
+        let server = crate::servers::runtime::active(s).clone();
+        let targets = s.sessions.iter().filter(|x| x.parent.is_none()).map(|x| (server.clone(), x.id.to_string())).collect();
+        crate::view::sidebar::selection::confirm_delete_settled(s, targets, &mut rune::Tx::default());
     }),
     ("sidebar-rows-none", |s| sidebar_rows(s, false, false, false)),
     ("sidebar-recent-pinned", |s| {
