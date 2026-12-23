@@ -3,6 +3,7 @@
 
 use serde_json::{Map, Value};
 
+use super::task_issue::{ProjectRepository, TaskSource, parse_project_repository, parse_task_source};
 use super::{ModelRef, Tokens};
 
 /// The four stages a task runs through, in order; the board card draws one trail bar each.
@@ -218,6 +219,7 @@ pub struct GitHostConnection {
     pub url: String,
     pub username: String,
 }
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct TaskInfo {
     pub id: String,
@@ -248,6 +250,8 @@ pub struct TaskInfo {
     pub pull_changes_requested: bool,
     pub pull_checked_at: Option<i64>,
     pub pull_needs_attention: bool,
+    /// The issue the task was imported from.
+    pub source: Option<TaskSource>,
     pub error: Option<String>,
     /// The model this task's stages run with; `None` follows the board's settings.
     pub model: Option<ModelRef>,
@@ -429,7 +433,7 @@ fn parse_usage(v: &Value) -> Option<TaskUsage> {
     Some(TaskUsage { cost, tokens })
 }
 
-fn string(v: &Value, key: &str) -> Option<String> {
+pub(super) fn string(v: &Value, key: &str) -> Option<String> {
     v.get(key).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned)
 }
 
@@ -469,6 +473,7 @@ pub fn parse_task(v: &Value) -> Option<TaskInfo> {
         pull_changes_requested: pr.and_then(|p| p.get("changesRequested")).and_then(Value::as_bool).unwrap_or(false),
         pull_checked_at: pr.and_then(|p| p.get("checkedAt")).and_then(Value::as_i64),
         pull_needs_attention: pr.and_then(|p| p.get("needsAttention")).and_then(Value::as_bool).unwrap_or(false),
+        source: v.get("source").and_then(parse_task_source),
         error: string(v, "error"),
         model: v.get("model").filter(|m| m.is_object()).map(ModelRef::parse).filter(|m| !m.is_empty()),
         describe: v.get("describe").and_then(|d| match d.get("state").and_then(Value::as_str) {
@@ -504,12 +509,15 @@ pub enum TaskAuthor {
     User,
     Agent,
     Jev,
+    /// Someone on the issue the task was imported from.
+    External,
 }
 
 impl TaskAuthor {
     fn parse(s: &str) -> Self {
         match s {
             "agent" => Self::Agent,
+            "external" => Self::External,
             "jev" => Self::Jev,
             _ => Self::User,
         }
@@ -520,6 +528,8 @@ impl TaskAuthor {
 pub struct TaskComment {
     pub id: String,
     pub author: TaskAuthor,
+    /// The username on the issue's host, for an [`TaskAuthor::External`] author.
+    pub author_name: Option<String>,
     pub session_id: Option<String>,
     /// Markdown.
     pub body: String,
@@ -557,6 +567,7 @@ pub fn parse_task_comments(v: &Value) -> Vec<TaskComment> {
             Some(TaskComment {
                 id: string(c, "id")?,
                 author: author(c),
+                author_name: string(c, "authorName"),
                 session_id: string(c, "sessionID"),
                 body: c.get("body").and_then(Value::as_str).unwrap_or_default().to_owned(),
                 created: created(c),
@@ -661,6 +672,10 @@ pub struct ProjectSettings {
     pub stage_models: [Option<ModelRef>; 4],
     pub describe_model: Option<ModelRef>,
     pub wiki_model: Option<ModelRef>,
+    /// The repository chosen for the project's issues.
+    pub repository: Option<ProjectRepository>,
+    /// The repository its `origin` remote points at, used when none is chosen.
+    pub detected: Option<ProjectRepository>,
 }
 
 /// Parses `{ data: Task.ProjectSettings }` or the bare value.
@@ -673,6 +688,8 @@ pub fn parse_project_settings(v: &Value) -> ProjectSettings {
         stage_models: TASK_STAGES.map(|stage| model(&format!("{}Model", stage.key()))),
         describe_model: model("describeModel"),
         wiki_model: model("wikiModel"),
+        repository: v.get("repository").and_then(parse_project_repository),
+        detected: v.get("detected").and_then(parse_project_repository),
     }
 }
 

@@ -269,6 +269,10 @@ fn facts(p: &Pal, task: &TaskInfo, mut lines: El) -> El {
     if let Some(reference) = reference {
         lines = lines.child(text(reference).font(MONO).color(p.muted).w_full().truncate());
     }
+    if let Some(source) = &task.source {
+        let words = format!("{} · {}#{}", t!("board.source.issue"), source.project, source.number);
+        lines = lines.child(text(words).font(ERROR).color(p.muted).w_full().truncate());
+    }
     if let Some(badges) = super::pr::card_badges(p, task) {
         lines = lines.child(badges);
     }

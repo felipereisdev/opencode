@@ -10,11 +10,13 @@ mod card;
 mod detail;
 pub mod editor;
 pub mod git_hosts;
+pub mod import;
 mod kind;
 mod modal;
 mod models;
 mod plan;
 mod pr;
+pub mod projects;
 pub mod screen;
 pub mod settings;
 pub mod source;
@@ -44,6 +46,7 @@ pub static BOARD: Icon = Icon {
 };
 
 pub const NEW_OVERLAY_ID: &str = "board.new";
+pub const IMPORT_OVERLAY_ID: &str = "board.import";
 
 /// The board's columns, left to right.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -193,12 +196,14 @@ pub enum SettingsTab {
     Models,
     /// Jev, and what goes ahead without the person.
     Autopilot,
+    /// The projects of the app and the repository each one's issues come from.
+    Projects,
     /// The GitHub and GitLab hosts tasks publish to.
     GitHosts,
 }
 
 impl SettingsTab {
-    pub const ALL: [Self; 3] = [Self::Models, Self::Autopilot, Self::GitHosts];
+    pub const ALL: [Self; 4] = [Self::Models, Self::Autopilot, Self::Projects, Self::GitHosts];
 }
 
 /// Settings › Board as last read from the active server.
@@ -217,6 +222,7 @@ pub struct SettingsView {
     pub wiki_saving: bool,
     pub wiki_failed: bool,
     pub git_hosts: git_hosts::State,
+    pub projects: projects::State,
 }
 
 /// One project's role-model overrides on Settings › Board.
@@ -237,6 +243,8 @@ pub struct State {
     pub draft: Option<Draft>,
     pub title: TextEdit,
     pub description: TextEdit,
+    /// The open import dialog.
+    pub import: Option<Box<import::Import>>,
     pub detail: Option<Detail>,
     pub edit_title: TextEdit,
     pub edit_body: TextEdit,
@@ -269,6 +277,7 @@ impl Default for State {
             draft: None,
             title: TextEdit::default(),
             description: TextEdit::default(),
+            import: None,
             detail: None,
             edit_title: TextEdit::default(),
             edit_body: TextEdit::default(),
@@ -319,7 +328,7 @@ pub fn toggle(s: &mut App, tx: &mut Tx) {
 }
 
 /// The project a new task goes to: the last one used, else the first.
-fn default_directory(s: &App) -> Option<String> {
+pub(super) fn default_directory(s: &App) -> Option<String> {
     s.last_used_project().or_else(|| s.projects.first()).map(|p| p.directory.clone())
 }
 
@@ -594,6 +603,16 @@ impl Feature<App> for BoardFeature {
                 })
                 .with_dismiss(|s, tx| {
                     close_new(s, tx);
+                }),
+        );
+        builder.register_overlay(
+            OverlayRegistration::<App>::new(IMPORT_OVERLAY_ID)
+                .with_render(crate::overlays::layer::ACTION_DIALOG, |s, cx| {
+                    let p = &crate::palette::pal(s.dark(cx));
+                    import::view::view(s, p, cx)
+                })
+                .with_dismiss(|s, tx| {
+                    import::dispatch(s, import::Event::Close, tx);
                 }),
         );
         builder.schedule(crate::tick::stage::REACT_SHELL, "board.poll", source::poll);

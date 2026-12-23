@@ -38,6 +38,7 @@ fn task(id: &str, title: &str, project: (&str, &str), status: TaskStatus, stage:
         pull_changes_requested: false,
         pull_checked_at: None,
         pull_needs_attention: false,
+        source: None,
         error: (status == TaskStatus::Failed).then(|| "The review stage failed: tests still fail in checkout.test.ts".to_owned()),
         model: None,
         describe: None,
@@ -262,7 +263,7 @@ fn subtask(id: &str, title: &str, state: SubtaskState, commit: Option<&str>, rou
 }
 
 fn comment(id: &str, author: TaskAuthor, body: &str, ago_ms: i64, now: i64) -> TaskComment {
-    TaskComment { id: id.to_owned(), author, session_id: None, body: body.to_owned(), created: now - ago_ms }
+    TaskComment { id: id.to_owned(), author, author_name: None, session_id: None, body: body.to_owned(), created: now - ago_ms }
 }
 
 /// The task page of the failed task, on each tab.
@@ -403,6 +404,8 @@ pub(in crate::surfaces) fn setup_settings_project(s: &mut App) {
             stage_models: [None, None, Some(review), None],
             describe_model: None,
             wiki_model: None,
+            repository: None,
+            detected: None,
         }),
         loading: false,
         failed: false,
