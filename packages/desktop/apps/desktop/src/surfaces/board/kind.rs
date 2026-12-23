@@ -156,8 +156,11 @@ pub fn picker(
             let pick = pick.clone();
             popup::open(s, menu, anchor_open.clone(), tx, move |s: &mut App, picked, tx| {
                 if let Some(value) = picked {
-                    tx.instant();
-                    pick(s, TaskKind::parse(value), tx);
+                    let next = TaskKind::parse(value);
+                    if next != current {
+                        tx.instant();
+                        pick(s, next, tx);
+                    }
                 }
             });
         });
