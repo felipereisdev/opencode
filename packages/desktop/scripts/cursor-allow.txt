@@ -147,4 +147,5 @@ apps/desktop/src/shell/navigation/list.rs | Pointer | 1 | fork convention: the s
 apps/desktop/src/shell/navigation/list/section.rs | Pointer | 1 | fork convention: a section heading that folds, in the narrow tabs drawer
 apps/desktop/src/shell/navigation/row.rs | Pointer | 1 | fork convention: a session card in the narrow tabs drawer
 apps/desktop/src/shell/navigation/row_actions.rs | Pointer | 1 | fork convention: Settle and Reopen on an Active row
+apps/desktop/src/shell/navigation/settle.rs | Pointer | 1 | fork convention: the Settled heading's Delete all
 apps/desktop/src/shell/view/sidebar.rs | Pointer | 1 | fork convention: side tabs' menu rows (New session to Settings)

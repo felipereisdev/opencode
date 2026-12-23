@@ -71,7 +71,9 @@ pub(super) fn render_section_header(s: &App, p: &Pal, sec: &Section, options: bo
         SectionHeading::Project { server: Some(srv), project_id: Some(_), .. } => srv.clone(),
         _ => crate::servers::runtime::active(s).clone(),
     });
+    let settled = matches!(heading, SectionHeading::Settled);
     let hidden_draft = sec.collapsed
+        && !settled
         && sec.hidden_sessions.iter().any(|(srv, id)| crate::view::sidebar::pins::session_has_draft(s, srv, id, false));
     let hdr_ver = {
         use std::hash::{DefaultHasher, Hash, Hasher};
@@ -210,7 +212,7 @@ pub(super) fn render_section_header(s: &App, p: &Pal, sec: &Section, options: bo
             if hidden_draft {
                 hdr = hdr.description_static(t!("rune.sidebar.unsentDraft"));
             }
-            hdr = if matches!(heading, SectionHeading::Settled) {
+            hdr = if settled {
                 // T3 Code's shelf: the count and a chevron at the end.
                 let count = sec.hidden_sessions.len() + sec.rows.len();
                 hdr.child(title_el)
@@ -225,8 +227,9 @@ pub(super) fn render_section_header(s: &App, p: &Pal, sec: &Section, options: bo
             } else {
                 hdr.children(leading).child(title_el).children(collapsed_count).child(spacer())
             };
-            (hdr, hdr_end) = if matches!(heading, SectionHeading::Settled) && !options {
-                (hdr, 6.0)
+            (hdr, hdr_end) = if settled {
+                let deletable = !(sec.unread.is_empty() && sec.read.is_empty());
+                (hdr.children(deletable.then(|| super::super::settle::delete_all_button(p))), if deletable { 2.0 } else { 6.0 })
             } else {
                 section_head::end(s, p, hdr, end, marked, options && !tray, sec.collapsed)
             };

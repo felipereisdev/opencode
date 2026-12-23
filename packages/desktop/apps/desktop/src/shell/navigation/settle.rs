@@ -4,10 +4,12 @@
 
 use opencode_i18n::t;
 use opencode_kit::servers::ServerKey;
-use rune::Tx;
+use opencode_ui::focus::FocusExt;
+use opencode_ui::palette::Pal;
+use rune::{El, Tx, el, icon};
 use rune_theme_opencode::icons as ic;
 
-use super::view_model::Status;
+use super::view_model::{SectionKind, Status};
 use crate::App;
 use crate::session_menu::preferences::{self, SETTLE_AFTER_MS, SettleMark};
 use crate::tabs::pins::{self, PinRef, PinsDoc};
@@ -102,6 +104,45 @@ pub(crate) fn run(s: &mut App, server: &ServerKey, id: &str, action: SettleActio
     preferences::set_settle_mark(s, server, id, Some(SettleMark::Settled(at)), now);
     let settled = Settled { server: server.clone(), session: id.to_owned(), was, pins: before, shown };
     crate::undo::offer_now(s, t!("rune.undo.sessionSettled"), crate::undo::Undoable::Settled(settled));
+}
+
+/// The Settled heading's button: asks before deleting every session in it.
+pub(super) fn delete_all_button(p: &Pal) -> El {
+    let label = t!("rune.navigation.settled.deleteAll");
+    let size = super::drawer::tall(24.0);
+    el().key("nav-settled-delete-all")
+        .role("button")
+        .label_static(label)
+        .help(label)
+        .focusable(true)
+        .size(size, size)
+        .radius(4.0)
+        .center()
+        .focus_inset(p)
+        .cursor(rune::Cursor::Pointer)
+        .hover(p.hover)
+        .press(p.pressed)
+        .hover_alone()
+        .on_press(|s: &mut App, tx: &mut Tx| {
+            let targets = deletable(s);
+            crate::view::sidebar::selection::confirm_delete_settled(s, targets, tx);
+        })
+        .child(icon(&ic::OUTLINE_TRASH, 14.0).color(p.icon_muted))
+}
+
+/// The settled sessions a delete of them all takes: not one that still runs, itself or through a
+/// subagent. Subagents listed under them go with their parents.
+fn deletable(s: &App) -> Vec<(ServerKey, String)> {
+    let (input, view) = super::cached_view(s);
+    let Some(section) = view.sections.iter().find(|sec| sec.kind == SectionKind::Settled) else { return Vec::new() };
+    let listed: rustc_hash::FxHashSet<(&str, &str)> =
+        section.unread.iter().chain(section.read.iter()).map(|(server, id)| (server.as_str(), id.as_str())).collect();
+    input
+        .sessions
+        .iter()
+        .filter(|x| x.settled && x.running_children == 0 && listed.contains(&(x.server.as_str(), x.id.as_str())))
+        .map(|x| (x.server.clone(), x.id.to_string()))
+        .collect()
 }
 
 /// The toast's Undo: back in the list, pinned and shown again if it was.

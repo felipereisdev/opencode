@@ -445,6 +445,12 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings, prev: Option<&L
         }
     }
 
+    // With every session settled, Active stays as the heading List options sit on.
+    let all_settled = settings.settles() && !specs.iter().any(|spec| matches!(spec.kind, SectionKind::Main | SectionKind::Group) && !spec.entries.is_empty());
+    if all_settled && !specs.iter().any(|spec| spec.kind == SectionKind::Main) {
+        specs.push(Spec::sessions("main", SectionKind::Main, Some(SectionHeading::Active), Vec::new()));
+    }
+
     specs.push(Spec::sessions("settled", SectionKind::Settled, Some(SectionHeading::Settled), settled_entries));
     specs.push(Spec::sessions("archived", SectionKind::Archived, Some(SectionHeading::Archived), archived_entries));
     specs.push(Spec::sessions("working", SectionKind::Working, Some(SectionHeading::Running), shelf_entries));
@@ -475,7 +481,11 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings, prev: Option<&L
         .filter_map(|item| {
             let empty = item.entries.is_empty();
             // Active always says how many sessions are settled, none included.
-            let stays = item.kind == SectionKind::Settled && settings.settles();
+            let stays = match item.kind {
+                SectionKind::Settled => settings.settles(),
+                SectionKind::Main => all_settled,
+                _ => false,
+            };
             if empty && !stays && !matches!(item.heading, Some(SectionHeading::Project { shelf: Some(_), .. })) {
                 return None;
             }

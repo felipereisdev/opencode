@@ -357,11 +357,17 @@ pub enum Write {
 ///   metadata), keeping shells and prompts in Enter-press order (`packages/app/src/composer/submit.ts`).
 /// - `Control(id)`: urgent control replies (`Interrupt`, `Background`, `Permission`, `Form`,
 ///   `CancelForm`) that must never queue behind long-running shell/command executions.
+/// - `Delete(n)`: session deletes, spread over `DELETE_LANES`. Each lane holds a thread and a
+///   connection, so a lane per session would run a bulk delete of hundreds past macOS's 256 open
+///   files per app.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) enum WriteLane {
     Session(Option<String>),
     Control(String),
+    Delete(u8),
 }
+
+const DELETE_LANES: u8 = 16;
 
 impl Write {
     /// The ordering lane, including writes held for durable storage or tracked by a caller.
@@ -377,6 +383,7 @@ impl Write {
             Self::Tracked { write, .. } => write.lane(),
             #[cfg(not(target_arch = "wasm32"))]
             Self::Gated { write, .. } => write.lane(),
+            Self::Delete(session) => WriteLane::Delete(session.bytes().fold(0, u8::wrapping_add) % DELETE_LANES),
             _ => WriteLane::Session(self.session().map(str::to_owned)),
         }
     }

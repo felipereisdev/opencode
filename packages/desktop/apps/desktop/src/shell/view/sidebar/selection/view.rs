@@ -15,7 +15,7 @@ use crate::App;
 use crate::view::INSTANT;
 
 use super::actions;
-use super::{SIDEBAR_SELECTION, clear, enabled, summary};
+use super::{BulkDelete, SIDEBAR_SELECTION, clear, enabled, summary};
 
 const COUNT_FONT: TextStyle = TextStyle::new(12.0, 500.0).lh(16.0).features("\"tnum\"");
 const MORE_KEY: &str = "sidebar-selection-more";
@@ -212,14 +212,17 @@ pub(crate) fn open_bulk_menu(s: &mut App, anchor: PopupAnchor, above: bool, tx: 
 
 /// Renders `BulkDeleteSessionsDialog` (`<Dialog fit>`) while confirming a bulk session delete.
 pub(crate) fn delete_dialog(s: &App, cx: &mut Cx<App>) -> Vec<El> {
-    let Some(targets) = &s.kernel.slots.get(&SIDEBAR_SELECTION).confirm_delete else {
+    let Some(ask) = &s.kernel.slots.get(&SIDEBAR_SELECTION).confirm_delete else {
         return vec![];
     };
-    let count = targets.len();
+    let count = ask.count();
     let p = &crate::palette::pal(s.dark(cx));
     let k = &kit(p);
     let title = plural!("sidebar.selection.delete.title", count);
-    let confirm_text = plural!("sidebar.selection.delete.confirm", count);
+    let confirm_text = match ask {
+        BulkDelete::Selected(_) => plural!("sidebar.selection.delete.confirm", count),
+        BulkDelete::Settled(_) => t!("rune.navigation.settled.deleteConfirm").to_owned(),
+    };
     let button_label = plural!("sidebar.selection.delete.button", count);
 
     let cancel = button(t!("common.cancel"), ButtonVariant::Ghost)

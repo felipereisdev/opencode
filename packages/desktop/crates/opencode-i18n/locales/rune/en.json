@@ -425,6 +425,8 @@
   "rune.navigation.section.idle": "Idle",
   "rune.navigation.section.needsYou": "Needs you",
   "rune.navigation.section.settled": "Settled",
+  "rune.navigation.settled.deleteAll": "Delete all settled sessions",
+  "rune.navigation.settled.deleteConfirm": "Every settled session goes for good, with its subagents, including those that settled by themselves after a week without activity. You can undo this for a few seconds.",
   "rune.navigation.sort.active": "Active",
   "rune.navigation.sort.description": "Recent lists every session; Manual lists your open tabs in your own order",
   "rune.navigation.sort.manual": "Manual",
