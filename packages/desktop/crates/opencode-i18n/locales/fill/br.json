@@ -224,7 +224,7 @@
   "board.settings.jevKeyPlaceholder": "Cole a chave",
   "board.settings.jevKeySaved": "Há uma chave salva. Ela não é exibida de novo.",
   "board.settings.loading": "Carregando as configurações do quadro…",
-  "board.settings.models": "Modelos por etapa",
+  "board.settings.models": "Modelos",
   "board.settings.orchestrator": "Orquestrador",
   "board.settings.orchestratorHint": "Conduz a sessão da tarefa e delega cada papel ao seu subagente.",
   "board.settings.planHint": "Lê a tarefa e o repositório e escreve o plano. Vazio usa o padrão do servidor.",

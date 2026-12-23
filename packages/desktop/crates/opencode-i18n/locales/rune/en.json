@@ -978,7 +978,7 @@
   "board.attachment.uploading": "Uploading…",
   "board.settings.title": "Board",
   "board.settings.description": "Models the board's agents use, and the autopilot that runs tasks to a pull request without waiting for you.",
-  "board.settings.models": "Models by stage",
+  "board.settings.models": "Models",
   "board.settings.describeModel": "Functional description model",
   "board.settings.describeModelHint": "Writes the functional description from the task's notes. Empty uses the plan's model.",
   "board.settings.wikiModel": "Wiki agent model",

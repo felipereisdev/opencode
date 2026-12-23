@@ -1,8 +1,8 @@
 //! Settings › Board: the models the board's agents use (for every project, or one project's
-//! overrides), and Jev's autopilot for approvals and wiki proposals. Served as a settings plugin
-//! page (`source::SETTINGS_PAGE`) so it lives with the board.
+//! overrides), Jev's autopilot for approvals and wiki proposals, and the git hosts tasks publish to,
+//! a tab each. Served as a settings plugin page (`source::SETTINGS_PAGE`) so it lives with the board.
 
-use opencode_feature_settings::{list, section, setting, switch};
+use opencode_feature_settings::{list, setting, switch};
 use opencode_i18n::t;
 use opencode_kit::client::model_json;
 use opencode_kit::model::{BoardAutonomy, BoardSettings, ModelRef, ProjectSettings, TASK_STAGES, TaskStage};
@@ -11,14 +11,14 @@ use opencode_ui::palette::{Pal, kit};
 use opencode_ui::popup::{self, Item, Menu, MenuButton as _, PopupHost as _};
 use opencode_ui::widgets::button;
 use rune::{Align, Color, Cursor, El, TextStyle, Tx, col, icon, row, text};
-use rune_kit::{ButtonVariant, ControlSize, IconButton, IconButtonVariant, Loader, Switch, TextInput};
+use rune_kit::{ButtonVariant, ControlSize, IconButton, IconButtonVariant, Loader, SegmentedControl, Switch, TextInput};
 use rune_theme_opencode::icons as ic;
 use serde_json::{Value, json};
 
 use crate::App;
 use crate::surfaces::compact;
 
-use super::{BOARD_STATE, ProjectScope, source};
+use super::{BOARD_STATE, ProjectScope, SettingsTab, source};
 
 const CTRL: TextStyle = TextStyle::new(13.0, 440.0).lh(16.0).tracking(-0.04);
 
@@ -66,19 +66,51 @@ fn stage_hint(stage: TaskStage) -> &'static str {
 pub fn page(s: &App, p: &Pal) -> (String, String, El, Option<El>) {
     let title = t!("board.settings.title").to_owned();
     let description = t!("board.settings.description").to_owned();
-    let st = s.kernel.slots.get(&BOARD_STATE);
-    let Some(value) = &st.settings.value else {
-        let loading = row().gap(8.0).center_y().child(Loader::new().build(&kit(p))).child(text(t!("board.settings.loading")).font(CTRL).color(p.muted));
-        return (title, description, col().w_full().child(loading), None);
+    let settings = &s.kernel.slots.get(&BOARD_STATE).settings;
+    let panel = match (settings.tab, &settings.value) {
+        (SettingsTab::GitHosts, _) => super::git_hosts::panel(s, p),
+        (SettingsTab::Models, Some(value)) => models(s, p, value),
+        (SettingsTab::Autopilot, Some(value)) => autopilot(s, p, value),
+        (_, None) => row()
+            .key("board-settings-loading")
+            .gap(8.0)
+            .center_y()
+            .child(Loader::new().build(&kit(p)))
+            .child(text(t!("board.settings.loading")).font(CTRL).color(p.muted)),
     };
-    let body = col()
-        .key("board-settings")
-        .w_full()
-        .gap(32.0)
-        .child(models(s, p, value))
-        .child(autopilot(s, p, value))
-        .child(super::git_hosts::section(s, p));
+    let body = col().key("board-settings").w_full().gap(16.0).child(tabs(s, p, settings.tab)).child(panel);
     (title, description, body, None)
+}
+
+fn tabs(s: &App, p: &Pal, picked: SettingsTab) -> El {
+    let key = "board-settings-tabs";
+    let label = t!("board.settings.title");
+    let items = SettingsTab::ALL.map(|tab| match tab {
+        SettingsTab::Models => ("board-settings-tab-models", t!("board.settings.models")),
+        SettingsTab::Autopilot => ("board-settings-tab-autopilot", t!("board.settings.autopilot")),
+        SettingsTab::GitHosts => ("board-settings-tab-git-hosts", t!("board.settings.gitHosts")),
+    });
+    let at = SettingsTab::ALL.iter().position(|tab| *tab == picked);
+    let pick = |s: &mut App, i: usize, tx: &mut Tx| {
+        s.kernel.slots.get_mut(&BOARD_STATE).settings.tab = SettingsTab::ALL[i];
+        tx.instant();
+    };
+    if compact::on(s) {
+        let items = items.map(|(key, label)| compact::Tab { key: key.to_owned(), label, count: None });
+        return compact::tabs(p, key, label, &items, at, pick);
+    }
+    let labels = items.map(|(_, label)| label);
+    let control = items
+        .iter()
+        .enumerate()
+        .fold(SegmentedControl::new(&labels, at), |control, (i, (key, _))| control.segment_key(i, *key))
+        .label(label)
+        .fit()
+        .on_pick(pick)
+        .build(&kit(p))
+        .key(key)
+        .cursor(Cursor::Pointer);
+    row().w_full().child(control)
 }
 
 fn models(s: &App, p: &Pal, value: &BoardSettings) -> El {
@@ -97,8 +129,7 @@ fn models(s: &App, p: &Pal, value: &BoardSettings) -> El {
             .child(Loader::new().build(&kit(p)))
             .child(text(t!("board.settings.projectLoading")).font(CTRL).color(p.muted)),
     };
-    let content = col().w_full().gap(12.0).child(list(p, "board-settings-scope-list", vec![picker_row])).child(body);
-    section(p, t!("board.settings.models"), content)
+    col().key("board-settings-models-panel").w_full().gap(12.0).child(list(p, "board-settings-scope-list", vec![picker_row])).child(body)
 }
 
 fn global_rows(s: &App, p: &Pal, value: &BoardSettings) -> Vec<El> {
@@ -293,20 +324,16 @@ fn autopilot(s: &App, p: &Pal, value: &BoardSettings) -> El {
         .cursor(Cursor::Pointer)
         .on_press(|s: &mut App, tx: &mut Tx| toggle(s, "autoPublish", |v| v.auto_publish, tx));
     let publish = touch(s, publish);
-    section(
+    list(
         p,
-        t!("board.settings.autopilot"),
-        list(
-            p,
-            "board-settings-autopilot",
-            vec![
-                setting(p, "board-settings-key-row", t!("board.settings.jevKey"), key_hint, key_control),
-                setting(p, "board-settings-autonomy", t!("board.settings.autonomy"), t!("board.settings.autonomyHint"), autonomy(s, p, value.autonomy)),
-                setting(p, "board-settings-plan", t!("board.settings.approvePlan"), t!("board.settings.approvePlanHint"), plan),
-                setting(p, "board-settings-publish", t!("board.settings.autoPublish"), t!("board.settings.autoPublishHint"), publish),
-                curate(s, p, value),
-            ],
-        ),
+        "board-settings-autopilot",
+        vec![
+            setting(p, "board-settings-key-row", t!("board.settings.jevKey"), key_hint, key_control),
+            setting(p, "board-settings-autonomy", t!("board.settings.autonomy"), t!("board.settings.autonomyHint"), autonomy(s, p, value.autonomy)),
+            setting(p, "board-settings-plan", t!("board.settings.approvePlan"), t!("board.settings.approvePlanHint"), plan),
+            setting(p, "board-settings-publish", t!("board.settings.autoPublish"), t!("board.settings.autoPublishHint"), publish),
+            curate(s, p, value),
+        ],
     )
 }
 

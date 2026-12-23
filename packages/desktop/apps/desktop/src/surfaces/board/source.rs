@@ -16,7 +16,7 @@ use crate::{App, Route};
 
 use super::editor::{self, Field};
 use super::git_hosts;
-use super::{BOARD_STATE, Column, Draft, PendingFile, SettingsScroll};
+use super::{BOARD_STATE, Column, Draft, PendingFile};
 
 /// Seconds between list requests while a task moves, and while every task waits.
 const BUSY_INTERVAL: f64 = 1.5;
@@ -145,12 +145,6 @@ pub fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
         changed |= load_settings(s, tx);
         changed |= load_wiki_settings(s, tx);
         changed |= load_git_hosts(s, tx);
-        if s.kernel.slots.untracked(&BOARD_STATE).settings.scroll == SettingsScroll::GitHosts {
-            s.kernel.slots.get_mut(&BOARD_STATE).settings.scroll = SettingsScroll::Idle;
-            tx.scroll_to_bottom_instant("settings");
-            tx.instant();
-            changed = true;
-        }
     }
     if *s.route != Route::Board || s.settings_open() {
         return changed;
@@ -388,7 +382,6 @@ pub fn forget_settings(s: &mut App) {
     settings.wiki = None;
     settings.wiki_failed = false;
     settings.git_hosts = git_hosts::State::default();
-    settings.scroll = SettingsScroll::Idle;
 }
 
 fn apply(s: &mut App, msg: BgResult, tx: &mut Tx) -> bool {

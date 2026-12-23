@@ -130,7 +130,7 @@ apps/desktop/src/surfaces/board/models.rs | Pointer | 1 | fork convention: the m
 apps/desktop/src/surfaces/board/plan.rs | Pointer | 1 | fork convention: open a subtask's implementation or review session
 apps/desktop/src/surfaces/board/settings.rs | NotAllowed+Pointer | 1 | fork convention: Remove key, not-allowed while saving
 apps/desktop/src/surfaces/board/settings.rs | Pointer+NotAllowed | 2 | fork convention: Save key and the wiki curation switch, not-allowed without a key or while saving
-apps/desktop/src/surfaces/board/settings.rs | Pointer | 5 | fork convention: the autopilot switches, the autonomy and scope menus, and clearing a project's model override
+apps/desktop/src/surfaces/board/settings.rs | Pointer | 6 | fork convention: the tabs, the autopilot switches, the autonomy and scope menus, and clearing a project's model override
 apps/desktop/src/surfaces/board/view.rs | Pointer+NotAllowed | 1 | fork convention: New task, not-allowed without a project
 features/narrow/src/tabs.rs | Pointer | 2 | fork convention: the tabs drawer's places, and its New session, Search, Settings and Help
 apps/desktop/src/surfaces/compact.rs | Pointer | 2 | fork convention: the narrow Board's and Wiki's icon buttons and line tabs

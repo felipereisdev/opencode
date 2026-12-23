@@ -410,6 +410,12 @@ pub(in crate::surfaces) fn setup_settings_project(s: &mut App) {
     st.settings.wiki = Some(opencode_kit::model::WikiSettings { auto_curate: true });
 }
 
+/// Settings › Board › Autopilot with a Jev key saved.
+pub(in crate::surfaces) fn setup_settings_autopilot(s: &mut App) {
+    setup_settings_project(s);
+    s.kernel.slots.get_mut(&BOARD_STATE).settings.tab = super::SettingsTab::Autopilot;
+}
+
 /// The task page with everything long: title, branch, error, dependencies, a table, code and
 /// subtask titles. Nothing may be wider than a phone.
 pub(in crate::surfaces) fn setup_detail_long(s: &mut App) {
@@ -532,7 +538,7 @@ fn setup_settings_git_hosts(s: &mut App, connections: Vec<GitHostConnection>, ed
     let st = s.kernel.slots.get_mut(&BOARD_STATE);
     st.settings.git_hosts.load = super::git_hosts::Load::Loaded(connections);
     st.settings.git_hosts.editor = editor;
-    st.settings.scroll = super::SettingsScroll::GitHosts;
+    st.settings.tab = super::SettingsTab::GitHosts;
 }
 
 /// Settings › Board › Git hosts with no saved connections.
