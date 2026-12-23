@@ -910,19 +910,7 @@ const layer = Layer.effect(
           Effect.provideService(HttpClient.HttpClient, http),
           Effect.catchTag("Task.JevError", (error) => Effect.succeed({ mode: undefined, detail: error.message })),
         )
-        if (!judged.mode) {
-          yield* jevNote(
-            task.id,
-            `Jev could not tell whether to split the task (${judged.detail}); the planner decides.`,
-          )
-          return undefined
-        }
-        yield* jevNote(
-          task.id,
-          judged.mode === "split"
-            ? `Jev sized the task as large: it is split into subtasks, each reviewed and committed on its own (${judged.detail}).`
-            : `Jev sized the task as small: it runs directly, in one implementation and one commit (${judged.detail}).`,
-        )
+        if (!judged.mode) return undefined
         return { mode: judged.mode, by: "jev" as const, detail: judged.detail }
       })
 
@@ -952,9 +940,9 @@ const layer = Layer.effect(
 
     /**
      * Whether a gate opens without the person. Its switch off, it never does. On, it opens without Jev; with Jev on,
-     * Jev judges first and every verdict is kept as a comment, but a doubt never leaves the task waiting: a plan goes
-     * back to the planner (`revise`, up to `REVISIONS` times) and then through, and a pull request opens as a draft.
-     * A pull request QA reported blocked opens as a draft without asking Jev.
+     * Jev judges first and doubts are kept as a comment, while routine approvals stay quiet. A doubt never leaves the
+     * task waiting: a plan goes back to the planner (`revise`, up to `REVISIONS` times) and then through, and a pull
+     * request opens as a draft. A pull request QA reported blocked opens as a draft without asking Jev.
      */
     const gate = Effect.fn("Task.gate")(function* (task: Info, kind: "plan" | "publish", blocked = false) {
       const current = yield* stored
@@ -984,15 +972,13 @@ const layer = Layer.effect(
         revisions,
         limit: REVISIONS,
       })
-      const what = kind === "plan" ? "the plan" : "publishing the pull request"
       if (blocked && decided === "draft")
         yield* agentNote(task.id, "QA reported a blocker, so the pull request opens as a draft.")
-      else if (verdict?.approve) yield* jevNote(task.id, `Jev approved ${what} (${verdict.detail}).`)
-      else if (verdict && decided === "draft")
+      else if (verdict && !verdict.approve && decided === "draft")
         yield* jevNote(task.id, `Jev doubted publishing (${verdict.detail}), so the pull request opens as a draft.`)
-      else if (verdict && decided === "revise")
+      else if (verdict && !verdict.approve && decided === "revise")
         yield* jevNote(task.id, `Jev doubted the plan (${verdict.detail}): it goes back to the planner once.`)
-      else if (verdict && decided === "approve")
+      else if (verdict && !verdict.approve && decided === "approve")
         yield* jevNote(task.id, `Jev still doubts the revised plan (${verdict.detail}); autopilot goes ahead with it.`)
       return { decided, detail: verdict?.detail ?? "" }
     })
@@ -1284,20 +1270,11 @@ const layer = Layer.effect(
         return { task, verdict: "revise" as const, detail: verdict.detail }
       }
       const next = yield* apply(task.id, (now) => TaskOrchestration.submitPlan(now, submitted))
-      if (next.sizing?.by === "planner")
-        yield* agentNote(
-          task.id,
-          next.sizing.mode === "split"
-            ? `The planner split the task into ${next.subtasks.length} subtasks, each reviewed and committed on its own.`
-            : "The planner chose to run the task directly, with one implementation and one commit.",
-          sessionID,
-        )
       if (verdict.decided === "wait")
         return {
           task: yield* patch(task.id, () => ({ status: "awaiting_plan" })).pipe(Effect.orDie),
           verdict: "wait" as const,
         }
-      if (!(yield* jevEnabled)) yield* agentNote(task.id, "The plan went ahead on its own: the board approves plans automatically.", sessionID)
       return { task: next, verdict: "approved" as const }
     })
 
