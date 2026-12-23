@@ -265,37 +265,35 @@ pub fn view(s: &App, p: &Pal) -> El {
 
     // Keep the tracked route reads outside `rune::memo` so `sidebar-list` stays subscribed to
     // selection changes (`navigation/mod.rs`), while reusing the static action buttons across
-    // session switches when `home_active` and `auto_active` stay unchanged.
+    // session switches while which one is active stays unchanged.
     let auto_active = *s.route == Route::Automations && !s.settings_open();
     let board_active = *s.route == Route::Board && !s.settings_open();
     let wiki_active = *s.route == Route::Wiki && !s.settings_open();
-    let home_active = s.home_shown();
+    let settings_active = s.settings_open();
     let actions_ver = (
         (p.theme, p.generation, p.dark, p.forced, p.readable, opencode_ui::readability::stamp()),
         opencode_i18n::locale().id(),
-        home_active,
+        settings_active,
         auto_active,
         board_active,
         wiki_active,
     );
     let actions = rune::memo("nav-sessions-actions", actions_ver, || {
         let new_btn = action_btn(p, "nav-new", &ic::EDIT, t!("command.session.new"), false);
-        let home = action_btn(p, "nav-home", &crate::view::sidebar::pinned_area::SESSIONS_STACK, t!("home.title"), home_active);
         let search = action_btn(p, "nav-search", &ic::MAGNIFYING_GLASS, t!("command.session.search"), false);
         let automations = action_btn(p, "nav-automations", &crate::automations::CLOCK, t!("automations.title"), auto_active);
         let board = action_btn(p, "nav-board", &crate::board::BOARD, t!("board.title"), board_active);
         let wiki = action_btn(p, "nav-wiki", &crate::wiki::WIKI, t!("wiki.title"), wiki_active);
+        let settings = action_btn(p, "nav-settings", &ic::SETTINGS_GEAR, t!("sidebar.settings"), settings_active);
         col()
             .w_full()
             .gap(3.0)
             .child(new_btn.on_press(|s: &mut App, tx: &mut Tx| s.new_session(tx)))
-            .child(home.on_press(|s: &mut App, tx: &mut Tx| {
-                s.toggle_home(tx);
-            }))
             .child(search.on_press(App::open_session_search))
             .child(automations.on_press(|s: &mut App, tx: &mut Tx| crate::automations::toggle(s, tx)))
             .child(board.on_press(|s: &mut App, tx: &mut Tx| crate::board::toggle(s, tx)))
             .child(wiki.on_press(|s: &mut App, tx: &mut Tx| crate::wiki::toggle(s, tx)))
+            .child(settings.on_press(App::toggle_settings))
     });
 
     let shelf_idx = settings.running_tray().then_some(list_view.shelf_idx).flatten();
@@ -335,7 +333,12 @@ pub fn view(s: &App, p: &Pal) -> El {
             } else {
                 0
             };
-            crate::view::sidebar::pinned_area::vertical_with_nav(s, p, false, &shortcuts[..len])
+            crate::view::sidebar::pinned_area::vertical_with_nav(s, p, false, &shortcuts[..len], settings.settles().then_some(super::row::card::PinnedCards {
+                view: &list_view,
+                servers: &input.servers,
+                shows_server: shown.server,
+                actions,
+            }))
         } else {
             None
         };
@@ -385,7 +388,7 @@ pub fn view(s: &App, p: &Pal) -> El {
                         let gap = if first_row && header.is_none() { 0.0 } else { ROW_GAP };
                         first_row = false;
                         let h = match r {
-                            super::view_model::Row::Session(_) => super::row::Design::of(shown, under_project, under_server).height(),
+                            super::view_model::Row::Session(sr) => super::row::height(sr, super::row::Design::of(shown, under_project, under_server)),
                             super::view_model::Row::Draft(_) => 28.0,
                         };
                         let selected = input.selected.as_deref() == Some(r.selection_key());
@@ -498,6 +501,7 @@ fn action_btn(p: &Pal, key: &'static str, glyph: &'static rune::Icon, label: &'s
         .center_y()
         .radius(6.0)
         .focus_inset(p)
+        .cursor(rune::Cursor::Pointer)
         .hover_group_focus()
         .fill(if pressed { p.pressed } else { Color::TRANSPARENT })
         .hover(if pressed { Color::TRANSPARENT } else { p.hover })

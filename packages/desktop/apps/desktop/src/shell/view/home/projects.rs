@@ -65,21 +65,23 @@ pub(super) fn column(s: &App, p: &Pal, selected: Option<&model::Project>, wide: 
     let c = col().key("home-projects").w(PROJECTS_W).gap(16.0).child(header).child(rows);
     let c = if page_h > 56.0 { c.h(page_h - 56.0).self_start() } else { c };
     // `HomeUtilityNav` `mb-8 mt-4`, after the panel's `gap-4`.
-    c.mt(56.0).pt(52.0).sticky_top(56.0).child(utility(p, true).mt(16.0).mb(32.0))
+    c.mt(56.0).pt(52.0).sticky_top(56.0).child(utility(s, p, true).mt(16.0).mb(32.0))
 }
 
 /// `HomeUtilityNav`: Automations, Settings and Help. Under the projects (`lg:flex-col lg:pr-3`, full-width
-/// rows `gap-1`), or along Home's foot, one at each end.
-pub(super) fn utility(p: &Pal, stacked: bool) -> El {
+/// rows `gap-1`), or along Home's foot, one at each end. Settings is the sidebar's own while there is one.
+pub(super) fn utility(s: &App, p: &Pal, stacked: bool) -> El {
     let automations = nav_row(p, "home-automations", &crate::automations::CLOCK, t!("automations.title"))
         .on_press(|s: &mut App, tx: &mut Tx| crate::automations::open(s, tx));
     let board = nav_row(p, "home-board", &crate::board::BOARD, t!("board.title"))
         .on_press(|s: &mut App, tx: &mut Tx| crate::board::toggle(s, tx));
     let wiki = nav_row(p, "home-wiki", &crate::wiki::WIKI, t!("wiki.title")).on_press(|s: &mut App, tx: &mut Tx| crate::wiki::toggle(s, tx));
-    let settings = nav_row(p, "home-settings", &ic::SETTINGS_GEAR, t!("sidebar.settings")).on_press(|s: &mut App, tx: &mut Tx| {
-        if !s.settings_open() {
-            s.toggle_settings(tx);
-        }
+    let settings = (!s.shows_sidebar()).then(|| {
+        nav_row(p, "home-settings", &ic::SETTINGS_GEAR, t!("sidebar.settings")).on_press(|s: &mut App, tx: &mut Tx| {
+            if !s.settings_open() {
+                s.toggle_settings(tx);
+            }
+        })
     });
     let help = nav_row(p, "home-help", &ic::HELP, t!("sidebar.help")).on_press(|_: &mut App, tx: &mut Tx| {
         crate::open_in::open_external(tx, "https://opencode.ai/desktop-feedback");
@@ -93,11 +95,11 @@ pub(super) fn utility(p: &Pal, stacked: bool) -> El {
             .child(automations.w_full())
             .child(board.w_full())
             .child(wiki.w_full())
-            .child(settings.w_full())
+            .children(settings.map(El::w_full))
             .child(help.w_full());
     }
     // `[&>button]:w-auto`: each as wide as its icon and label.
-    row().w_full().gap(4.0).justify_between().child(automations).child(board).child(wiki).child(settings).child(help)
+    row().w_full().gap(4.0).justify_between().child(automations).child(board).child(wiki).children(settings).child(help)
 }
 
 /// `HomeProjectNavButton`: 28 tall, `px-1.5 gap-2`, the normal (16 pt) icon in icon-muted, the

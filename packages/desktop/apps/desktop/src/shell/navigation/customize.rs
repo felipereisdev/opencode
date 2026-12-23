@@ -63,7 +63,7 @@ fn reopen(s: &mut App, server: &ServerKey, id: &str, tx: &mut Tx) {
     tx.scroll_into_view_in(super::list::SCROLL_KEY, format!("nav-vhdr-{section}"));
 }
 
-/// Sort: Recent (every session) or Manual (your open tabs, like side tabs).
+/// Sort: Active (sessions being worked on), Recent (every session) or Manual (your open tabs, like side tabs).
 fn sort_menu(s: &App) -> Menu {
     let current = s.settings.new_navigation.sidebar_sort;
     let sort = SidebarSort::ALL.into_iter().fold(Menu::new(t!("rune.navigation.sort.title")).min_width(160.0), |m, o| {
@@ -82,8 +82,8 @@ fn row_menu(s: &App) -> Menu {
     let servers = crate::servers::registry::visible(s).len();
     Menu::new(t!("rune.navigation.view.row"))
         .min_width(160.0)
-        .item(Item::new("navv:toggle:time", t!("navigation.layout.item.time")).checked(nav.show_time).keep_open())
-        .item(Item::new("navv:toggle:project", t!("rune.navigation.row.project")).checked(nav.show_project).keep_open())
+        .items((!nav.settles()).then(|| Item::new("navv:toggle:time", t!("navigation.layout.item.time")).checked(nav.show_time).keep_open()))
+        .items((!nav.settles()).then(|| Item::new("navv:toggle:project", t!("rune.navigation.row.project")).checked(nav.show_project).keep_open()))
         .items((servers > 1).then(|| Item::new("navv:toggle:server", t!("rune.navigation.row.server")).checked(nav.show_server).keep_open()))
 }
 
@@ -134,10 +134,10 @@ fn build_menu(s: &App) -> Menu {
         |m, g| m.item(Item::new(format!("navv:groupBy:{}", g.name()), g.label()).radio(g == eff_group)),
     );
 
-    sort_menu(s)
-        .submenu_value("navv:groupBy", t!("navigation.setting.groupBy.title"), eff_group.label(), group_by)
-        .submenu("navv:row", t!("rune.navigation.view.row"), row_menu(s))
-        .submenu("navv:actions", t!("rune.navigation.view.actions"), actions_menu(s))
+    let menu = sort_menu(s).submenu_value("navv:groupBy", t!("navigation.setting.groupBy.title"), eff_group.label(), group_by);
+    // Active's cards always name the project and the age, so they only choose the server.
+    let menu = if nav.settles() && servers < 2 { menu } else { menu.submenu("navv:row", t!("rune.navigation.view.row"), row_menu(s)) };
+    menu.submenu("navv:actions", t!("rune.navigation.view.actions"), actions_menu(s))
 }
 
 fn handle_pick(s: &mut App, picked: &str, tx: &mut Tx) {

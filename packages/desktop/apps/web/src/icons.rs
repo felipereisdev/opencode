@@ -155,6 +155,8 @@ const PROVIDER_ICON_MEMO_PREFIXES: &[&str] = &[
     "settings-content-body",
     "settings-models-provider-",
     "model-presets-row-",
+    "nav-row-",
+    "pin-",
 ];
 
 /// Memo and enclosing `region_with` prefixes that can render extended file-type badges

@@ -23,7 +23,9 @@ fn section_title(heading: &SectionHeading) -> String {
         SectionHeading::Date(date) => date_title(*date).to_owned(),
         SectionHeading::Project { name, .. } if name.is_empty() => t!("navigation.section.noProject").to_owned(),
         SectionHeading::Project { name, .. } | SectionHeading::Server { name } | SectionHeading::User { name, .. } => name.clone(),
+        SectionHeading::Active => t!("rune.navigation.sort.active").to_owned(),
         SectionHeading::Running => t!("navigation.section.running").to_owned(),
+        SectionHeading::Settled => t!("rune.navigation.section.settled").to_owned(),
         SectionHeading::Archived => t!("navigation.section.archived").to_owned(),
     }
 }
@@ -103,6 +105,8 @@ pub(super) fn render_section_header(s: &App, p: &Pal, sec: &Section, options: bo
             SectionHeading::Running => 5u8.hash(&mut h),
             SectionHeading::Archived => 6u8.hash(&mut h),
             SectionHeading::Date(d) => (7u8, d.id()).hash(&mut h),
+            SectionHeading::Active => 8u8.hash(&mut h),
+            SectionHeading::Settled => 9u8.hash(&mut h),
         }
         sec.unread.len().hash(&mut h);
         for (srv, id) in sec.unread.iter() {
@@ -202,12 +206,26 @@ pub(super) fn render_section_header(s: &App, p: &Pal, sec: &Section, options: bo
             if hidden_draft {
                 hdr = hdr.description_static(t!("rune.sidebar.unsentDraft"));
             }
-            hdr = if tray {
+            hdr = if matches!(heading, SectionHeading::Settled) {
+                // T3 Code's shelf: the count and a chevron at the end.
+                let count = sec.hidden_sessions.len() + sec.rows.len();
+                hdr.child(title_el)
+                    .child(spacer())
+                    .child(text(count.to_string()).key("count").font(section_head::LABEL).color(p.muted))
+                    .child(el().key("chevron").size(16.0, 16.0).center().ml(4.0).child(
+                        icon(&ic::CHEVRON_RIGHT, 14.0).color(p.icon_muted)
+                            .icon_rotation(if sec.collapsed { 0.0 } else { std::f32::consts::FRAC_PI_2 }),
+                    ))
+            } else if tray {
                 hdr.child(title_el).child(count_badge(sec.hidden_sessions.len() + sec.rows.len())).child(spacer())
             } else {
                 hdr.children(leading).child(title_el).children(collapsed_count).child(spacer())
             };
-            (hdr, hdr_end) = section_head::end(s, p, hdr, end, marked, options && !tray, sec.collapsed);
+            (hdr, hdr_end) = if matches!(heading, SectionHeading::Settled) && !options {
+                (hdr, 6.0)
+            } else {
+                section_head::end(s, p, hdr, end, marked, options && !tray, sec.collapsed)
+            };
         }
         hdr = hdr.pr(hdr_end + if tray { crate::view::sidebar::INSET_END + crate::view::sidebar::GAP_ROOM } else { 0.0 });
         let project_id = match heading {

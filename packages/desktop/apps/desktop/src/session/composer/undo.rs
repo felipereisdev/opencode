@@ -53,6 +53,8 @@ pub(crate) enum Undoable {
     DeletedMany(Vec<crate::session_menu::DeletedEntry>),
     /// Tab `uid`, snoozed (`tabs::snooze`): it comes back in its place, shown if it was.
     Snoozed { uid: String, shown: bool },
+    /// A session settled in the Active sidebar: it goes back in the list.
+    Settled(crate::shell::navigation::settle::Settled),
 }
 
 impl Undoable {
@@ -500,5 +502,6 @@ fn run(s: &mut App, what: Undoable, toast: u64, tx: &mut Tx) {
             }
         }
         Undoable::Snoozed { uid, shown } => crate::tabs::snooze::wake(s, &uid, crate::tabs::snooze::How::Undone { shown }, tx),
+        Undoable::Settled(settled) => crate::shell::navigation::settle::undo(s, settled, tx),
     }
 }

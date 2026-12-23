@@ -4,8 +4,9 @@
 use std::collections::{HashMap, HashSet};
 use std::ops::{Deref, DerefMut};
 use std::rc::Rc;
+use std::sync::Arc;
 
-use opencode_kit::model::{InternedDir, OptParentId, SharedStr};
+use opencode_kit::model::{InternedDir, ModelRef, OptParentId, SharedStr};
 use opencode_kit::servers::ServerKey;
 
 /// Copy-on-write `Rc`-backed container for `NavState` tables shared with [`ViewInput`].
@@ -140,6 +141,10 @@ pub struct NavSession {
     pub archived: bool,
     pub hidden: bool,
     pub hidden_at: Option<i64>,
+    /// Off the Active list, in its Settled section (`settle::is_settled`).
+    pub settled: bool,
+    /// What the session runs on, whose provider's logo its row shows.
+    pub model: Option<Arc<ModelRef>>,
 }
 
 impl Clone for NavSession {
@@ -165,6 +170,8 @@ impl Clone for NavSession {
             archived: self.archived,
             hidden: self.hidden,
             hidden_at: self.hidden_at,
+            settled: self.settled,
+            model: self.model.clone(),
         }
     }
 }
@@ -257,7 +264,16 @@ pub enum SectionKind {
     Group,
     Main,
     Working,
+    /// The Active list's settled sessions, folded until opened.
+    Settled,
     Archived,
+}
+
+impl SectionKind {
+    /// Whether the section is folded until a person opens it.
+    pub fn starts_folded(self) -> bool {
+        self == Self::Settled
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -302,7 +318,10 @@ pub enum SectionHeading {
     Server { name: String },
     /// A person's own section (`tabs::sections`), drawn with side tabs' header.
     User { id: String, name: String },
+    /// The Active list's sessions being worked on.
+    Active,
     Running,
+    Settled,
     Archived,
 }
 
@@ -385,6 +404,8 @@ pub struct SessionRow {
     pub pinned: bool,
     pub archived: bool,
     pub hidden_until_reply: bool,
+    /// In the Active list, what its Settle button and menu line do.
+    pub settle: Option<super::settle::SettleAction>,
     pub more: Vec<SubagentMore>,
     /// How many times the row jumped within its section while shown (`view_model::carry_epochs`):
     /// each jump mounts it under a new key, so it fades out of its old slot and into its new one.

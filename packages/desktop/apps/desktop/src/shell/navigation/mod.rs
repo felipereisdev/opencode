@@ -12,6 +12,7 @@ pub mod model;
 pub(crate) mod pin_drag;
 pub(crate) mod row;
 pub(crate) mod row_actions;
+pub(crate) mod settle;
 pub mod source;
 pub(crate) mod subagents;
 pub mod tabs;
@@ -140,6 +141,7 @@ pub(crate) enum DeferredFocus {
 
 #[derive(Default)]
 pub struct NavState {
+    /// Sections folded, or unfolded for one that starts folded (`SectionKind::starts_folded`).
     pub collapsed: model::Shared<HashSet<String>>,
     pub subagents: Vec<(String, model::SubagentView)>,
     pub layout_editor: Option<RowLayout>,
@@ -297,7 +299,9 @@ fn section_rc_bytes(sec: &Rc<model::Section>, seen_bytes: &mut HashSet<usize>) -
             model::SectionHeading::User { id, name } => id.capacity().saturating_add(name.capacity()),
             model::SectionHeading::Status(_)
             | model::SectionHeading::Date(_)
+            | model::SectionHeading::Active
             | model::SectionHeading::Running
+            | model::SectionHeading::Settled
             | model::SectionHeading::Archived => 0,
         });
     }

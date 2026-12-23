@@ -345,6 +345,7 @@ fn collect_server<'a>(
     let is_closed =
         |pid: &str| !closed_ids.is_empty() && !pid.is_empty() && closed_ids.contains(pid);
     let before_len = sessions.len();
+    let mut key_buf = String::new();
     let archived_extra = snap.archived_extra.iter().filter(|a| index.get(&a.id).is_none());
 
     for (info, in_sessions) in snap.sessions.iter().map(|i| (i, true)).chain(archived_extra.map(|a| (a, false))) {
@@ -417,6 +418,7 @@ fn collect_server<'a>(
         let hidden = crate::session_menu::preferences::hidden(snap.server, &info.id)
             || crate::session_menu::preferences::hidden_until(snap.server, &info.id).is_some();
         let hidden_at = crate::session_menu::preferences::hidden_at(snap.server, &info.id);
+        let settled = info.parent.is_none() && super::settle::is_settled(s, &mut key_buf, (snap.server, &info.id), st, activity, run_since);
         let running_children = running_by_parent.get(info.id.as_str()).copied().unwrap_or(0);
         let branch_str = snap.branches.get(snap.server, &info.directory);
         let detached = branch_str.is_none() && snap.branches.is_detached(snap.server, &info.directory);
@@ -442,6 +444,8 @@ fn collect_server<'a>(
                 && c.nav.archived == archived
                 && c.nav.hidden == hidden
                 && c.nav.hidden_at == hidden_at
+                && c.nav.settled == settled
+                && c.nav.model == info.model
             {
                 sessions.push(Rc::clone(&c.nav));
                 continue;
@@ -452,7 +456,7 @@ fn collect_server<'a>(
                 id: c.nav.id.clone(), parent_id: info.parent.clone(), title: info.title.clone(),
                 directory: c.nav.directory.share(), project_id: c.nav.project_id.clone(),
                 project_name: Rc::clone(&c.nav.project_name), branch, detached, worktree: c.nav.worktree.clone(),
-                running_children, status: st, request_since, run_since, activity, archived, hidden, hidden_at,
+                running_children, status: st, request_since, run_since, activity, archived, hidden, hidden_at, settled, model: info.model.clone(),
             });
             c.nav = Rc::clone(&updated);
             sessions.push(updated);
@@ -496,7 +500,7 @@ fn collect_server<'a>(
             title: info.title.clone(),
             directory: info.directory.share(),
             project_id, project_name, branch: branch_str.map(Rc::from), detached, worktree,
-            running_children, status: st, request_since, run_since, activity, archived, hidden, hidden_at,
+            running_children, status: st, request_since, run_since, activity, archived, hidden, hidden_at, settled, model: info.model.clone(),
         });
         sc.by_id.insert(
             info.id.clone(),

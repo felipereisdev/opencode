@@ -8,7 +8,10 @@ use rune_kit::shell::TabItemStatus;
 
 use super::*;
 use crate::popup::{self, Item, Menu, MenuButton as _};
+use crate::shell::navigation::row::card::{self, Card, PinnedCards};
+use crate::shell::navigation::settle::SettleAction;
 use crate::session_menu::{Spot, Target, preferences};
+use crate::shell::navigation::row_actions::ROW_END_PAD;
 use crate::tabs::pins::{self, HiddenMark, PinColor, PinGroup, PinItem, PinRef};
 use opencode_i18n::t;
 use session_view::style::{DOT, DOT_BADGE, Dot, dot_color, status_dot};
@@ -171,12 +174,12 @@ pub(crate) fn vertical(s: &App, p: &Pal, divider: bool) -> Option<El> {
     }
     // Shortcut numbers (1..=9) are only visible while Mod hints are active (matching `tab_strip`).
     if !crate::tab_hints::shown(s) {
-        return vertical_with_nav(s, p, divider, &[]);
+        return vertical_with_nav(s, p, divider, &[], None);
     }
     let owned = owned_shortcut_uids(s);
     let mut shortcuts = [""; SHORTCUT_LIMIT];
     let len = borrow_shortcuts(&owned, &mut shortcuts);
-    vertical_with_nav(s, p, divider, &shortcuts[..len])
+    vertical_with_nav(s, p, divider, &shortcuts[..len], None)
 }
 
 #[derive(Clone, Copy)]
@@ -189,11 +192,13 @@ struct VerticalPinCtx<'a> {
     hover_none: bool,
     show_hints: bool,
     menu_on: Option<&'a Target>,
+    cards: Option<PinnedCards<'a>>,
 }
 
 /// Vertical `PinnedArea` using a caller-supplied `nav_order` (only the first `SHORTCUT_LIMIT`
-/// non-closing UIDs are inspected, and only while shortcut hints are active).
-pub(crate) fn vertical_with_nav(s: &App, p: &Pal, divider: bool, nav_order: &[&str]) -> Option<El> {
+/// non-closing UIDs are inspected, and only while shortcut hints are active), its sessions the
+/// Active list's `cards` when given.
+pub(crate) fn vertical_with_nav(s: &App, p: &Pal, divider: bool, nav_order: &[&str], cards: Option<PinnedCards<'_>>) -> Option<El> {
     if !has_visible_items(s) {
         return None;
     }
@@ -215,6 +220,7 @@ pub(crate) fn vertical_with_nav(s: &App, p: &Pal, divider: bool, nav_order: &[&s
         hover_none: session_view::style::hover_none(),
         show_hints,
         menu_on: menus.on.as_ref(),
+        cards,
     };
     let mut area = col()
         .key("pinned-area")
@@ -323,8 +329,10 @@ fn vertical_session(s: &App, p: &Pal, r: &PinRef, nav_order: &[&str], ctx: Verti
     let row_key = format!("pin-{rkey}");
     let panel_controls =
         d.active && !s.narrow() && s.nav_surface() == crate::tabs::actions::NavSurface::Tabs;
+    let pinned_card = ctx.cards.and_then(|cards| cards.of(s, &r.server, &r.session_id));
     let build_row = |editing: Option<El>| {
-        let show_draft = has_draft && editing.is_none();
+        let renaming = editing.is_some();
+        let show_draft = has_draft && !renaming;
         let avatar = crate::icons::tab_badge(s, p, d.project, &d.title, d.shortcut, ctx.show_hints);
         let mark = match d.status {
             Some(TabItemStatus::Busy) => Some(session_view::style::tab_busy_glyph(&crate::palette::kit(p), 14.0)),
@@ -371,9 +379,25 @@ fn vertical_session(s: &App, p: &Pal, r: &PinRef, nav_order: &[&str], ctx: Verti
                     return;
                 }
                 open_pin_menu(s, &pin_ctx, press, tx);
-            })
-            .child(el().size(16.0, 16.0).center().child(avatar))
-            .child(title_el);
+            });
+        if let Some(c) = pinned_card.as_ref().filter(|_| !renaming) {
+            let content = card::view(p, Card {
+                sr: c.sr,
+                title: &d.title,
+                project_dir: d.project.map(|pr| pr.directory.as_str()),
+                tile: avatar,
+                server: c.server.as_deref(),
+                age: c.age,
+                highlighted,
+                marked,
+                muted: d.muted,
+                has_draft: show_draft,
+                actions: c.actions,
+            });
+            item = item.h(card::height(c.sr)).py(card::PAD).pr(ROW_END_PAD).items_start().hover_group_focus().child(content);
+            return if d.muted || show_draft { item.description(super::pins::row_description(d.status, d.muted, show_draft)) } else { item };
+        }
+        item = item.child(el().size(16.0, 16.0).center().child(avatar)).child(title_el);
         if d.muted || show_draft {
             item = item.description(super::pins::row_description(d.status, d.muted, show_draft));
         }
@@ -408,7 +432,7 @@ fn vertical_session(s: &App, p: &Pal, r: &PinRef, nav_order: &[&str], ctx: Verti
             d.shortcut,
             ctx.show_hints,
         ),
-        (d.title.as_str(), project_key),
+        (d.title.as_str(), project_key, &pinned_card),
     )
         .hash(&mut h);
     rune::memo(row_key.as_str(), h.finish(), || build_row(None))
@@ -665,6 +689,9 @@ fn open_pin_menu(s: &mut App, r: &PinRef, press: rune::PointerPress, tx: &mut Tx
     let mut lines = vec![
         crate::session_menu::Line::Extra(Item::new("rename", t!("common.rename")).enabled(!regenerating)),
     ];
+    if s.settings.new_navigation.settles() {
+        lines.push(crate::session_menu::Line::Extra(Item::new(SettleAction::Settle.id(), SettleAction::Settle.label())));
+    }
     lines.extend(pins::menu_lines(s, &server, &id));
     if let Some(read_line) = read {
         lines.push(read_line);
@@ -696,6 +723,7 @@ fn open_pin_menu(s: &mut App, r: &PinRef, press: rune::PointerPress, tx: &mut Tx
             Some("rename") => crate::session_menu::rename_dialog::open(s, &target),
             Some("mute") => preferences::update(s, preferences::Kind::Muted, &server, &id, !muted),
             Some("close") => pins::close(s, &pin, tx),
+            Some("settle") => crate::shell::navigation::settle::run(s, &server, &id, SettleAction::Settle, tx),
             Some(action @ ("regenerate-title" | "export" | "read" | "unread")) => crate::session_menu::run(s, &target, action, tx),
             Some(action) if action.starts_with("copy:") => crate::session_menu::run(s, &target, action, tx),
             Some(menu_id) => {
