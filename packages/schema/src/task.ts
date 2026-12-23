@@ -17,6 +17,9 @@ export const ID = Schema.String.check(Schema.isStartingWith("tsk_")).pipe(
 )
 export type ID = typeof ID.Type
 
+export const Kind = Schema.Literals(["feature", "improvement", "bug"]).annotate({ identifier: "Task.Kind" })
+export type Kind = typeof Kind.Type
+
 /** The stages a task runs through, in order. */
 export const STAGES = ["plan", "implement", "review", "qa"] as const
 export const Stage = Schema.Literals(STAGES).annotate({ identifier: "Task.Stage" })
@@ -120,6 +123,7 @@ export const Info = Schema.Struct({
   directory: Schema.String,
   title: Schema.String,
   description: Schema.String.pipe(optional),
+  kind: Kind.pipe(optional),
   /** The model every stage runs with. Absent means the server's default. */
   model: Model.Ref.pipe(optional),
   status: Status,
@@ -164,6 +168,7 @@ export const CreateInput = Schema.Struct({
   }),
   title: Schema.String.check(Schema.isMinLength(1)),
   description: Schema.String.pipe(optional),
+  kind: Kind.pipe(optional),
   model: Model.Ref.pipe(optional),
   /** Have an agent write the functional description from the title and the notes in `description`. */
   describe: Schema.Boolean.pipe(optional),
@@ -181,6 +186,8 @@ export interface StartInput extends Schema.Schema.Type<typeof StartInput> {}
 export const UpdateInput = Schema.Struct({
   title: Schema.String.check(Schema.isMinLength(1)).pipe(optional),
   description: Schema.String.pipe(optional),
+  /** Null clears the kind; absent leaves it unchanged. */
+  kind: Schema.NullOr(Kind).pipe(optional),
   position: NonNegativeInt.pipe(optional),
   /** The model for this task's stages; null goes back to the board's default. */
   model: Schema.NullOr(Model.Ref).pipe(optional),
