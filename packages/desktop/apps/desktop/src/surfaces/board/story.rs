@@ -77,9 +77,78 @@ pub(in crate::surfaces) fn setup_default(s: &mut App) {
     }
     let server: ServerKey = crate::servers::runtime::active(s).clone();
     let st = s.kernel.slots.get_mut(&BOARD_STATE);
+    st.column = super::Column::start(&tasks);
     st.tasks = tasks;
     st.fetch = Fetch::Loaded { server };
     st.next_poll.set(f64::MAX);
+}
+
+/// The narrow board on a column without tasks.
+pub(in crate::surfaces) fn setup_empty_column(s: &mut App) {
+    setup_default(s);
+    let st = s.kernel.slots.get_mut(&BOARD_STATE);
+    st.tasks.retain(|task| super::Column::of(task) != super::Column::Done);
+    st.column = Some(super::Column::Done);
+}
+
+/// Long words everywhere a card puts them: title, project, branch, error, and the task it waits for.
+/// In review: a failed task that already has a pull request, one publishing, and one with its action in flight.
+pub(in crate::surfaces) fn setup_long(s: &mut App) {
+    setup_default(s);
+    let st = s.kernel.slots.get_mut(&BOARD_STATE);
+    st.column = Some(super::Column::Todo);
+    let mut sending = st.tasks.iter().find(|task| task.id == "tsk_g").cloned();
+    if let Some(task) = &mut sending {
+        task.id = "tsk_j".to_owned();
+        task.status = TaskStatus::Publishing;
+    }
+    st.tasks.extend(sending);
+    st.busy = vec!["tsk_g".to_owned()];
+    let title = "Migrate the organization billing settings page to the new form components, keeping the validation rules, the unsaved-changes prompt and the audit log entries it writes today";
+    for task in &mut st.tasks {
+        match task.id.as_str() {
+            "tsk_a" => title.clone_into(&mut task.title),
+            "tsk_b" => {
+                task.depends_on = vec!["tsk_a".to_owned()];
+                task.branch = Some("opencode/export-invoices-as-csv-with-localized-number-and-date-formats".to_owned());
+                task.directory = "/workspace/harbor-internal-billing-and-reconciliation-platform".to_owned();
+                task.project_id = "prj_unknown".to_owned();
+                (task.comments, task.attachments) = (128, 14);
+            }
+            "tsk_f" => {
+                title.clone_into(&mut task.title);
+                task.pull_request = Some("https://github.com/acme/lumen/pull/413".to_owned());
+                task.pull_number = Some(413);
+                task.error = Some(format!("The review stage failed: {title}, and tests still fail in packages/checkout/src/components/checkout.integration.test.ts"));
+            }
+            _ => {}
+        }
+    }
+}
+
+fn setup_fetch(s: &mut App, fetch: impl FnOnce(ServerKey) -> Fetch) {
+    setup_default(s);
+    let server = crate::servers::runtime::active(s).clone();
+    let st = s.kernel.slots.get_mut(&BOARD_STATE);
+    st.tasks.clear();
+    st.column = None;
+    st.fetch = fetch(server);
+}
+
+pub(in crate::surfaces) fn setup_empty(s: &mut App) {
+    setup_fetch(s, |server| Fetch::Loaded { server });
+}
+
+pub(in crate::surfaces) fn setup_loading(s: &mut App) {
+    setup_fetch(s, |server| Fetch::Pending { server });
+}
+
+pub(in crate::surfaces) fn setup_unsupported(s: &mut App) {
+    setup_fetch(s, |server| Fetch::Unsupported { server });
+}
+
+pub(in crate::surfaces) fn setup_failed(s: &mut App) {
+    setup_fetch(s, |server| Fetch::Failed { server, message: "connection refused".to_owned() });
 }
 
 fn subtask(id: &str, title: &str, state: SubtaskState, commit: Option<&str>, rounds: u64) -> TaskSubtask {
@@ -241,4 +310,40 @@ pub(in crate::surfaces) fn setup_settings_project(s: &mut App) {
         failed: false,
     });
     st.settings.wiki = Some(opencode_kit::model::WikiSettings { auto_curate: true });
+}
+
+/// The task page with everything long: title, branch, error, dependencies, a table, code and
+/// subtask titles. Nothing may be wider than a phone.
+pub(in crate::surfaces) fn setup_detail_long(s: &mut App) {
+    setup_detail_plan(s);
+    let choice = s.composer_ext.pickers.catalog.models.first().map(|m| model(m.provider(), m.id(), "high"));
+    let st = s.kernel.slots.get_mut(&BOARD_STATE);
+    let Some(task) = st.tasks.iter_mut().find(|t| t.id == "tsk_f") else { return };
+    task.title = "Retry webhook deliveries with exponential backoff and show every attempt, with its status and response time, in the dashboard".to_owned();
+    task.branch = Some("opencode/retry-webhook-deliveries-with-exponential-backoff-and-dashboard".to_owned());
+    task.error = Some("The review stage failed: packages/webhooks/test/integration/deliveries/retry-with-exponential-backoff.test.ts still fails after 3 rounds".to_owned());
+    task.model = choice;
+    task.depends_on = vec!["tsk_d".to_owned(), "tsk_h".to_owned()];
+    task.comments = 128;
+    task.subtasks[0].title = "Record webhook delivery attempts with their status, response time and the receiver's address".to_owned();
+    task.description = Some("## Attempts\n\n| Attempt | Waits | Receiver status | What the dashboard shows |\n| --- | --- | --- | --- |\n| 1 | 1 minute | `500` | The response body and its time |\n| 5 | 16 minutes | `503` | Gave up, with the reason |\n\n```ts\nexport async function deliver(event: WebhookEvent, options: DeliveryOptions = { attempts: 5, base: 60_000 }) {\n  return retry(() => post(event), options)\n}\n```\n\nSee https://example.com/docs/webhooks/deliveries/retries-with-exponential-backoff-and-jitter for the receiver's side.".to_owned());
+    task.plan.clone_from(&task.description);
+}
+
+/// The page of a task not started yet: its foot starts it, in either run mode.
+pub(in crate::surfaces) fn setup_detail_start(s: &mut App) {
+    setup_detail(s, super::Tab::Description);
+    open_other(s, "tsk_a");
+}
+
+/// The page of a published task: no action left, its pull request in the overflow menu.
+pub(in crate::surfaces) fn setup_detail_done(s: &mut App) {
+    setup_detail(s, super::Tab::Comments);
+    open_other(s, "tsk_h");
+}
+
+fn open_other(s: &mut App, id: &str) {
+    if let Some(detail) = s.kernel.slots.get_mut(&BOARD_STATE).detail.as_mut() {
+        detail.id = id.to_owned();
+    }
 }

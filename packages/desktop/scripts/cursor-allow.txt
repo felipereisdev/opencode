@@ -115,10 +115,10 @@ apps/desktop/src/surfaces/automations/parts.rs | selectable | 1 | Automations in
 # Fork: the board follows this fork's cursor convention (pointer on enabled buttons and clickable cards,
 # not-allowed on disabled ones) instead of Desktop's arrow-on-controls reset.
 apps/desktop/src/surfaces/board/card.rs | NotAllowed+Pointer | 2 | fork convention: a task's primary action and its Start control, not-allowed while it is busy
-apps/desktop/src/surfaces/board/card.rs | Pointer | 4 | fork convention: Start dropdown, open pull request, delete task, and the card that opens the task page
+apps/desktop/src/surfaces/board/card.rs | Pointer | 6 | fork convention: Start dropdown, open pull request, delete task, and the card that opens the task page; the narrow card and its open pull request
 apps/desktop/src/surfaces/board/detail.rs | NotAllowed+Pointer | 2 | fork convention: the task's primary action and Edit, not-allowed while busy or describing
 apps/desktop/src/surfaces/board/detail.rs | Pointer+NotAllowed | 3 | fork convention: Save, Write description and Comment, not-allowed until they can run
-apps/desktop/src/surfaces/board/detail.rs | Pointer | 10 | fork convention: back, open session, open PR, delete, tabs, Cancel, add/save/remove attachment, delete comment
+apps/desktop/src/surfaces/board/detail.rs | Pointer | 13 | fork convention: back, open session, open PR, delete, tabs, Cancel, add/save/remove attachment, delete comment; narrow: back, the way to the composer, and the attachment that downloads itself
 apps/desktop/src/surfaces/board/editor.rs | Pointer | 2 | fork convention: the Markdown editor's formatting and attach buttons, and its Write/Preview switch
 apps/desktop/src/surfaces/board/modal.rs | Pointer+NotAllowed | 1 | fork convention: Create task, not-allowed without a title
 apps/desktop/src/surfaces/board/modal.rs | Pointer | 3 | fork convention: the project menu, the describe checkbox and Cancel
@@ -128,18 +128,23 @@ apps/desktop/src/surfaces/board/settings.rs | NotAllowed+Pointer | 1 | fork conv
 apps/desktop/src/surfaces/board/settings.rs | Pointer+NotAllowed | 2 | fork convention: Save key and the wiki curation switch, not-allowed without a key or while saving
 apps/desktop/src/surfaces/board/settings.rs | Pointer | 5 | fork convention: the autopilot switches, the autonomy and scope menus, and clearing a project's model override
 apps/desktop/src/surfaces/board/view.rs | Pointer+NotAllowed | 1 | fork convention: New task, not-allowed without a project
+features/narrow/src/tabs.rs | Pointer | 2 | fork convention: the tabs drawer's places, and its New session, Search, Settings and Help
+apps/desktop/src/surfaces/compact.rs | Pointer | 2 | fork convention: the narrow Board's and Wiki's icon buttons and line tabs
 apps/desktop/src/surfaces/wiki/dialog.rs | Pointer | 2 | fork convention: Cancel and Delete in the delete-page confirmation
 apps/desktop/src/surfaces/wiki/editor.rs | Pointer+NotAllowed | 1 | fork convention: Save or Create page, not-allowed without a title, with a long summary or while saving
-apps/desktop/src/surfaces/wiki/editor.rs | Pointer | 3 | fork convention: the Write/Preview switch, Reload page after a conflict, and Cancel
+apps/desktop/src/surfaces/wiki/editor.rs | Pointer | 4 | fork convention: the Write/Preview switch, Reload page after a conflict (wide and narrow), and Cancel
 apps/desktop/src/surfaces/wiki/history.rs | NotAllowed+Pointer | 1 | fork convention: Restore, not-allowed while the version is being restored
 apps/desktop/src/surfaces/wiki/history.rs | Pointer | 2 | fork convention: Back, and Show/Hide content
 apps/desktop/src/surfaces/wiki/page.rs | NotAllowed+Pointer | 2 | fork convention: Edit and Delete page, not-allowed while the page has an action in flight
 apps/desktop/src/surfaces/wiki/page.rs | Pointer | 2 | fork convention: a page or search hit in the list, which opens the page, and Earlier versions
+apps/desktop/src/surfaces/wiki/phone.rs | Pointer | 2 | fork convention: an empty wiki's New page, and the narrow Pending/Decided and Write/Preview choices
 apps/desktop/src/surfaces/wiki/proposals.rs | NotAllowed+Pointer | 2 | fork convention: Accept and Reject, not-allowed while the proposal is being decided
 apps/desktop/src/surfaces/wiki/proposals.rs | Pointer | 2 | fork convention: open the proposing session, and Show/Hide changes
 apps/desktop/src/surfaces/wiki/scan.rs | Pointer | 5 | fork convention: Scan project, the more-options menu that scans again, See proposals, Open session, and Dismiss
 apps/desktop/src/surfaces/wiki/view.rs | Pointer+NotAllowed | 1 | fork convention: New page, not-allowed without a project
 apps/desktop/src/surfaces/wiki/view.rs | Pointer | 4 | fork convention: the project menu, the Pages/Proposals tabs, the Pending/Decided filter and Deleted pages
 apps/desktop/src/shell/navigation/list.rs | Pointer | 1 | fork convention: the sidebar's menu rows (New session to Settings)
+apps/desktop/src/shell/navigation/list/section.rs | Pointer | 1 | fork convention: a section heading that folds, in the narrow tabs drawer
+apps/desktop/src/shell/navigation/row.rs | Pointer | 1 | fork convention: a session card in the narrow tabs drawer
 apps/desktop/src/shell/navigation/row_actions.rs | Pointer | 1 | fork convention: Settle and Reopen on an Active row
 apps/desktop/src/shell/view/sidebar.rs | Pointer | 1 | fork convention: side tabs' menu rows (New session to Settings)

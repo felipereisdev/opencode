@@ -13,7 +13,7 @@ use rune::Tx;
 
 use crate::{App, Route};
 
-use super::{Filter, Mode, State, Versions, WIKI_STATE};
+use super::{Event, Filter, Mode, State, Versions, WIKI_STATE};
 
 /// Seconds between list reads while the wiki is open: light, so the proposal count stays fresh.
 const POLL_INTERVAL: f64 = 10.0;
@@ -281,15 +281,20 @@ fn poll_deleted(s: &mut App, server: &Server, project: &str) -> bool {
     started
 }
 
-/// Shows a page as the server answered it, after a save or a restore.
-fn show(st: &mut State, page: WikiPage) {
-    st.mode = Mode::View;
-    st.selected = Some(page.info.slug.clone());
+/// Takes a page as the server answered it, after a save or a restore, and shows it if the screen
+/// that asked is still open: one the person left since does not come back over the next.
+fn store(st: &mut State, page: WikiPage, open: bool) {
     st.currents.remove(&page.info.slug);
-    st.page = Some(page);
-    st.page_missing = false;
     st.searched.clear();
     st.next_poll.set(0.0);
+    if open {
+        st.mode = st.mode.step(Event::Stored);
+        st.selected = Some(page.info.slug.clone());
+    }
+    if st.selected.as_deref() == Some(page.info.slug.as_str()) && st.mode.reads() {
+        st.page = Some(page);
+        st.page_missing = false;
+    }
 }
 
 fn failed(s: &mut App, wire: &WireError) {
@@ -312,7 +317,7 @@ fn apply(s: &mut App, msg: BgResult, tx: &mut Tx) -> bool {
                     // A page changed elsewhere is read again.
                     if let Some(page) = &st.page
                         && pages.iter().any(|p| p.slug == page.info.slug && p.version != page.info.version)
-                        && st.mode == Mode::View
+                        && st.mode.reads()
                     {
                         st.page = None;
                     }
@@ -410,7 +415,8 @@ fn apply(s: &mut App, msg: BgResult, tx: &mut Tx) -> bool {
             match res {
                 Ok(page) => {
                     st.deleted = Versions::Unread;
-                    show(st, page);
+                    let open = matches!(st.mode, Mode::History | Mode::Deleted);
+                    store(st, page, open);
                 }
                 Err(wire) => failed(s, &wire),
             }
@@ -442,14 +448,13 @@ fn apply(s: &mut App, msg: BgResult, tx: &mut Tx) -> bool {
         }
         BgResult::Saved { project, res } => {
             let st = s.kernel.slots.get_mut(&WIKI_STATE);
-            st.form.saving = false;
+            let open = std::mem::take(&mut st.form.saving);
             if !here(&project) {
                 return false;
             }
             match res {
-                Ok(page) => {
-                    show(st, page);
-                }
+                Ok(page) => store(st, page, open),
+                Err(wire) if !open => failed(s, &wire),
                 Err(wire) => {
                     // The server's own words: the page changed, the slug is taken, a field is too long.
                     let words = wire.message().map_or_else(|| wire.to_string(), str::to_owned);
@@ -466,7 +471,7 @@ fn apply(s: &mut App, msg: BgResult, tx: &mut Tx) -> bool {
             st.decided = None;
             st.deleted = Versions::Unread;
             // An accepted proposal may change the open page.
-            if st.mode == Mode::View {
+            if st.mode.reads() {
                 st.page = None;
             }
             st.currents.clear();

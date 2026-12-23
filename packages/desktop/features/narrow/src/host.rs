@@ -2,6 +2,7 @@
 
 use std::fmt::Write as _;
 
+use opencode_i18n::t;
 use rune::{El, PointerPress, Tx};
 use opencode_ui::palette::Pal;
 
@@ -37,6 +38,37 @@ pub struct NarrowTab {
     pub has_draft: bool,
     pub pinned: bool,
     pub status: Option<NarrowTabStatus>,
+}
+
+/// One of the app's full pages, offered at the top of the tabs drawer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Place {
+    Home,
+    Automations,
+    Board,
+    Wiki,
+}
+
+impl Place {
+    pub const ALL: [Self; 4] = [Self::Home, Self::Automations, Self::Board, Self::Wiki];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Home => t!("home.title"),
+            Self::Automations => t!("automations.title"),
+            Self::Board => t!("board.title"),
+            Self::Wiki => t!("wiki.title"),
+        }
+    }
+
+    pub(crate) fn key(self) -> &'static str {
+        match self {
+            Self::Home => "narrow-place-home",
+            Self::Automations => "narrow-place-automations",
+            Self::Board => "narrow-place-board",
+            Self::Wiki => "narrow-place-wiki",
+        }
+    }
 }
 
 /// Object-safe host boundary for the narrow-window layout, view switcher, tabs drawer, and More drawer.
@@ -85,6 +117,26 @@ pub trait NarrowHost: opencode_kernel::AppEnv {
     /// Window chrome insets/metrics needed by the narrow switcher, location bar, and drawers.
     fn chrome(&self) -> NarrowChrome {
         NarrowChrome::default()
+    }
+
+    /// The place the route is on, whether or not Settings covers it.
+    fn routed_place(&self) -> Option<Place> {
+        None
+    }
+    /// `place`'s glyph.
+    fn place_icon(&self, place: Place) -> &'static rune::Icon;
+    /// Shows `place`, uncovering it when it is already the route.
+    fn open_place(&mut self, place: Place, tx: &mut Tx) {
+        let _ = (place, tx);
+    }
+    /// Whether the drawer lists sessions ([`Self::session_list`]) rather than the open tabs.
+    fn lists_sessions(&self) -> bool {
+        false
+    }
+    /// The host's scrolling list of sessions. Only asked for while the drawer is on screen.
+    fn session_list(&self, p: &Pal) -> El {
+        let _ = p;
+        rune::el()
     }
 
     /// Currently active tab UID, if any.

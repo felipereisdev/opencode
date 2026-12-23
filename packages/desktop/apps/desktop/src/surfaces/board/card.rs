@@ -14,6 +14,7 @@ use rune_theme_opencode::icons as ic;
 use session_view::focus::FocusExt as _;
 
 use crate::App;
+use crate::surfaces::compact;
 
 const PROJECT: TextStyle = TextStyle::new(12.0, 440.0).lh(16.0).tracking(-0.02);
 const TITLE: TextStyle = TextStyle::new(13.0, 530.0).lh(18.0).tracking(-0.04);
@@ -21,6 +22,8 @@ const TRAIL: TextStyle = TextStyle::new(12.0, 500.0).lh(16.0).tracking(-0.02);
 const COUNT: TextStyle = TextStyle::new(12.0, 440.0).lh(16.0).features("'tnum' 1");
 const MONO: TextStyle = TextStyle::new(11.5, 440.0).lh(16.0).mono();
 const ERROR: TextStyle = TextStyle::new(12.0, 440.0).lh(16.0);
+/// The card's corners.
+const RADIUS: f32 = 10.0;
 
 pub fn stage_label(stage: TaskStage) -> &'static str {
     match stage {
@@ -172,9 +175,15 @@ pub(super) fn start_control(s: &App, p: &Pal, task: &TaskInfo, busy: bool, key: 
         .press(p.pressed)
         .cursor(Cursor::Pointer)
         .menu_button(anchor.clone(), move |s: &mut App, tx: &mut Tx| {
+            // A phone has room for the short hints only.
+            let hints = if compact::on(s) {
+                [t!("board.run.orchestratedShort"), t!("board.run.directShort")]
+            } else {
+                [t!("board.run.orchestratedHint"), t!("board.run.directHint")]
+            };
             let menu = Menu::new(t!("board.action.start"))
-                .item(Item::new("orchestrated", t!("board.run.orchestrated")).hint(t!("board.run.orchestratedHint")))
-                .item(Item::new("direct", t!("board.run.direct")).hint(t!("board.run.directHint")));
+                .item(Item::new("orchestrated", t!("board.run.orchestrated")).hint(hints[0]))
+                .item(Item::new("direct", t!("board.run.direct")).hint(hints[1]));
             let task = id.clone();
             popup::open(s, menu, anchor.clone(), tx, move |s: &mut App, picked, tx| {
                 if let Some(run) = picked {
@@ -185,6 +194,129 @@ pub(super) fn start_control(s: &App, p: &Pal, task: &TaskInfo, busy: bool, key: 
         })
         .child(text(t!("board.action.start")).font(TRAIL).color(p.text))
         .child(icon(&ic::CHEVRON_DOWN, 14.0).color(p.icon_muted))
+}
+
+/// How many comments and attachments the task has, each beside its glyph.
+fn counts(p: &Pal, task: &TaskInfo) -> impl Iterator<Item = El> {
+    let (ink, words) = (p.icon_muted, p.muted);
+    [(&ic::COMMENT, task.comments, t!("board.tab.comments")), (&ic::FILE_DOCUMENT, task.attachments, t!("board.tab.attachments"))]
+        .into_iter()
+        .filter(|(_, n, _)| *n > 0)
+        .map(move |(glyph, n, what)| {
+            row()
+                .gap(3.0)
+                .center_y()
+                .px(4.0)
+                .label(format!("{n} {what}"))
+                .child(icon(glyph, 12.0).color(ink))
+                .child(text(n.to_string()).font(COUNT).color(words))
+        })
+}
+
+/// `lines` with the task's error, its pull request or branch, and the agent writing its description.
+fn facts(p: &Pal, task: &TaskInfo, mut lines: El) -> El {
+    match (task.status, &task.error) {
+        (TaskStatus::Failed, Some(error)) => lines = lines.child(text(error).font(ERROR).color(p.danger).w_full().wrap().max_lines(3)),
+        // A queued task with an error waits for an automatic retry: the reason, quietly.
+        (TaskStatus::Queued | TaskStatus::Publishing, Some(error)) => {
+            lines = lines.child(text(error).font(ERROR).color(p.muted).w_full().wrap().max_lines(2));
+        }
+        _ => {}
+    }
+    let reference = match (&task.pull_number, &task.branch) {
+        (Some(number), _) => Some(format!("#{number}")),
+        (None, Some(branch)) => Some(branch.clone()),
+        _ => None,
+    };
+    if let Some(reference) = reference {
+        lines = lines.child(text(reference).font(MONO).color(p.muted).w_full().truncate());
+    }
+    if task.describe == Some(TaskDescribe::Running) {
+        lines = lines.child(
+            row()
+                .gap(6.0)
+                .center_y()
+                .child(icon(&ic::BRAIN, 12.0).color(p.accent))
+                .child(text(t!("board.detail.describing")).font(ERROR).color(p.muted).wrap().shrink().min_w(0.0)),
+        );
+    }
+    lines
+}
+
+/// The narrow board's card. Its words open the task's page; its action sits in a strip of its own
+/// below, so a near miss opens nothing. Deleting is left to the task's page.
+pub fn compact(s: &App, p: &Pal, task: &TaskInfo, waiting_for: Option<&TaskInfo>, project: &str, busy: bool) -> El {
+    let id = &task.id;
+    let mut lines = col()
+        .w_full()
+        .gap(10.0)
+        .child(
+            row()
+                .w_full()
+                .gap(4.0)
+                .center_y()
+                .child(text(project).font(PROJECT).color(p.muted).truncate().grow(1.0).shrink().min_w(0.0))
+                .children(counts(p, task)),
+        )
+        .child(text(&task.title).font(TITLE).color(p.text).w_full().wrap().max_lines(3))
+        .child(trail(p, task, None));
+    // The trail cuts its label to one line: the task it waits for gets lines of its own.
+    if let (TaskStatus::Queued, Some(dep)) = (task.status, waiting_for) {
+        let words = [t!("board.status.waitingFor"), " ", &dep.title].concat();
+        lines = lines.child(text(words).font(ERROR).color(p.muted).w_full().wrap().max_lines(3));
+    }
+    lines = facts(p, task, lines);
+
+    let action = primary(task).map(|(_, action, _)| {
+        let control = start_control(s, p, task, busy, format!("board-action-{id}")).h(compact::TOUCH);
+        match action {
+            // Stopping work is not the way forward: it keeps to its own width, at the end.
+            TaskAction::Stop => row().grow(1.0).child(spacer()).child(control.px(20.0).border(0.5, p.border)),
+            _ => control.grow(1.0).center(),
+        }
+    });
+    let pr = task.pull_request.clone().map(|url| {
+        let open = move |_: &mut App, tx: &mut Tx| super::open_pr(&url, tx);
+        let key = format!("board-pr-{id}");
+        if action.is_some() {
+            return compact::icon_button(p, &key, &ic::ARROW_UP_RIGHT, t!("board.action.openPr"), open);
+        }
+        button(t!("board.action.openPr"), ButtonVariant::Neutral)
+            .icon(&ic::ARROW_UP_RIGHT)
+            .on_press(open)
+            .build(&kit(p))
+            .key(key)
+            .h(compact::TOUCH)
+            .grow(1.0)
+            .cursor(Cursor::Pointer)
+    });
+    let strip: Vec<El> = action.into_iter().chain(pr).collect();
+
+    let target = id.clone();
+    let foot = if strip.is_empty() { RADIUS } else { 0.0 };
+    let open = col()
+        .key(format!("board-card-{id}"))
+        .role("button")
+        .label([task.title.as_str(), ", ", status_label(task.status)].concat())
+        .w_full()
+        .padding(12.0)
+        .corners([RADIUS, RADIUS, foot, foot])
+        .focus_inset(p)
+        .hover(p.layer1)
+        .press(p.pressed)
+        .cursor(Cursor::Pointer)
+        .on_press(move |s: &mut App, tx: &mut Tx| super::open_task(s, &target, tx))
+        .child(lines)
+        // A card as tall as the one beside it keeps its action along its foot.
+        .grow(1.0);
+    col()
+        .key(format!("board-card-{id}-box"))
+        .w_full()
+        .radius(RADIUS)
+        .fill(p.bg_base)
+        .border(0.5, p.border)
+        .child(open)
+        .children((!strip.is_empty()).then(|| row().w_full().px(12.0).pb(12.0).gap(8.0).center_y().children(strip)))
 }
 
 pub fn view(s: &App, p: &Pal, task: &TaskInfo, waiting_for: Option<&TaskInfo>, project: &str, busy: bool) -> El {
@@ -208,19 +340,7 @@ pub fn view(s: &App, p: &Pal, task: &TaskInfo, waiting_for: Option<&TaskInfo>, p
         );
     }
     actions = actions.child(spacer());
-    for (glyph, n, what) in [(&ic::COMMENT, task.comments, t!("board.tab.comments")), (&ic::FILE_DOCUMENT, task.attachments, t!("board.tab.attachments"))] {
-        if n > 0 {
-            actions = actions.child(
-                row()
-                    .gap(3.0)
-                    .center_y()
-                    .px(4.0)
-                    .label(format!("{n} {what}"))
-                    .child(icon(glyph, 12.0).color(p.icon_muted))
-                    .child(text(n.to_string()).font(COUNT).color(p.muted)),
-            );
-        }
-    }
+    actions = actions.children(counts(p, task));
     if let Some(url) = task.pull_request.clone() {
         actions = actions.child(
             IconButton::new(&ic::ARROW_UP_RIGHT)
@@ -256,38 +376,14 @@ pub fn view(s: &App, p: &Pal, task: &TaskInfo, waiting_for: Option<&TaskInfo>, p
         .child(text(project).font(PROJECT).color(p.muted).truncate())
         .child(text(&task.title).font(TITLE).color(p.text).w_full().wrap().max_lines(3))
         .child(trail(p, task, waiting_for));
-    match (task.status, &task.error) {
-        (TaskStatus::Failed, Some(error)) => lines = lines.child(text(error).font(ERROR).color(p.danger).w_full().wrap().max_lines(3)),
-        // A queued task with an error waits for an automatic retry: the reason, quietly.
-        (TaskStatus::Queued | TaskStatus::Publishing, Some(error)) => {
-            lines = lines.child(text(error).font(ERROR).color(p.muted).w_full().wrap().max_lines(2));
-        }
-        _ => {}
-    }
-    let reference = match (&task.pull_number, &task.branch) {
-        (Some(number), _) => Some(format!("#{number}")),
-        (None, Some(branch)) => Some(branch.clone()),
-        _ => None,
-    };
-    if let Some(reference) = reference {
-        lines = lines.child(text(reference).font(MONO).color(p.muted).w_full().truncate());
-    }
-    if task.describe == Some(TaskDescribe::Running) {
-        lines = lines.child(
-            row()
-                .gap(6.0)
-                .center_y()
-                .child(icon(&ic::BRAIN, 12.0).color(p.accent))
-                .child(text(t!("board.detail.describing")).font(ERROR).color(p.muted).wrap().shrink().min_w(0.0)),
-        );
-    }
+    lines = facts(p, task, lines);
 
     let mut card = col()
         .key(format!("board-card-{id}"))
         .w_full()
         .padding(12.0)
         .gap(12.0)
-        .radius(10.0)
+        .radius(RADIUS)
         .fill(p.bg_base)
         .border(0.5, p.border)
         .child(lines)

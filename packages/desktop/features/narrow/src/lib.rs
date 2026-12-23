@@ -20,7 +20,7 @@ use std::time::Duration;
 
 use rune::{Key, KeyEvent, Tx};
 
-pub use host::{NarrowChrome, NarrowHost, NarrowTab, NarrowTabStatus, TabStatus};
+pub use host::{NarrowChrome, NarrowHost, NarrowTab, NarrowTabStatus, Place, TabStatus};
 pub use machine::{
     BREAKPOINT, CONVERSATION, LANDSCAPE_HEIGHT_BREAKPOINT, Mode, ModeEffect, ModeEvent, MoreDrawer, MoreEvent, Nested,
     PENDING_TTL, Presence, PresenceEffect, PresenceEvent, SLIDE_OUT, TABS_CLOSE_TIMEOUT, TabsDrawer, TabsEffect,
@@ -97,8 +97,13 @@ impl Narrow {
     /// The window is at least 640 wide: Tailwind's `sm:` (`min-width: 640px`); below it the
     /// `max-width: 639px` rules apply. Before the first layout it counts as wide.
     pub fn sm(&self) -> bool {
+        self.at_least(640.0)
+    }
+
+    /// The window is `min` pt wide or more, or not measured yet.
+    pub(crate) fn at_least(&self, min: f32) -> bool {
         let w = self.width.get();
-        w <= 0.0 || w >= 640.0
+        w <= 0.0 || w >= min
     }
 }
 

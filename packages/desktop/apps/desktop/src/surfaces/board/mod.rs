@@ -74,6 +74,19 @@ impl Column {
         }
     }
 
+    /// The column a narrow board opens on: the one nearest to done where a task needs the person,
+    /// else where work goes on, else the first with a task. `None` without tasks.
+    pub fn start(tasks: &[TaskInfo]) -> Option<Self> {
+        [Self::Review, Self::Progress]
+            .into_iter()
+            .find(|column| tasks.iter().any(|task| Self::of(task) == *column && Need::of(task).is_some()))
+            .or_else(|| {
+                [Self::Progress, Self::Review, Self::Todo, Self::Done]
+                    .into_iter()
+                    .find(|column| tasks.iter().any(|task| Self::of(task) == *column))
+            })
+    }
+
     pub fn title(self) -> &'static str {
         match self {
             Self::Todo => opencode_i18n::t!("board.column.todo"),
@@ -89,6 +102,25 @@ impl Column {
             Self::Progress => "progress",
             Self::Review => "review",
             Self::Done => "done",
+        }
+    }
+}
+
+/// What a task needs from the person, the more urgent last.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Need {
+    /// Its plan or its pull request waits for approval.
+    Approval,
+    /// It failed: retry it or drop it.
+    Failed,
+}
+
+impl Need {
+    pub fn of(task: &TaskInfo) -> Option<Self> {
+        match task.status {
+            TaskStatus::Failed => Some(Self::Failed),
+            status if status.awaits_approval() => Some(Self::Approval),
+            _ => None,
         }
     }
 }
@@ -168,6 +200,9 @@ pub struct ProjectScope {
 pub struct State {
     pub fetch: Fetch,
     pub tasks: Vec<TaskInfo>,
+    /// The one column a narrow board shows. The active server's first tasks choose it
+    /// ([`Column::start`]); after that only the person moves it, never a poll.
+    pub column: Option<Column>,
     pub draft: Option<Draft>,
     pub title: TextEdit,
     pub description: TextEdit,
@@ -193,6 +228,7 @@ impl Default for State {
         Self {
             fetch: Fetch::Idle,
             tasks: Vec::new(),
+            column: None,
             draft: None,
             title: TextEdit::default(),
             description: TextEdit::default(),
@@ -247,6 +283,11 @@ fn default_directory(s: &App) -> Option<String> {
     s.last_used_project().or_else(|| s.projects.first()).map(|p| p.directory.clone())
 }
 
+pub fn pick_column(s: &mut App, column: Column, tx: &mut Tx) {
+    state(s).column = Some(column);
+    tx.instant();
+}
+
 // New task ------------------------------------------------------------------------------------
 
 pub fn open_new(s: &mut App, tx: &mut Tx) {
@@ -296,6 +337,8 @@ pub fn submit_new(s: &mut App, tx: &mut Tx) {
     }
     let description = st.description.text.clone();
     close_new(s, tx);
+    // A narrow board shows one column: the one the new task lands in.
+    state(s).column = Some(Column::Todo);
     source::create(s, draft, title, description, tx);
 }
 
@@ -312,7 +355,14 @@ pub fn open_task(s: &mut App, id: &str, tx: &mut Tx) {
 }
 
 pub fn close_task(s: &mut App, tx: &mut Tx) {
-    state(s).detail = None;
+    let narrow = crate::surfaces::compact::on(s);
+    let st = state(s);
+    let detail = st.detail.take();
+    // The narrow board comes back scrolled to its start: return to the picked tab and the task's card.
+    if let (true, Some(detail), Some(column)) = (narrow, detail, st.column) {
+        tx.scroll_center_unless_visible_in_instant("board-columns", format!("board-tab-{}", column.key()));
+        tx.scroll_center_unless_visible_in_instant(view::scroll_key(column), format!("board-card-{}-box", detail.id));
+    }
     tx.instant();
 }
 

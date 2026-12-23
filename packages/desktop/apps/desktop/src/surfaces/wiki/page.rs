@@ -12,9 +12,10 @@ use rune_theme_opencode::icons as ic;
 use opencode_ui::focus::FocusExt as _;
 
 use crate::App;
+use crate::surfaces::compact;
 
-use super::view::{Notice, notice, rule};
-use super::{Mode, WIKI_STATE};
+use super::view::{Notice, Size, notice, rule};
+use super::{Mode, State, WIKI_STATE};
 
 /// The list column's width.
 const LIST_W: f32 = 300.0;
@@ -27,9 +28,19 @@ const META: TextStyle = TextStyle::new(12.0, 440.0).lh(16.0).tracking(-0.02).fea
 const MONO: TextStyle = TextStyle::new(11.5, 440.0).lh(16.0).mono();
 const BODY: TextStyle = TextStyle::new(13.0, 440.0).lh(20.0).tracking(-0.04);
 
+/// The scroller the list or the hits show in.
+pub(super) fn list_key(st: &State) -> &'static str {
+    if searching(st) { "wiki-hits-scroll" } else { "wiki-list-scroll" }
+}
+
+/// Whether the hits take the list's place.
+pub(super) fn searching(st: &State) -> bool {
+    !st.query.text.trim().is_empty()
+}
+
 pub(super) fn view(s: &App, p: &Pal, width: f32) -> El {
     let st = s.kernel.slots.get(&WIKI_STATE);
-    let searching = !st.query.text.trim().is_empty();
+    let searching = searching(st);
     // An empty wiki shows its explanation, or the editor for its first page, across the page.
     if st.pages.is_empty() && !searching {
         return match st.mode {
@@ -45,7 +56,7 @@ pub(super) fn view(s: &App, p: &Pal, width: f32) -> El {
     let right = match st.mode {
         Mode::New | Mode::Edit => scroll(p, "wiki-edit-scroll", super::editor::view(s, p, inner)),
         Mode::History | Mode::Deleted => scroll(p, "wiki-history-scroll", super::history::view(s, p, inner)),
-        Mode::View => detail(s, p, inner),
+        Mode::List | Mode::Page => detail(s, p, inner),
     };
     let list = if searching { hits(s, p) } else { pages(s, p) };
     row()
@@ -71,9 +82,9 @@ fn list_scroll(p: &Pal, key: &'static str, content: El) -> El {
 }
 
 /// One row of the list, highlighted when its page is open.
-fn item(p: &Pal, key: String, slug: &str, selected: bool, lines: Vec<El>) -> El {
+fn item(p: &Pal, key: String, slug: &str, selected: bool, lines: Vec<El>, size: Size) -> El {
     let target = slug.to_owned();
-    col()
+    let item = col()
         .key(key)
         .w_full()
         .min_w(0.0)
@@ -88,34 +99,49 @@ fn item(p: &Pal, key: String, slug: &str, selected: bool, lines: Vec<El>) -> El 
         .focus_inset(p)
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut App, tx: &mut Tx| super::select(s, &target, tx))
-        .children(lines)
+        .children(lines);
+    match size {
+        Size::Small => item,
+        Size::Touch => item.py(10.0).min_h(compact::TOUCH).justify_center(),
+    }
 }
 
 fn pages(s: &App, p: &Pal) -> El {
     let st = s.kernel.slots.get(&WIKI_STATE);
-    let selected = st.selected.as_deref();
+    list_scroll(p, list_key(st), page_rows(st, p, st.selected.as_deref(), Size::Small))
+}
+
+pub(super) fn page_rows(st: &State, p: &Pal, selected: Option<&str>, size: Size) -> El {
     let rows = st.pages.iter().map(|page: &WikiPageSummary| {
         let mut lines = vec![text(page.title.clone()).font(ITEM_TITLE).color(p.text).w_full().truncate()];
         if !page.summary.is_empty() {
             lines.push(text(page.summary.clone()).font(ITEM_SUMMARY).color(p.muted).w_full().wrap().max_lines(2));
         }
-        item(p, format!("wiki-page-{}", page.slug), &page.slug, selected == Some(page.slug.as_str()), lines)
+        item(p, format!("wiki-page-{}", page.slug), &page.slug, selected == Some(page.slug.as_str()), lines, size)
     });
-    list_scroll(p, "wiki-list-scroll", col().key("wiki-list").role("list").label(t!("wiki.tab.pages")).w_full().gap(2.0).children(rows))
+    col().key("wiki-list").role("list").label(t!("wiki.tab.pages")).w_full().gap(2.0).children(rows)
 }
 
 fn hits(s: &App, p: &Pal) -> El {
     let st = s.kernel.slots.get(&WIKI_STATE);
-    let selected = st.selected.as_deref();
-    let fresh = st.searched == st.query.text.trim();
-    if st.hits.is_empty() {
-        let words = if st.searching || !fresh { t!("wiki.search.searching") } else { t!("wiki.search.empty") };
-        let mut note = row().key("wiki-hits-empty").w_full().px(16.0).py(14.0).gap(8.0).center_y();
-        if st.searching {
-            note = note.child(Loader::new().size(12.0).build(&kit(p)));
-        }
-        return note.child(text(words).font(ITEM_SUMMARY).color(p.muted).wrap().shrink().min_w(0.0));
+    hits_note(st, p).unwrap_or_else(|| list_scroll(p, list_key(st), hit_rows(st, p, st.selected.as_deref(), Size::Small)))
+}
+
+/// What shows while there is no hit: the search still runs, or found nothing.
+pub(super) fn hits_note(st: &State, p: &Pal) -> Option<El> {
+    if !st.hits.is_empty() {
+        return None;
     }
+    let fresh = st.searched == st.query.text.trim();
+    let words = if st.searching || !fresh { t!("wiki.search.searching") } else { t!("wiki.search.empty") };
+    let mut note = row().key("wiki-hits-empty").w_full().px(16.0).py(14.0).gap(8.0).center_y();
+    if st.searching {
+        note = note.child(Loader::new().size(12.0).build(&kit(p)));
+    }
+    Some(note.child(text(words).font(ITEM_SUMMARY).color(p.muted).wrap().shrink().min_w(0.0)))
+}
+
+pub(super) fn hit_rows(st: &State, p: &Pal, selected: Option<&str>, size: Size) -> El {
     let rows = st.hits.iter().map(|hit: &WikiSearchHit| {
         let mut lines = vec![text(hit.title.clone()).font(ITEM_TITLE).color(p.text).w_full().truncate()];
         if let Some(section) = &hit.section {
@@ -124,21 +150,38 @@ fn hits(s: &App, p: &Pal) -> El {
         if !hit.snippet.is_empty() {
             lines.push(text(hit.snippet.clone()).font(ITEM_SUMMARY).color(p.muted).w_full().wrap().max_lines(3));
         }
-        item(p, format!("wiki-hit-{}", hit.slug), &hit.slug, selected == Some(hit.slug.as_str()), lines)
+        item(p, format!("wiki-hit-{}", hit.slug), &hit.slug, selected == Some(hit.slug.as_str()), lines, size)
     });
-    list_scroll(p, "wiki-hits-scroll", col().key("wiki-hits").role("list").label(t!("wiki.search")).w_full().gap(2.0).children(rows))
+    col().key("wiki-hits").role("list").label(t!("wiki.search")).w_full().gap(2.0).children(rows)
 }
 
 fn detail(s: &App, p: &Pal, inner: f32) -> El {
     let st = s.kernel.slots.get(&WIKI_STATE);
-    let Some(slug) = st.selected.as_deref() else {
-        return centered(p, text(t!("wiki.select")).font(BODY).color(p.muted));
-    };
-    match &st.page {
-        Some(page) if page.info.slug == slug => scroll(p, "wiki-page-scroll", page_body(s, p, page, inner, st.busy.iter().any(|b| b == slug))),
-        _ if st.page_missing => centered(p, text(t!("wiki.page.notFound")).font(BODY).color(p.muted)),
-        _ => centered(p, Loader::new().size(16.0).build(&kit(p))),
+    match open_page(st) {
+        Some(page) => scroll(p, "wiki-page-scroll", page_body(s, p, page, inner, busy(st, page))),
+        None => absent(st, p),
     }
+}
+
+/// The selected page, once read.
+pub(super) fn open_page(st: &State) -> Option<&WikiPage> {
+    st.page.as_ref().filter(|page| Some(page.info.slug.as_str()) == st.selected.as_deref())
+}
+
+/// Whether `page` has an action in flight.
+pub(super) fn busy(st: &State, page: &WikiPage) -> bool {
+    st.busy.contains(&page.info.slug)
+}
+
+/// What stands in for the page: none picked, one that is gone, or one still being read.
+pub(super) fn absent(st: &State, p: &Pal) -> El {
+    if st.selected.is_none() {
+        return centered(p, text(t!("wiki.select")).font(BODY).color(p.muted));
+    }
+    if st.page_missing {
+        return centered(p, text(t!("wiki.page.notFound")).font(BODY).color(p.muted));
+    }
+    centered(p, Loader::new().size(16.0).build(&kit(p)))
 }
 
 fn centered(_p: &Pal, child: El) -> El {
@@ -172,6 +215,17 @@ fn page_body(s: &App, p: &Pal, page: &WikiPage, inner: f32, busy: bool) -> El {
         .key("wiki-page-delete")
         .help(t!("wiki.page.delete"))
         .cursor(if busy { Cursor::NotAllowed } else { Cursor::Pointer });
+    let mut actions = row().gap(6.0).center_y();
+    // The first version has none before it.
+    if info.version > 1 {
+        actions = actions.child(history);
+    }
+    let top = row().w_full().gap(12.0).child(heading(p, info)).child(actions.child(edit).child(delete));
+    col().key("wiki-page").w_full().gap(14.0).child(top).children(article(s, p, page, inner))
+}
+
+/// The page's title and summary.
+fn heading(p: &Pal, info: &WikiPageSummary) -> El {
     let mut heading = col()
         .grow(1.0)
         .shrink()
@@ -181,6 +235,17 @@ fn page_body(s: &App, p: &Pal, page: &WikiPage, inner: f32, busy: bool) -> El {
     if !info.summary.is_empty() {
         heading = heading.child(text(info.summary.clone()).font(SUMMARY).color(p.muted).w_full().wrap());
     }
+    heading
+}
+
+/// A phone's page: its actions are in the bar, so the title takes the whole width.
+pub(super) fn phone_body(s: &App, p: &Pal, page: &WikiPage, inner: f32) -> El {
+    col().key("wiki-page").w_full().gap(14.0).child(row().w_full().child(heading(p, &page.info))).children(article(s, p, page, inner))
+}
+
+/// The page under its heading: slug, version and age, then its content `inner` wide.
+fn article(s: &App, p: &Pal, page: &WikiPage, inner: f32) -> [El; 3] {
+    let info = &page.info;
     let updated = crate::surfaces::automations::format::relative_time(info.updated, *s.now_ms);
     let meta = row()
         .key("wiki-page-meta")
@@ -191,23 +256,10 @@ fn page_body(s: &App, p: &Pal, page: &WikiPage, inner: f32, busy: bool) -> El {
         .child(text(info.slug.clone()).font(MONO).color(p.muted).truncate())
         .child(text(t!("wiki.page.version", version = info.version.to_string())).font(META).color(p.muted))
         .child(text(t!("wiki.page.updated", when = updated)).font(META).color(p.muted));
-    let mut actions = row().gap(6.0).center_y();
-    // The first version has none before it.
-    if info.version > 1 {
-        actions = actions.child(history);
-    }
-    let top = row().w_full().gap(12.0).child(heading).child(actions.child(edit).child(delete));
     let content = if page.content.trim().is_empty() {
         text(t!("wiki.page.emptyContent")).font(BODY).color(p.muted)
     } else {
         crate::board::editor::markdown(s, p, &page.content, inner)
     };
-    col()
-        .key("wiki-page")
-        .w_full()
-        .gap(14.0)
-        .child(top)
-        .child(meta)
-        .child(rule(p))
-        .child(col().key("wiki-page-content").w_full().pt(4.0).child(content))
+    [meta, rule(p), col().key("wiki-page-content").w_full().pt(4.0).child(content)]
 }

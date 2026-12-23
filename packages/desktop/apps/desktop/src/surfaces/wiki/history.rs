@@ -11,6 +11,7 @@ use rune_theme_opencode::icons as ic;
 
 use crate::App;
 
+use super::view::Size;
 use super::{Mode, Versions, WIKI_STATE};
 
 const HEADING: TextStyle = TextStyle::new(18.0, 600.0).lh(24.0).tracking(-0.2);
@@ -24,7 +25,7 @@ pub(super) fn view(s: &App, p: &Pal, inner: f32) -> El {
     let (heading, list) = if deleted { (t!("wiki.deleted.title"), &st.deleted) } else { (t!("wiki.history.title"), &st.versions) };
     let back = button(t!("wiki.history.back"), ButtonVariant::Ghost)
         .control_size(ControlSize::Small)
-        .on_press(super::close_versions)
+        .on_press(super::leave)
         .build(&kit(p))
         .key("wiki-history-back")
         .cursor(Cursor::Pointer);
@@ -35,52 +36,54 @@ pub(super) fn view(s: &App, p: &Pal, inner: f32) -> El {
         .child(text(heading).key("wiki-history-title").role("heading").level(2).font(HEADING).color(p.text).truncate().shrink().min_w(0.0))
         .child(spacer())
         .child(back);
-    let body = match list {
+    let body = body(s, p, list, deleted, inner, Size::Small);
+    col().key("wiki-history").w_full().gap(14.0).child(top).child(super::view::rule(p)).child(body)
+}
+
+/// The versions as cards `inner` wide, or where reading them stands.
+pub(super) fn body(s: &App, p: &Pal, list: &Versions, deleted: bool, inner: f32, size: Size) -> El {
+    match list {
         Versions::Unread | Versions::Loading => Loader::new().size(16.0).build(&kit(p)),
         Versions::Failed => text(t!("wiki.history.failed")).font(BODY).color(p.muted),
         Versions::Loaded(list) if list.is_empty() => {
             text(if deleted { t!("wiki.deleted.empty") } else { t!("wiki.history.empty") }).font(BODY).color(p.muted)
         }
         Versions::Loaded(list) => {
-            col().key("wiki-versions").role("list").label(heading).w_full().gap(12.0).children(list.iter().map(|version| card(s, p, version, deleted, inner)))
+            let heading = if deleted { t!("wiki.deleted.title") } else { t!("wiki.history.title") };
+            col().key("wiki-versions").role("list").label(heading).w_full().gap(12.0).children(list.iter().map(|version| card(s, p, version, deleted, inner, size)))
         }
-    };
-    col().key("wiki-history").w_full().gap(14.0).child(top).child(super::view::rule(p)).child(body)
+    }
 }
 
-fn card(s: &App, p: &Pal, version: &WikiVersion, deleted: bool, inner: f32) -> El {
+fn card(s: &App, p: &Pal, version: &WikiVersion, deleted: bool, inner: f32, size: Size) -> El {
     let st = s.kernel.slots.get(&WIKI_STATE);
-    let k = &kit(p);
     let busy = st.busy.contains(&version.id);
     let expanded = st.expanded.contains(&version.id);
     let when = crate::surfaces::automations::format::relative_time(version.replaced, *s.now_ms);
     let when = if deleted { t!("wiki.history.deleted", when = when) } else { t!("wiki.history.replaced", when = when) };
-    let head = row()
-        .w_full()
-        .gap(8.0)
-        .center_y()
-        .child(text(version.title.clone()).font(TITLE).color(p.text).truncate().shrink().min_w(0.0))
-        .child(text(t!("wiki.page.version", version = version.version.to_string())).font(META).color(p.muted))
-        .child(spacer())
-        .child(text(when).font(META).color(p.faint));
+    let title = text(version.title.clone()).font(TITLE).color(p.text);
+    let number = text(t!("wiki.page.version", version = version.version.to_string())).font(META).color(p.muted);
+    let when = text(when).font(META).color(p.faint);
+    let head = match size {
+        Size::Small => row().w_full().gap(8.0).center_y().child(title.truncate().shrink().min_w(0.0)).child(number).child(spacer()).child(when),
+        Size::Touch => col().w_full().gap(4.0).child(title.w_full().wrap()).child(row().w_full().gap(12.0).flex_wrap().child(number).child(when)),
+    };
     let id = version.id.clone();
     let toggle = button(if expanded { t!("wiki.history.hide") } else { t!("wiki.history.show") }, ButtonVariant::GhostMuted)
-        .control_size(ControlSize::Small)
         .icon(if expanded { &ic::CHEVRON_DOWN } else { &ic::CHEVRON_RIGHT })
-        .on_press(move |s: &mut App, tx: &mut Tx| super::toggle_expanded(s, &id, tx))
-        .build(k)
+        .on_press(move |s: &mut App, tx: &mut Tx| super::toggle_expanded(s, &id, tx));
+    let toggle = size
+        .build(p, toggle)
         .key(format!("wiki-version-toggle-{}", version.id))
         .expanded(expanded)
         .cursor(Cursor::Pointer);
     let id = version.id.clone();
-    let mut restore = button(t!("wiki.history.restore"), if busy { ButtonVariant::Loading } else { ButtonVariant::Neutral })
-        .control_size(ControlSize::Small)
-        .disabled(busy);
+    let mut restore = button(t!("wiki.history.restore"), if busy { ButtonVariant::Loading } else { ButtonVariant::Neutral }).disabled(busy);
     if !busy {
         restore = restore.on_press(move |s: &mut App, tx: &mut Tx| super::restore(s, &id, tx));
     }
-    let restore = restore
-        .build(k)
+    let restore = size
+        .build(p, restore)
         .key(format!("wiki-version-restore-{}", version.id))
         .cursor(if busy { Cursor::NotAllowed } else { Cursor::Pointer });
     let mut out = col()
@@ -94,6 +97,8 @@ fn card(s: &App, p: &Pal, version: &WikiVersion, deleted: bool, inner: f32) -> E
     if !version.summary.is_empty() {
         out = out.child(text(version.summary.clone()).font(BODY).color(p.muted).w_full().wrap());
     }
+    // The chevron starts by the words above on a phone, whose button is wider than its label.
+    let toggle = if size == Size::Touch { toggle.ml(-10.0) } else { toggle };
     out = out.child(row().w_full().gap(8.0).center_y().child(toggle).child(spacer()).child(restore));
     if !expanded {
         return out;

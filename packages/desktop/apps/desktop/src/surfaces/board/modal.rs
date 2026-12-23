@@ -12,6 +12,7 @@ use rune_kit::{ButtonVariant, Checkbox, TextInput};
 use rune_theme_opencode::icons as ic;
 
 use crate::App;
+use crate::surfaces::compact;
 
 use super::{BOARD_STATE, Draft};
 
@@ -24,6 +25,8 @@ pub fn view(s: &App, p: &Pal, cx: &Cx<App>) -> Vec<El> {
     let Some(draft) = &st.draft else { return Vec::new() };
     let k = &kit(p);
     let heading = t!("board.form.newTitle");
+    let narrow = compact::on(s);
+    let win = dialog_window(cx, s.effective_zoom());
     let title = TextInput::new(&st.title)
         .large()
         .width(None)
@@ -34,11 +37,13 @@ pub fn view(s: &App, p: &Pal, cx: &Cx<App>) -> Vec<El> {
         .on_submit(super::submit_new)
         .build(k)
         .key("board-new-title");
+    // On a phone the notes grow with their text and the form scrolls: no scroller inside another.
+    let (rows, width) = if narrow { ((10, 60), narrow_size(s).width(win[0]) - 2.0 * compact::GUTTER) } else { ((6, 16), 640.0) };
     let notes = super::editor::view(
         s,
         p,
         super::editor::Field::New,
-        super::editor::Spec { label: t!("board.form.notes"), placeholder: t!("board.form.description"), rows: (6, 16), width: 640.0 },
+        super::editor::Spec { label: t!("board.form.notes"), placeholder: t!("board.form.description"), rows, width },
     );
     let model = super::models::picker(s, p, "board-new-model", draft.model.as_ref(), t!("board.model.default"), |s, model, tx| {
         super::set_draft_model(s, model, tx)
@@ -47,10 +52,28 @@ pub fn view(s: &App, p: &Pal, cx: &Cx<App>) -> Vec<El> {
         .label(t!("board.form.describe"))
         .description(t!("board.form.describeHint"))
         .wrap()
-        .on_toggle_tx(super::toggle_describe)
+        .on_toggle_tx(super::toggle_describe);
+    // On a phone the box sits on the label's first line, not halfway down the hint.
+    let describe = if narrow { describe.line_height(16.0).text_gap(4.0) } else { describe }
         .build(k)
         .key("board-new-describe")
         .cursor(Cursor::Pointer);
+    let can_create = !st.title.text.trim().is_empty() && super::editor::ui(st, super::editor::Field::New).uploading == 0;
+    let cancel = button(t!("board.form.cancel"), ButtonVariant::Ghost)
+        .on_press(super::close_new)
+        .build(k)
+        .key("board-new-cancel")
+        .cursor(Cursor::Pointer);
+    let create = button(t!("board.form.create"), ButtonVariant::Contrast)
+        .disabled(!can_create)
+        .on_press(super::submit_new)
+        .build(k)
+        .key("board-new-create")
+        .cursor(if can_create { Cursor::Pointer } else { Cursor::NotAllowed });
+    if narrow {
+        let fields = NarrowFields { title, notes, describe, model, cancel, create };
+        return narrow_view(s, p, draft, win, fields);
+    }
 
     let fields = col()
         .key("board-new-form")
@@ -66,18 +89,6 @@ pub fn view(s: &App, p: &Pal, cx: &Cx<App>) -> Vec<El> {
     let viewport = col().w_full().shrink().min_h(0.0).scroll_fade(rune::ScrollFade::strength(16.0));
     let scroll = session_view::scroller::scroller("board-new-scroll").build::<App>(p, viewport, fields);
 
-    let can_create = !st.title.text.trim().is_empty() && super::editor::ui(st, super::editor::Field::New).uploading == 0;
-    let cancel = button(t!("board.form.cancel"), ButtonVariant::Ghost)
-        .on_press(super::close_new)
-        .build(k)
-        .key("board-new-cancel")
-        .cursor(Cursor::Pointer);
-    let create = button(t!("board.form.create"), ButtonVariant::Contrast)
-        .disabled(!can_create)
-        .on_press(super::submit_new)
-        .build(k)
-        .key("board-new-create")
-        .cursor(if can_create { Cursor::Pointer } else { Cursor::NotAllowed });
     let footer = row().key("board-new-footer").w_full().padding(16.0).gap(8.0).center_y().child(spacer()).child(cancel).child(create);
 
     let card = dialog_card(p, DialogKind::Form)
@@ -91,7 +102,77 @@ pub fn view(s: &App, p: &Pal, cx: &Cx<App>) -> Vec<El> {
         .child(scroll)
         .child(rune::hairline(p.border).w_full())
         .child(footer);
-    sized_modal("board-new-dialog", p, DialogSize::Large, Fit::Content, dialog_window(cx, s.effective_zoom()), card)
+    sized_modal("board-new-dialog", p, DialogSize::Large, Fit::Content, win, card)
+}
+
+/// The form's controls, laid out by [`narrow_view`].
+struct NarrowFields {
+    title: El,
+    notes: El,
+    describe: El,
+    model: El,
+    cancel: El,
+    create: El,
+}
+
+/// A phone gives the dialog its whole window; a screen as large as an opened foldable keeps the
+/// board in sight around it.
+fn narrow_size(s: &App) -> DialogSize {
+    match compact::shape(s) {
+        compact::Shape::Tall | compact::Shape::Flat => DialogSize::Fullscreen,
+        compact::Shape::Open => DialogSize::Large,
+    }
+}
+
+/// The dialog on a phone: the whole window, for a quick capture. The project sits in the bar, seen
+/// and changed without scrolling; the title and the notes come first, named by their placeholders;
+/// what has a good default follows; Create stays at the foot, over the keyboard.
+fn narrow_view(s: &App, p: &Pal, draft: &Draft, win: [f32; 2], fields: NarrowFields) -> Vec<El> {
+    let heading = t!("board.form.newTitle");
+    let size = narrow_size(s);
+    let project = project_menu(s, p, draft).h(compact::TOUCH).max_w(size.width(win[0]) * 0.55).mr(compact::GUTTER - 4.0);
+    let form = col()
+        .key("board-new-form")
+        .w_full()
+        .min_w(0.0)
+        .padding(compact::GUTTER)
+        .gap(12.0)
+        .child(fields.title.h(compact::TOUCH))
+        .child(fields.notes)
+        .child(fields.describe.min_h(compact::TOUCH).items_start())
+        .child(
+            row()
+                .key("board-new-model-group")
+                .w_full()
+                .gap(16.0)
+                .center_y()
+                .child(label(p, t!("board.form.model")))
+                .child(spacer())
+                .child(fields.model.h(compact::TOUCH)),
+        );
+    let viewport =
+        col().w_full().grow(1.0).shrink().min_h(0.0).scroll_fade(rune::ScrollFade::strength(16.0)).scroll_margin(super::editor::NARROW_SCROLL_MARGIN);
+    // The foot has its own fill, so it takes the card's corners.
+    let (cancel, create) = (fields.cancel.h(compact::TOUCH), fields.create.h(compact::TOUCH));
+    let mut bar = vec![compact::title(p, "board-new-heading", heading, true), project];
+    // On its side a phone has no height for a foot.
+    let foot = if compact::shape(s) == compact::Shape::Flat {
+        bar.push(row().pr(8.0).gap(8.0).center_y().child(cancel).child(create));
+        None
+    } else {
+        Some(compact::foot("board-new-footer", p, vec![cancel, create.grow(1.0)]).corners([0.0, 0.0, 12.0, 12.0]))
+    };
+    let card = dialog_card(p, DialogKind::List)
+        .key("board-new-card")
+        .role("dialog")
+        .label_static(heading)
+        .clip_soft(0.0)
+        // A stray tap beside the dialog must not throw the draft away; Cancel closes it.
+        .modal_tx(false, super::close_new)
+        .child(compact::bar("board-new-header", p, bar))
+        .child(session_view::scroller::scroller("board-new-scroll").bar(session_view::scroller::Bar::ScrollView).build::<App>(p, viewport, form))
+        .children(foot);
+    sized_modal("board-new-dialog", p, size, Fit::Fixed, win, card)
 }
 
 fn group(key: &'static str, children: Vec<El>) -> El {
@@ -102,13 +183,21 @@ fn label(p: &Pal, words: &str) -> El {
     text(words.to_owned()).font(LABEL).color(p.text)
 }
 
-/// The project the task goes to, as a menu of the open projects.
+/// The project the task goes to, over its directory.
 fn project(s: &App, p: &Pal, draft: &Draft) -> El {
+    col()
+        .gap(4.0)
+        .child(row().child(project_menu(s, p, draft)))
+        .child(text(draft.directory.clone()).font(HINT).color(p.faint).truncate())
+}
+
+/// The project the task goes to, as a menu of the open projects.
+fn project_menu(s: &App, p: &Pal, draft: &Draft) -> El {
     let anchor = "board-new-project";
     let open = s.popup().open_at(anchor);
     let current = s.projects.iter().find(|project| project.directory == draft.directory);
     let name = current.map_or_else(|| draft.directory.clone(), |project| project.name.to_string());
-    let trigger = row()
+    row()
         .key(anchor)
         .role("button")
         .label(format!("{}: {name}", t!("board.form.project")))
@@ -136,9 +225,5 @@ fn project(s: &App, p: &Pal, draft: &Draft) -> El {
             });
         })
         .child(text(name).font(CTRL).color(p.text).truncate())
-        .child(icon(&ic::CHEVRON_DOWN, 14.0).color(p.icon_muted));
-    col()
-        .gap(4.0)
-        .child(row().child(trigger))
-        .child(text(draft.directory.clone()).font(HINT).color(p.faint).truncate())
+        .child(icon(&ic::CHEVRON_DOWN, 14.0).color(p.icon_muted))
 }

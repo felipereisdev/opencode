@@ -8,10 +8,8 @@ use rune_kit::shell::TabItemStatus;
 
 use super::*;
 use crate::popup::{self, Item, Menu, MenuButton as _};
-use crate::shell::navigation::row::card::{self, Card, PinnedCards};
-use crate::shell::navigation::settle::SettleAction;
+use crate::shell::navigation::{drawer::tall, row::card::{self, Card, PinnedCards}, row_actions::ROW_END_PAD, settle::SettleAction};
 use crate::session_menu::{Spot, Target, preferences};
-use crate::shell::navigation::row_actions::ROW_END_PAD;
 use crate::tabs::pins::{self, HiddenMark, PinColor, PinGroup, PinItem, PinRef};
 use opencode_i18n::t;
 use session_view::style::{DOT, DOT_BADGE, Dot, dot_color, status_dot};
@@ -229,7 +227,7 @@ pub(crate) fn vertical_with_nav(s: &App, p: &Pal, divider: bool, nav_order: &[&s
         .w_full()
         .gap(3.0)
         .transition(super::row_motion::fade(*s.appearance_state.reduced_motion).hold_layout());
-    if !divider {
+    if !divider && !session_view::style::narrow() {
         area = area.pb(16.0);
     }
     for item in &items {
@@ -356,7 +354,7 @@ fn vertical_session(s: &App, p: &Pal, r: &PinRef, nav_order: &[&str], ctx: Verti
             .focus_selected(d.active)
             .controls(if panel_controls { "panel-body" } else { "" })
             .w_full()
-            .h(28.0)
+            .h(tall(28.0))
             .pl(8.0)
             .pr(4.0)
             .gap(8.0)
@@ -371,6 +369,7 @@ fn vertical_session(s: &App, p: &Pal, r: &PinRef, nav_order: &[&str], ctx: Verti
                     return;
                 }
                 pins::open_pin(s, &pin_click, tx);
+                crate::narrow::close_drawer(s, tx);
             })
             // A middle click unpins it and closes its tab (`onMiddleClick`, opencode#66265).
             .closable_tab(move |s: &mut App, tx: &mut Tx| pins::close(s, &pin_close, tx))
@@ -425,7 +424,7 @@ fn vertical_session(s: &App, p: &Pal, r: &PinRef, nav_order: &[&str], ctx: Verti
             d.active,
             panel_controls,
             multi_selected,
-            marked,
+            (marked, session_view::style::narrow()),
             d.status,
             d.muted,
             has_draft,
@@ -549,7 +548,7 @@ fn vertical_group(s: &App, p: &Pal, g: &PinGroup, nav_order: &[&str], ctx: Verti
     });
     let mut h = DefaultHasher::new();
     (
-        (ctx.pal_key, ctx.scale_bits, ctx.locale_id, ctx.rtl, ctx.hover_none),
+        (ctx.pal_key, ctx.scale_bits, ctx.locale_id, ctx.rtl, ctx.hover_none, session_view::style::narrow()),
         (g.id.as_str(), g.name.as_str(), g.color, open, hidden_tag, hidden_draft, menu_open),
     )
         .hash(&mut h);
@@ -567,9 +566,9 @@ fn vertical_group(s: &App, p: &Pal, g: &PinGroup, nav_order: &[&str], ctx: Verti
             .grow(1.0)
             .shrink()
             .min_w(0.0)
-            .h(28.0)
+            .h(tall(28.0))
             .pl(8.0)
-            .pr(32.0)
+            .pr(tall(32.0))
             .gap(8.0)
             .center_y()
             .radius(6.0)
@@ -598,7 +597,8 @@ fn vertical_group(s: &App, p: &Pal, g: &PinGroup, nav_order: &[&str], ctx: Verti
             .menu_button(menu_key.clone(), move |s: &mut App, tx: &mut Tx| {
                 open_group_menu(s, &trigger_id, trigger_key.clone().into(), rune::Align::End, tx)
             });
-        let dots = el().pin(None, Some(4.0), Some(4.0), None).child(if menu_open { dots } else { session_view::style::hover_reveal(dots) });
+        let (dots, inset, narrow) = if session_view::style::narrow() { (dots.size(tall(0.0), tall(0.0)), 0.0, true) } else { (dots, 4.0, false) };
+        let dots = el().pin(None, Some(inset), Some(inset), None).child(if menu_open || narrow { dots } else { session_view::style::hover_reveal(dots) });
         row().w_full().hover_group_pointer().child(trigger).child(dots)
     });
 

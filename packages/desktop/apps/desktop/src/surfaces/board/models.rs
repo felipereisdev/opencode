@@ -9,6 +9,7 @@ use rune::{Align, Color, Cursor, El, TextStyle, Tx, icon, row, text};
 use rune_theme_opencode::icons as ic;
 
 use crate::App;
+use crate::surfaces::compact;
 
 const CTRL: TextStyle = TextStyle::new(13.0, 440.0).lh(16.0).tracking(-0.04);
 
@@ -31,6 +32,8 @@ fn parse(value: &str) -> Option<ModelRef> {
 
 fn menu(s: &App, key: &str, current: &str, none_label: &str) -> Menu {
     let mut menu = Menu::new(none_label.to_owned()).align(Align::End).gap(4.0).item(Item::new("", none_label.to_owned()).checked(current.is_empty()));
+    // Three menus side by side don't fit a phone: there the providers head groups of one list.
+    let narrow = compact::on(s);
     let models = &s.composer_ext.pickers.catalog.models;
     let mut providers: Vec<&str> = Vec::new();
     for m in models.iter() {
@@ -41,22 +44,26 @@ fn menu(s: &App, key: &str, current: &str, none_label: &str) -> Menu {
     for provider in providers {
         let items: Vec<_> = models.iter().filter(|m| m.provider() == provider).collect();
         let group = items.first().map_or_else(|| provider.to_owned(), |m| m.group.to_string());
-        let mut sub = Menu::new(group.clone());
-        for m in items {
-            let base = format!("{}/{}", m.provider(), m.id());
-            if m.variants.is_empty() {
-                sub = sub.item(Item::new(base.clone(), m.name.to_string()).checked(current == base));
-                continue;
-            }
-            let mut efforts = Menu::new(m.name.to_string())
-                .item(Item::new(base.clone(), opencode_i18n::t!("board.model.automatic")).checked(current == base));
-            for v in &m.variants {
-                let full = format!("{base}#{v}");
-                efforts = efforts.item(Item::new(full.clone(), capitalize(v)).checked(current == full));
-            }
-            sub = sub.submenu(format!("{key}-model-{base}"), m.name.to_string(), efforts);
-        }
-        menu = menu.submenu(format!("{key}-provider-{provider}"), group, sub);
+        let list = |into: Menu| {
+            items.iter().fold(into, |list, m| {
+                let base = format!("{}/{}", m.provider(), m.id());
+                if m.variants.is_empty() {
+                    return list.item(Item::new(base.clone(), m.name.to_string()).checked(current == base));
+                }
+                let mut efforts = Menu::new(m.name.to_string())
+                    .item(Item::new(base.clone(), opencode_i18n::t!("board.model.automatic")).checked(current == base));
+                for v in &m.variants {
+                    let full = format!("{base}#{v}");
+                    efforts = efforts.item(Item::new(full.clone(), capitalize(v)).checked(current == full));
+                }
+                list.submenu(format!("{key}-model-{base}"), m.name.to_string(), efforts)
+            })
+        };
+        menu = if narrow {
+            list(menu.group(group))
+        } else {
+            menu.submenu(format!("{key}-provider-{provider}"), group.clone(), list(Menu::new(group)))
+        };
     }
     menu
 }
@@ -107,7 +114,9 @@ fn picker_with(
     let anchor = key.to_owned();
     let open = s.popup().open_at(&anchor);
     let mut words = row().center_y().gap(4.0).shrink().min_w(0.0);
-    if let Some(m) = selected {
+    let narrow = compact::on(s);
+    // A phone's width goes to the model's own name; the menu has it under its provider.
+    if let Some(m) = selected.filter(|_| !narrow) {
         words = words.child(text(m.group.to_string()).font(CTRL).color(p.faint).truncate()).child(text("/").font(CTRL).color(p.faint));
     }
     let ink = if current.is_none() && faint_none { p.faint } else { p.text };
@@ -122,7 +131,7 @@ fn picker_with(
         .role("button")
         .label(format!("{}: {label}", opencode_i18n::t!("board.form.model")))
         .expanded(open)
-        .h(28.0)
+        .h(if narrow { compact::TOUCH } else { 28.0 })
         .px(8.0)
         .gap(6.0)
         .center_y()

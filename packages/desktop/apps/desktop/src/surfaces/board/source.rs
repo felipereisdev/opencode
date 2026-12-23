@@ -15,7 +15,7 @@ use serde_json::Value;
 use crate::{App, Route};
 
 use super::editor::{self, Field};
-use super::{BOARD_STATE, Draft, PendingFile};
+use super::{BOARD_STATE, Column, Draft, PendingFile};
 
 /// Seconds between list requests while a task moves, and while every task waits.
 const BUSY_INTERVAL: f64 = 1.5;
@@ -159,6 +159,7 @@ pub fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
         let st = s.kernel.slots.get_mut(&BOARD_STATE);
         if switched {
             st.tasks.clear();
+            st.column = None;
             st.detail = None;
         }
         st.fetch = Fetch::Pending { server: active };
@@ -274,6 +275,7 @@ fn apply(s: &mut App, msg: BgResult, tx: &mut Tx) -> bool {
             match res {
                 Ok(TaskEndpoint::Supported(tasks)) => {
                     st.tasks = tasks;
+                    st.column = st.column.or_else(|| Column::start(&st.tasks));
                     st.fetch = Fetch::Loaded { server };
                 }
                 Ok(TaskEndpoint::Unsupported) => {

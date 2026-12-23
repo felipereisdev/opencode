@@ -6,15 +6,16 @@ use opencode_ui::palette::{Pal, kit};
 use opencode_ui::popup::{self, Item, Menu, MenuButton as _, PopupHost as _};
 use opencode_ui::widgets::button;
 use rune::{Align, Color, Cursor, El, TextStyle, Tx, col, el, icon, row, spacer, text};
-use rune_kit::{ButtonVariant, ControlSize, Loader, SegmentedControl, TextInput};
+use rune_kit::{Button, ButtonVariant, ControlSize, Loader, SegmentedControl, TextInput};
 use rune_theme_opencode::icons as ic;
 
 use opencode_ui::focus::FocusExt as _;
 
 use crate::App;
+use crate::surfaces::compact;
 
 use super::source::Fetch;
-use super::{Filter, Mode, Tab, Versions, WIKI_STATE};
+use super::{Filter, Mode, State, Tab, Versions, WIKI_STATE};
 
 const TITLE: TextStyle = TextStyle::new(13.0, 530.0).lh(16.0).tracking(-0.04);
 const CTRL: TextStyle = TextStyle::new(13.0, 440.0).lh(16.0).tracking(-0.04);
@@ -25,23 +26,53 @@ pub(super) fn rule(p: &Pal) -> El {
     el().w_full().h(0.5).fill(p.border).a11y_hidden()
 }
 
+/// How big the wiki's controls are: small in a wide window, a finger's size on a phone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Size {
+    Small,
+    Touch,
+}
+
+impl Size {
+    pub(super) fn build(self, p: &Pal, button: Button) -> El {
+        match self {
+            Size::Small => button.control_size(ControlSize::Small).build(&kit(p)),
+            Size::Touch => button.build(&kit(p)).h(compact::TOUCH),
+        }
+    }
+
+    pub(super) fn field(self, input: TextInput) -> TextInput {
+        match self {
+            Size::Small => input,
+            Size::Touch => input.height(compact::TOUCH),
+        }
+    }
+}
+
+/// How many deleted pages the project has, as far as it was read.
+pub(super) fn deleted_count(st: &State) -> usize {
+    match &st.deleted {
+        Versions::Loaded(list) => list.len(),
+        _ => 0,
+    }
+}
+
 pub fn page(s: &App, p: &Pal, panel_sz: [f32; 2]) -> El {
+    if compact::on(s) {
+        return super::phone::view(s, p, panel_sz[0]);
+    }
     let st = s.kernel.slots.get(&WIKI_STATE);
     let mut out = col().key("wiki-panel").w_full().h_full().min_h(0.0).child(header(s, p)).child(rule(p));
     if s.projects.is_empty() {
         return out.child(notice(p, Notice::NoProject));
     }
-    let deleted = match &st.deleted {
-        Versions::Loaded(list) => list.len(),
-        _ => 0,
-    };
-    let mut bar = tabs(p, st.tab, st.pending.len(), st.filter, deleted, st.mode == Mode::Deleted);
+    let mut bar = tabs(p, st.tab, st.pending.len(), st.filter, deleted_count(st), st.mode == Mode::Deleted);
     let scans = st.fetch == Fetch::Loaded && super::proactive(s);
     if scans && !st.pages.is_empty() && !super::scanning(st) {
         bar = bar.child(super::scan::menu(s, p));
     }
     out = out.child(bar);
-    if scans && let Some(line) = super::scan::line(s, p) {
+    if scans && let Some(line) = super::scan::line(s, p, Size::Small) {
         out = out.child(line);
     }
     out = out.child(rule(p));
@@ -60,7 +91,7 @@ fn header(s: &App, p: &Pal) -> El {
     let st = s.kernel.slots.get(&WIKI_STATE);
     let has_project = !s.projects.is_empty();
     // An empty wiki's first step is the scan, so its button is the one that stands out.
-    let scan_first = has_project && st.fetch == Fetch::Loaded && st.pages.is_empty() && st.mode == Mode::View && super::proactive(s);
+    let scan_first = has_project && st.fetch == Fetch::Loaded && st.pages.is_empty() && st.mode.reads() && super::proactive(s);
     let new = button(t!("wiki.new"), if scan_first { ButtonVariant::Neutral } else { ButtonVariant::Contrast })
         .control_size(ControlSize::Small)
         .icon(&ic::PLUS)
@@ -87,38 +118,41 @@ fn header(s: &App, p: &Pal) -> El {
     }
     bar = bar.child(spacer());
     if has_project {
-        let mut search = TextInput::new(&st.query)
-            .placeholder(t!("wiki.search"))
-            .label(t!("wiki.search"))
-            .leading_icon(&ic::MAGNIFYING_GLASS)
-            .spellcheck(false)
-            .width(Some(240.0))
-            .height(28.0)
-            .plain()
-            .selection_style(p.field_selection);
-        if !st.query.text.is_empty() {
-            search = search.clear_button().on_action(super::clear_search);
-        }
-        let search = search
-            .on_edit(|s: &mut App| &mut s.kernel.slots.get_mut(&WIKI_STATE).query)
-            .on_change(|s: &mut App, tx: &mut Tx| {
-                let st = s.kernel.slots.get_mut(&WIKI_STATE);
-                st.tab = Tab::Pages;
-                tx.instant();
-            })
-            .build(k)
-            .key("wiki-search")
-            .radius(6.0)
-            .fill(if st.query.text.is_empty() { Color::TRANSPARENT } else { p.hover })
-            .border(0.5, p.border)
-            .no_window_drag();
-        bar = bar.child(search);
+        bar = bar.child(search(st, p, Some(240.0), 28.0).no_window_drag());
     }
     bar.child(new)
 }
 
+/// The search field, as wide as `width` or as its row.
+pub(super) fn search(st: &State, p: &Pal, width: Option<f32>, height: f32) -> El {
+    let mut search = TextInput::new(&st.query)
+        .placeholder(t!("wiki.search"))
+        .label(t!("wiki.search"))
+        .leading_icon(&ic::MAGNIFYING_GLASS)
+        .spellcheck(false)
+        .width(width)
+        .height(height)
+        .plain()
+        .selection_style(p.field_selection);
+    if !st.query.text.is_empty() {
+        search = search.clear_button().on_action(super::clear_search);
+    }
+    search
+        .on_edit(|s: &mut App| &mut s.kernel.slots.get_mut(&WIKI_STATE).query)
+        .on_change(|s: &mut App, tx: &mut Tx| {
+            let st = s.kernel.slots.get_mut(&WIKI_STATE);
+            st.tab = Tab::Pages;
+            tx.instant();
+        })
+        .build(&kit(p))
+        .key("wiki-search")
+        .radius(6.0)
+        .fill(if st.query.text.is_empty() { Color::TRANSPARENT } else { p.hover })
+        .border(0.5, p.border)
+}
+
 /// The project whose wiki shows, as a menu of the open projects.
-fn project_menu(s: &App, p: &Pal) -> El {
+pub(super) fn project_menu(s: &App, p: &Pal) -> El {
     let anchor = "wiki-project";
     let open = s.popup().open_at(anchor);
     let current = super::project_id(s);
@@ -215,6 +249,12 @@ pub(super) enum Notice {
 }
 
 pub(super) fn notice(p: &Pal, notice: Notice) -> El {
+    let scan = matches!(notice, Notice::Scannable { running: false }).then(|| super::scan::start_button(p, Size::Small).mt(8.0));
+    note(p, notice, scan)
+}
+
+/// A notice with `action` under its words, if the page doesn't keep it elsewhere.
+pub(super) fn note(p: &Pal, notice: Notice, action: Option<El>) -> El {
     let (heading, description) = match notice {
         Notice::NoProject => (t!("wiki.noProject.title"), Some(t!("wiki.noProject"))),
         Notice::Loading => (t!("wiki.loading"), None),
@@ -238,9 +278,6 @@ pub(super) fn notice(p: &Pal, notice: Notice) -> El {
     if let Some(description) = description {
         copy = copy.child(text(description).font(EMPTY_DESC).color(p.muted).align(Align::Center).wrap());
     }
-    let mut body = col().w_full().max_w(440.0).px(24.0).gap(8.0).items_center().child(glyph).child(copy);
-    if let Notice::Scannable { running: false } = notice {
-        body = body.child(super::scan::start_button(p).mt(8.0));
-    }
+    let body = col().w_full().max_w(440.0).px(24.0).gap(8.0).items_center().child(glyph).child(copy).children(action);
     col().key("wiki-empty").w_full().grow(1.0).shrink().min_h(0.0).center().child(body)
 }

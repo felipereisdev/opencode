@@ -76,8 +76,12 @@ pub(crate) fn ordered_open_tabs(s: &App) -> Vec<(usize, bool)> {
     out
 }
 
-/// Top-to-bottom visible tab UIDs for `NavSurface::Narrow`, matching `ordered_open_tabs` 1:1.
+/// Top-to-bottom visible UIDs for `NavSurface::Narrow`, as the drawer lists them: the Active
+/// list's sessions, or `ordered_open_tabs` 1:1.
 pub(crate) fn nav_order(s: &App) -> Vec<String> {
+    if s.lists_sessions() {
+        return crate::shell::navigation::drawer::order(s);
+    }
     ordered_open_tabs(s)
         .into_iter()
         .map(|(idx, _)| s.tabs[idx].uid())
@@ -92,6 +96,14 @@ fn canonical_route_server(key: &ServerKey) -> &str {
         return ServerKey::SIDECAR;
     }
     key.as_str()
+}
+
+/// A press on a row in the tabs drawer opened its session: the drawer closes, even when that was
+/// the session already open. Does nothing in a wide window, whose sidebar draws the same rows.
+pub(crate) fn close_drawer(s: &mut App, tx: &mut Tx) {
+    if rune::Tracked::untracked(&s.layout).narrow.tabs.is_open() {
+        s.tabs_drawer(TabsEvent::Close, tx);
+    }
 }
 
 impl NarrowHost for App {
@@ -142,6 +154,47 @@ impl NarrowHost for App {
     fn chrome(&self) -> NarrowChrome {
         let c = crate::view::chrome();
         NarrowChrome { hairline: c.hairline, bottom: c.bottom }
+    }
+
+    fn routed_place(&self) -> Option<Place> {
+        match &*self.route {
+            Route::Home => self.gestures.home_open.then_some(Place::Home),
+            Route::Automations => Some(Place::Automations),
+            Route::Board => Some(Place::Board),
+            Route::Wiki => Some(Place::Wiki),
+            Route::Draft(_) | Route::Session { .. } => None,
+        }
+    }
+
+    fn place_icon(&self, place: Place) -> &'static rune::Icon {
+        match place {
+            Place::Home => &crate::view::sidebar::pinned_area::SESSIONS_STACK,
+            Place::Automations => &crate::automations::CLOCK,
+            Place::Board => &crate::board::BOARD,
+            Place::Wiki => &crate::wiki::WIKI,
+        }
+    }
+
+    fn open_place(&mut self, place: Place, tx: &mut Tx) {
+        // `toggle` leaves a surface that is already open.
+        if self.routed_place() == Some(place) {
+            self.close_settings();
+            return;
+        }
+        match place {
+            Place::Home => self.open_home(tx),
+            Place::Automations => crate::automations::open(self, tx),
+            Place::Board => crate::board::toggle(self, tx),
+            Place::Wiki => crate::wiki::toggle(self, tx),
+        }
+    }
+
+    fn lists_sessions(&self) -> bool {
+        self.settings.new_navigation.settles()
+    }
+
+    fn session_list(&self, p: &Pal) -> El {
+        crate::shell::navigation::drawer::view(self, p)
     }
 
     fn current_tab_uid(&self) -> Option<String> {

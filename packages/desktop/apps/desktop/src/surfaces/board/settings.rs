@@ -16,6 +16,7 @@ use rune_theme_opencode::icons as ic;
 use serde_json::{Value, json};
 
 use crate::App;
+use crate::surfaces::compact;
 
 use super::{BOARD_STATE, ProjectScope, source};
 
@@ -28,6 +29,20 @@ fn autonomy_label(level: BoardAutonomy) -> &'static str {
         BoardAutonomy::Balanced => t!("board.settings.autonomy.balanced"),
         BoardAutonomy::High => t!("board.settings.autonomy.high"),
     }
+}
+
+/// A menu's button in a row: a finger's height on a phone.
+fn menu_h(s: &App) -> f32 {
+    if compact::on(s) { compact::TOUCH } else { 28.0 }
+}
+
+/// A row's switch: on a phone its padding reaches [`compact::TOUCH`], and its margin gives the
+/// room back so the row keeps its rhythm.
+fn touch(s: &App, switch: El) -> El {
+    if !compact::on(s) {
+        return switch;
+    }
+    switch.px(12.0).py(14.0).mx(-8.0).my(-10.0)
 }
 
 fn save(s: &mut App, changes: Value, tx: &mut Tx) {
@@ -83,12 +98,12 @@ fn models(s: &App, p: &Pal, value: &BoardSettings) -> El {
 fn global_rows(s: &App, p: &Pal, value: &BoardSettings) -> Vec<El> {
     let key = "board-settings-orchestrator-model";
     let orchestrator =
-        super::models::picker(s, p, key, value.orchestrator_model.as_ref(), t!("board.model.orchestrator"), model_change("orchestratorModel".to_owned()));
+        super::models::picker(s, p, key, value.orchestrator_model.as_ref(), t!("board.model.orchestrator"), model_change("orchestratorModel".to_owned())).h(menu_h(s));
     let mut rows = vec![setting(p, key, t!("board.settings.orchestrator"), t!("board.settings.orchestratorHint"), orchestrator)];
     rows.extend(TASK_STAGES.iter().enumerate().map(|(i, stage)| {
             let none = if i == 0 { t!("board.model.server") } else { t!("board.model.previous") };
             let key = format!("board-settings-{}-model", stage.key());
-            let picker = super::models::picker(s, p, &key, value.stage_models[i].as_ref(), none, model_change(format!("{}Model", stage.key())));
+            let picker = super::models::picker(s, p, &key, value.stage_models[i].as_ref(), none, model_change(format!("{}Model", stage.key()))).h(menu_h(s));
             setting(p, &key, super::card::stage_label(*stage), stage_hint(*stage), picker)
     }));
     let describe = super::models::picker(
@@ -98,11 +113,12 @@ fn global_rows(s: &App, p: &Pal, value: &BoardSettings) -> Vec<El> {
         value.describe_model.as_ref(),
         t!("board.model.plan"),
         model_change("describeModel".to_owned()),
-    );
+    )
+    .h(menu_h(s));
     rows.push(setting(p, "board-settings-describe-model", t!("board.settings.describeModel"), t!("board.settings.describeModelHint"), describe));
     if super::super::wiki::proactive(s) {
         let key = "board-settings-wiki-model";
-        let wiki = super::models::picker(s, p, key, value.wiki_model.as_ref(), t!("board.model.plan"), model_change("wikiModel".to_owned()));
+        let wiki = super::models::picker(s, p, key, value.wiki_model.as_ref(), t!("board.model.plan"), model_change("wikiModel".to_owned())).h(menu_h(s));
         rows.push(setting(p, key, t!("board.settings.wikiModel"), t!("board.settings.wikiModelHint"), wiki));
     }
     rows
@@ -146,21 +162,20 @@ fn override_control(s: &App, p: &Pal, key: &str, current: Option<&ModelRef>, non
     let pick = move |s: &mut App, model: Option<ModelRef>, tx: &mut Tx| {
         source::save_project_settings(s, &target, json!({ name.as_str(): model.as_ref().map(model_json).unwrap_or(Value::Null) }), tx);
     };
-    let picker = super::models::inherit_picker(s, p, key, current, none, pick);
+    let picker = super::models::inherit_picker(s, p, key, current, none, pick).h(menu_h(s));
     let mut control = row().gap(4.0).center_y().shrink().min_w(0.0).child(picker);
     if current.is_some() {
         let target = project.to_owned();
-        control = control.child(
-            IconButton::new(&ic::XMARK_SMALL)
-                .variant(IconButtonVariant::GhostMuted)
-                .control_size(ControlSize::Small)
-                .label(t!("board.settings.inherit"))
-                .on_press(move |s: &mut App, tx: &mut Tx| source::save_project_settings(s, &target, json!({ field.as_str(): Value::Null }), tx))
-                .build(&kit(p))
-                .key(format!("{key}-clear"))
-                .help(t!("board.settings.inherit"))
-                .cursor(Cursor::Pointer),
-        );
+        let clear = IconButton::new(&ic::XMARK_SMALL)
+            .variant(IconButtonVariant::GhostMuted)
+            .control_size(ControlSize::Small)
+            .label(t!("board.settings.inherit"))
+            .on_press(move |s: &mut App, tx: &mut Tx| source::save_project_settings(s, &target, json!({ field.as_str(): Value::Null }), tx))
+            .build(&kit(p))
+            .key(format!("{key}-clear"))
+            .help(t!("board.settings.inherit"))
+            .cursor(Cursor::Pointer);
+        control = control.child(if compact::on(s) { clear.size(compact::TOUCH, compact::TOUCH) } else { clear });
     }
     control
 }
@@ -188,7 +203,7 @@ fn scope_menu(s: &App, p: &Pal, scope: Option<&ProjectScope>) -> El {
         .role("button")
         .label(format!("{}: {name}", t!("board.settings.scope")))
         .expanded(open)
-        .h(28.0)
+        .h(menu_h(s))
         .px(8.0)
         .gap(6.0)
         .center_y()
@@ -224,14 +239,17 @@ fn autopilot(s: &App, p: &Pal, value: &BoardSettings) -> El {
     let k = &kit(p);
     let st = s.kernel.slots.get(&BOARD_STATE);
     let saving = st.settings.saving;
+    let narrow = compact::on(s);
+    let size = if narrow { ControlSize::Regular } else { ControlSize::Small };
     let key_control = if value.jev_key {
-        button(t!("board.settings.removeKey"), ButtonVariant::Neutral)
-            .control_size(ControlSize::Small)
+        let remove = button(t!("board.settings.removeKey"), ButtonVariant::Neutral)
+            .control_size(size)
             .disabled(saving)
             .on_press(|s: &mut App, tx: &mut Tx| save(s, json!({ "jevKey": Value::Null }), tx))
             .build(k)
             .key("board-settings-remove-key")
-            .cursor(if saving { Cursor::NotAllowed } else { Cursor::Pointer })
+            .cursor(if saving { Cursor::NotAllowed } else { Cursor::Pointer });
+        if narrow { remove.h(compact::TOUCH) } else { remove }
     } else {
         let field = TextInput::new(&st.settings.key)
             .secure()
@@ -247,21 +265,28 @@ fn autopilot(s: &App, p: &Pal, value: &BoardSettings) -> El {
             .key("board-settings-key");
         let can_save = !saving && !st.settings.key.text.trim().is_empty();
         let store = button(t!("board.settings.saveKey"), if saving { ButtonVariant::Loading } else { ButtonVariant::Contrast })
-            .control_size(ControlSize::Small)
+            .control_size(size)
             .disabled(!can_save)
             .on_press(save_key)
             .build(k)
             .key("board-settings-save-key")
             .cursor(if can_save { Cursor::Pointer } else { Cursor::NotAllowed });
-        row().gap(8.0).center_y().child(field).child(store)
+        if narrow {
+            let field = field.h(compact::TOUCH).grow(1.0).shrink().min_w(0.0);
+            row().w_full().gap(8.0).center_y().child(field).child(store.h(compact::TOUCH))
+        } else {
+            row().gap(8.0).center_y().child(field).child(store)
+        }
     };
     let key_hint = if value.jev_key { t!("board.settings.jevKeySaved") } else { t!("board.settings.jevKeyHint") };
     let plan = switch(p, "board-settings-plan-switch", value.auto_approve_plan)
         .cursor(Cursor::Pointer)
         .on_press(|s: &mut App, tx: &mut Tx| toggle(s, "autoApprovePlan", |v| v.auto_approve_plan, tx));
+    let plan = touch(s, plan);
     let publish = switch(p, "board-settings-publish-switch", value.auto_publish)
         .cursor(Cursor::Pointer)
         .on_press(|s: &mut App, tx: &mut Tx| toggle(s, "autoPublish", |v| v.auto_publish, tx));
+    let publish = touch(s, publish);
     section(
         p,
         t!("board.settings.autopilot"),
@@ -304,6 +329,7 @@ fn curate(s: &App, p: &Pal, value: &BoardSettings) -> El {
                 .labelled_by("title")
                 .described_by("about")
                 .cursor(if enabled { Cursor::Pointer } else { Cursor::NotAllowed });
+            let switch = touch(s, switch);
             if enabled { switch.on_press(move |s: &mut App, tx: &mut Tx| source::save_wiki_settings(s, !on, tx)) } else { switch }
         }
     };
@@ -331,7 +357,7 @@ fn autonomy(s: &App, p: &Pal, current: BoardAutonomy) -> El {
         .role("button")
         .label(format!("{}: {}", t!("board.settings.autonomy"), autonomy_label(current)))
         .expanded(open)
-        .h(28.0)
+        .h(menu_h(s))
         .px(8.0)
         .gap(6.0)
         .center_y()

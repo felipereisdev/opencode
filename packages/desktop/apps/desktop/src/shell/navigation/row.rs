@@ -9,7 +9,6 @@ use rune::{Color, El, GrowthSpec, TextStyle, Tx, col, el, icon, row, text};
 use rune_theme_opencode::icons as ic;
 
 use super::row_actions::{ArchiveAction, ROW_END_PAD, STATUS_OVERHANG, actions_clear, inline_actions, open_session_menu, visible_action_count};
-use super::settle::SettleAction;
 use super::view_model::{DraftRow, NavServer, Row, Section, SectionHeading, SessionRow, Status, SubagentAction, SubagentMore, SubagentView};
 use crate::App;
 use crate::session_menu::{Spot, Target};
@@ -264,6 +263,7 @@ fn render_session_row(
     let sel_key = stack_key(&mut sel_buf, &mut sel_ov, "nav:", &sr.session.key);
     let multi_selected = crate::view::sidebar::selection::is_selected(s, sel_key);
     let hover_none = session_view::style::hover_none();
+    let narrow = session_view::style::narrow();
     let age = if card { Some(card::age(s, sr)) } else { design.shows_time().then(|| AgeBucket::of(s.now_minute_ms(), info.activity)) };
     let project_ref = (tile || card).then(|| session_project(s, sr)).flatten();
     let project_key = project_ref
@@ -289,7 +289,7 @@ fn render_session_row(
             (p.theme, p.generation, p.dark, p.forced, p.readable, opencode_ui::readability::stamp()),
             opencode_i18n::locale().id(),
             session_view::scroller::device_scale().to_bits(),
-            hover_none,
+            (hover_none, narrow),
             (rune::Tracked::id(&s.appearance_state.icons), rune::Tracked::version(&s.appearance_state.icons)),
             (&*info.key, &*info.uid, info.server.as_str(), info.id.as_str(), info.parent_id.as_deref(), &*info.title),
             (&*info.directory, info.project_id.as_deref(), &*info.project_name, project_key),
@@ -427,8 +427,7 @@ fn render_session_row(
         });
 
         let (pad_top, pad_bottom) = match sr.settle {
-            Some(SettleAction::Settle) => (card::PAD, card::PAD),
-            Some(SettleAction::Reopen) => (5.0, 5.0),
+            Some(_) => (card::pad(sr), card::pad(sr)),
             None if stacked => (6.0, design.pad_bottom()),
             None => (0.0, 0.0),
         };
@@ -466,6 +465,7 @@ fn render_session_row(
                 }
                 use crate::session_menu::SessionMenuHost as _;
                 s.open_session(&srv_open, &id_open, tx);
+                crate::narrow::close_drawer(s, tx);
             })
             .on_hover_change(move |s: &mut App, inside, tx: &mut Tx| {
                 tx.live_only();
@@ -483,6 +483,7 @@ fn render_session_row(
             .child(stack)
             .children(heard.map(|tab| crate::view::sidebar::pins::speaker_mark(p, tab)))
             .children(sr.subagents.map(|view| subagent_toggle(p, sr, view)));
+        let row_el = if narrow { row_el.cursor(rune::Cursor::Pointer) } else { row_el };
         let row_el = if draggable { pinned_drag(row_el, sr.uid(), drag_offset, drag_lifted) } else { row_el };
         if muted || has_draft {
             let tab_status = match sr.status {

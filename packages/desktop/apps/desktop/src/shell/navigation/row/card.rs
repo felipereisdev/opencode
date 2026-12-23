@@ -15,11 +15,12 @@ use opencode_ui::palette::Pal;
 use rune::{Color, El, Icon, TextStyle, col, el, icon, row, text};
 use rune_theme_opencode::icons as ic;
 
-use super::super::row_actions::{ActionRow, STATUS_OVERHANG, action_bar, actions_clear, inline_actions, visible_action_count};
+use super::super::row_actions::{ActionRow, ROW_END_PAD, STATUS_OVERHANG, action_bar, actions_clear, inline_actions, settle_button, visible_action_count};
 use super::super::settle::SettleAction;
 use super::super::view_model::{ListView, NavServer, Row, SectionKind, SessionRow, Status};
 use super::{AgeBucket, TITLE};
 use crate::App;
+use crate::surfaces::compact::TOUCH;
 use crate::view::sidebar::section_head::fade;
 
 pub(crate) const PAD: f32 = 7.0;
@@ -123,6 +124,9 @@ enum Reveal {
     Open,
     /// Beside the status: a touch screen has no hover.
     Beside,
+    /// Settle or Reopen alone, at a finger's size past the card's end: a narrow window. The
+    /// other actions are in the card's menu.
+    Aside,
 }
 
 /// The branch line's words: the branch, else a worktree's folder.
@@ -140,23 +144,29 @@ fn in_worktree(sr: &SessionRow, project_dir: Option<&str>) -> bool {
 
 pub(crate) fn height(sr: &SessionRow) -> f32 {
     if sr.settle == Some(SettleAction::Reopen) {
-        return SLIM_H;
+        return if session_view::style::narrow() { TOUCH } else { SLIM_H };
     }
     PAD * 2.0 + LINE_H * 2.0 + GAP + if place(sr).is_some() { BRANCH_H + GAP } else { 0.0 }
+}
+
+/// The padding above and below its lines.
+pub(crate) fn pad(sr: &SessionRow) -> f32 {
+    if sr.settle == Some(SettleAction::Reopen) { (height(sr) - LINE_H) * 0.5 } else { PAD }
 }
 
 pub(crate) fn view(p: &Pal, card: Card<'_>) -> El {
     let info = &card.sr.session;
     let reveal = match () {
+        _ if session_view::style::narrow() => Reveal::Aside,
         _ if session_view::style::hover_none() => Reveal::Beside,
         _ if card.marked => Reveal::Open,
         _ => Reveal::Hover,
     };
     let target = ActionRow::of(card.sr);
-    let actions = if reveal == Reveal::Beside {
-        action_bar(p, &target, card.actions)
-    } else {
-        inline_actions(p, card.sr, card.actions, reveal == Reveal::Open, LINE_H)
+    let actions = match reveal {
+        Reveal::Aside => None,
+        Reveal::Beside => action_bar(p, &target, card.actions),
+        Reveal::Hover | Reveal::Open => inline_actions(p, card.sr, card.actions, reveal == Reveal::Open, LINE_H),
     };
     // The actions' width, kept free of the project's name.
     let actions_w = (actions_clear(visible_action_count(&target, card.actions)) - STATUS_OVERHANG).max(0.0);
@@ -179,20 +189,26 @@ pub(crate) fn view(p: &Pal, card: Card<'_>) -> El {
     let shown = if slim && card.sr.status == Status::Unread { Status::Idle } else { card.sr.status };
     let status = trailing(p, shown, card.age, meta)
         .key("nav-row-status")
-        .min_w(if reveal == Reveal::Beside { 0.0 } else { actions_w });
+        .min_w(if matches!(reveal, Reveal::Beside | Reveal::Aside) { 0.0 } else { actions_w });
     let status = match reveal {
         _ if actions.is_none() => status,
         Reveal::Hover => status.group_opacity(1.0, 0.0),
         Reveal::Open => status.opacity(0.0),
-        Reveal::Beside => status,
+        Reveal::Beside | Reveal::Aside => status,
     };
+    // Out of flow at the card's middle, reaching into its padding, so 44 pt never grow it.
+    let aside = (reveal == Reveal::Aside).then(|| settle_button(p, &target, TOUCH)).flatten().map(|button| {
+        button.pin(None, Some((height(card.sr) - TOUCH) * 0.5 - pad(card.sr)), Some(-ROW_END_PAD), None)
+    });
+    let aside_w = if aside.is_some() { TOUCH - ROW_END_PAD } else { 0.0 };
     if slim {
-        return row().key("card").grow(1.0).shrink().min_w(0.0).h(LINE_H).gap(8.0).center_y()
+        return row().key("card").grow(1.0).shrink().min_w(0.0).h(LINE_H).pr(aside_w).gap(8.0).center_y()
             .child(tile.opacity(0.4))
             .child(title)
             .children(marks)
             .child(status)
-            .children(actions);
+            .children(actions)
+            .children(aside);
     }
     let name = match card.server {
         Some(server) => format!("{server} / {}", info.project_name),
@@ -205,9 +221,9 @@ pub(crate) fn view(p: &Pal, card: Card<'_>) -> El {
         .children(marks)
         .child(status)
         .children(actions);
-    let stack = col().key("card").grow(1.0).shrink().min_w(0.0).gap(GAP).child(top);
+    let stack = col().key("card").grow(1.0).shrink().min_w(0.0).pr(aside_w).gap(GAP).child(top);
     let middle = row().key("line2").w_full().h(LINE_H).gap(8.0).center_y().child(title);
-    let Some(place) = place(card.sr) else { return stack.child(middle.children(logo)) };
+    let Some(place) = place(card.sr) else { return stack.child(middle.children(logo)).children(aside) };
     let glyph = if in_worktree(card.sr, card.project_dir) { &WORKTREE } else { &ic::BRANCH };
     stack.child(middle).child(
         row().key("line3").w_full().h(BRANCH_H).gap(6.0).center_y()
@@ -215,6 +231,7 @@ pub(crate) fn view(p: &Pal, card: Card<'_>) -> El {
             .child(fade(text(place.to_owned()).key("branch").font(META).color(meta).grow(1.0).shrink().min_w(0.0), META))
             .children(logo),
     )
+    .children(aside)
 }
 
 /// The end of a card's first line: what the session wants or does, else its age.

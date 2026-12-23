@@ -5,6 +5,7 @@
 pub mod archive;
 pub mod customize;
 pub mod drafts;
+pub(crate) mod drawer;
 pub mod hide;
 pub mod layout_editor;
 pub mod list;

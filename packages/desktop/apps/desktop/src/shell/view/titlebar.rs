@@ -28,7 +28,7 @@ pub(crate) const NAV_NEW: &str = "shell-nav-new";
 pub(crate) const NAV_AUTOMATIONS: &str = "shell-nav-automations";
 
 /// Memoized narrow titlebar tabs trigger while the tabs drawer is closed, keyed on active tab
-/// identity/title/status/avatar, visible tab count, palette, readability, scale, touch, and locale.
+/// identity/title/status/avatar, the place the route is on, visible tab count, palette, readability, scale, touch, and locale.
 fn narrow_tabs_trigger(s: &App, p: &Pal) -> El {
     use crate::narrow::NarrowHost as _;
     use std::hash::{DefaultHasher, Hash, Hasher};
@@ -51,6 +51,7 @@ fn narrow_tabs_trigger(s: &App, p: &Pal) -> El {
         ),
         count,
         current.as_deref(),
+        (s.routed_place(), s.lists_sessions()),
     )
         .hash(&mut h);
     if let Some(t) = current.as_deref().and_then(|uid| s.tab(uid)) {

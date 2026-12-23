@@ -61,6 +61,7 @@ pub(super) fn render_section_header(s: &App, p: &Pal, sec: &Section, options: bo
         let _ = &*s.appearance_state.icons;
         (rune::Tracked::id(&s.appearance_state.icons), rune::Tracked::version(&s.appearance_state.icons))
     });
+    let narrow = session_view::style::narrow();
     let has_marks = !sec.unread.is_empty();
     let projectless = matches!(heading, SectionHeading::Project { project_id: None, .. }) && crate::start_location::no_project(s);
     // Recent can be cleared out in one go: each session comes back on its next reply.
@@ -82,7 +83,7 @@ pub(super) fn render_section_header(s: &App, p: &Pal, sec: &Section, options: bo
             (p.theme, p.generation, p.dark, p.forced, p.readable, opencode_ui::readability::stamp()),
             opencode_i18n::locale().id(),
             opencode_ui::scroller::device_scale().to_bits(),
-            icons_ver,
+            (icons_ver, narrow),
             (sec.id.as_str(), sec.collapsible, sec.collapsed, sec.running, sec.hidden_mark.map(|m| m as u8), hidden_draft),
             (sec.hidden_sessions.len(), sec.rows.len()),
             (proj_key, projectless),
@@ -161,7 +162,7 @@ pub(super) fn render_section_header(s: &App, p: &Pal, sec: &Section, options: bo
                 .key(hdr_key.clone())
                 .label(label.clone())
                 .w_full()
-                .h(if tray { 32.0 } else { section_head::H })
+                .h(if tray { 32.0 } else { super::super::drawer::tall(section_head::H) })
                 // The tray spans the sidebar's full width, so its header adds back the sidebar's insets.
                 .pl(section_head::PAD_START + if tray { crate::view::sidebar::INSET_START } else { 0.0 })
                 .gap(section_head::GAP)
@@ -172,6 +173,9 @@ pub(super) fn render_section_header(s: &App, p: &Pal, sec: &Section, options: bo
         // fallback, `list.tsx`, `opencode#69418`).
         if sec.collapsible {
             hdr = hdr.role("button").hover(p.hover).focus_inset(p);
+            if narrow {
+                hdr = hdr.cursor(rune::Cursor::Pointer);
+            }
         }
         let marked = status.is_some();
         let hdr_end;

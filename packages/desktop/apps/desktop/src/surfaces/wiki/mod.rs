@@ -9,6 +9,7 @@ mod dialog;
 mod editor;
 mod history;
 mod page;
+mod phone;
 mod proposals;
 mod scan;
 pub mod source;
@@ -26,6 +27,7 @@ use opencode_kit::model::{WikiPage, WikiPageSummary, WikiProposal, WikiScan, Wik
 use opencode_kit::servers::ServerKey;
 use rune::{TextEdit, Tx};
 
+use crate::surfaces::compact;
 use crate::{App, Route};
 
 use source::{BgResult, Fetch};
@@ -44,17 +46,62 @@ pub enum Tab {
     Proposals,
 }
 
-/// What the Pages tab's right side shows.
+/// What the Pages tab shows. A wide window keeps the list beside all of them; a phone shows one
+/// at a time, so it also tells the list from a page the person opened.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Mode {
+    /// The list, no page opened from it. A wide window shows [`State::selected`] beside it, a page
+    /// it picks by itself when there is none; a phone shows the list alone.
     #[default]
-    View,
+    List,
+    /// The selected page, which the person opened.
+    Page,
     Edit,
     New,
     /// The selected page's earlier versions.
     History,
     /// The project's deleted pages.
     Deleted,
+}
+
+/// What moves the Pages tab from one [`Mode`] to another.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Event {
+    /// A page or a search hit was picked.
+    Picked,
+    EditPressed,
+    NewPressed,
+    HistoryPressed,
+    DeletedPressed,
+    /// Back, or the editor's Cancel.
+    Left,
+    /// The server answered the open screen's save or restore with the page.
+    Stored,
+    /// The Pages tab was picked on a phone, where it stands for the list.
+    TabPicked,
+    /// The page was deleted, or the lists are another project's.
+    Dropped,
+}
+
+impl Mode {
+    pub fn step(self, event: Event) -> Mode {
+        match (self, event) {
+            (_, Event::Picked | Event::Stored) => Mode::Page,
+            (_, Event::EditPressed) => Mode::Edit,
+            (_, Event::NewPressed) => Mode::New,
+            (_, Event::HistoryPressed) => Mode::History,
+            (_, Event::DeletedPressed) => Mode::Deleted,
+            (Mode::Edit | Mode::History, Event::Left) => Mode::Page,
+            // The way back to unsaved text, left open by a window that was wide.
+            (Mode::Edit | Mode::New, Event::TabPicked) => self,
+            (_, Event::Left | Event::TabPicked | Event::Dropped) => Mode::List,
+        }
+    }
+
+    /// Whether the selected page itself shows, rather than an editor or a list of versions.
+    pub fn reads(self) -> bool {
+        matches!(self, Mode::List | Mode::Page)
+    }
 }
 
 /// Whether the server keeps the wiki up to date by itself (its `wiki_proactive` flag).
@@ -115,6 +162,8 @@ pub struct State {
     /// Refill the editor from the next page read (after a version conflict).
     pub reload_editor: bool,
     pub mode: Mode,
+    /// How far down the list or the hits stood when a phone left them.
+    pub list_at: f32,
     pub form: Form,
     pub query: TextEdit,
     /// The query the hits answer, and the hits.
@@ -161,7 +210,8 @@ impl Default for State {
             page_loading: false,
             page_missing: false,
             reload_editor: false,
-            mode: Mode::View,
+            mode: Mode::List,
+            list_at: 0.0,
             form: Form::default(),
             query: TextEdit::default(),
             searched: String::new(),
@@ -197,7 +247,8 @@ impl State {
         self.page = None;
         self.page_loading = false;
         self.page_missing = false;
-        self.mode = Mode::View;
+        self.mode = self.mode.step(Event::Dropped);
+        self.list_at = 0.0;
         self.hits.clear();
         self.searched.clear();
         self.pending.clear();
@@ -258,7 +309,12 @@ pub fn pick_project(s: &mut App, id: String, tx: &mut Tx) {
 }
 
 pub fn set_tab(s: &mut App, tab: Tab, tx: &mut Tx) {
-    state(s).tab = tab;
+    let phone = compact::on(s);
+    let st = state(s);
+    st.tab = tab;
+    if phone && tab == Tab::Pages {
+        st.mode = st.mode.step(Event::TabPicked);
+    }
     tx.instant();
 }
 
@@ -273,11 +329,45 @@ pub fn set_filter(s: &mut App, filter: Filter, tx: &mut Tx) {
 
 // Pages ---------------------------------------------------------------------------------------
 
+/// A phone's list gives way to what opens from it: keeps its place for [`return_to_list`].
+fn leave_list(s: &App, tx: &mut Tx) {
+    let st = s.kernel.slots.get(&WIKI_STATE);
+    if !compact::on(s) || st.mode != Mode::List {
+        return;
+    }
+    tx.read_scroll_offset(page::list_key(st), |s: &mut App, pos, _| {
+        if let Some(pos) = pos {
+            state(s).list_at = pos.offset[1];
+        }
+    });
+}
+
+/// Puts a phone's list back where [`leave_list`] left it.
+fn return_to_list(s: &App, tx: &mut Tx) {
+    let st = s.kernel.slots.get(&WIKI_STATE);
+    if compact::on(s) && st.mode == Mode::List {
+        tx.scroll_to_y(page::list_key(st), st.list_at);
+    }
+}
+
+/// Leaves the page, the editor, the earlier versions or the deleted pages for what they opened from.
+pub fn leave(s: &mut App, tx: &mut Tx) {
+    let st = state(s);
+    st.mode = st.mode.step(Event::Left);
+    st.form.error = None;
+    // A save still on its way is no longer this screen's.
+    st.form.saving = false;
+    return_to_list(s, tx);
+    tx.instant();
+}
+
 pub fn select(s: &mut App, slug: &str, tx: &mut Tx) {
+    leave_list(s, tx);
     let st = state(s);
     st.tab = Tab::Pages;
-    st.mode = Mode::View;
-    if st.selected.as_deref() != Some(slug) {
+    st.mode = st.mode.step(Event::Picked);
+    // A page that could not be read is read again.
+    if st.selected.as_deref() != Some(slug) || st.page_missing {
         st.selected = Some(slug.to_owned());
         st.page = None;
         st.page_missing = false;
@@ -286,9 +376,10 @@ pub fn select(s: &mut App, slug: &str, tx: &mut Tx) {
 }
 
 pub fn open_new(s: &mut App, tx: &mut Tx) {
+    leave_list(s, tx);
     let st = state(s);
     st.tab = Tab::Pages;
-    st.mode = Mode::New;
+    st.mode = st.mode.step(Event::NewPressed);
     st.form = Form { title: TextEdit::default(), ..Form::default() };
     st.form.title.focused = true;
     tx.focus("wiki-form-title", false);
@@ -297,7 +388,7 @@ pub fn open_new(s: &mut App, tx: &mut Tx) {
 pub fn start_edit(s: &mut App, tx: &mut Tx) {
     let st = state(s);
     let Some(page) = st.page.clone() else { return };
-    st.mode = Mode::Edit;
+    st.mode = st.mode.step(Event::EditPressed);
     st.form = Form {
         title: TextEdit::new(&page.info.title),
         summary: TextEdit::new(&page.info.summary),
@@ -306,15 +397,12 @@ pub fn start_edit(s: &mut App, tx: &mut Tx) {
         slug_of: page.info.slug.clone(),
         ..Form::default()
     };
-    st.form.content.focused = true;
+    // On a phone the keyboard would cover the form before the person picked a field.
+    if compact::on(s) {
+        return tx.instant();
+    }
+    state(s).form.content.focused = true;
     tx.focus("wiki-form-content", false);
-}
-
-pub fn cancel_edit(s: &mut App, tx: &mut Tx) {
-    let st = state(s);
-    st.mode = Mode::View;
-    st.form.error = None;
-    tx.instant();
 }
 
 /// Whether the form can be saved: a title, a summary within the limit, and nothing in flight.
@@ -332,7 +420,8 @@ pub fn save(s: &mut App, tx: &mut Tx) {
     st.form.saving = true;
     st.form.error = None;
     let form = &st.form;
-    let (title, summary, content) = (form.title.text.trim().to_owned(), form.summary.text.trim().to_owned(), form.content.text.clone());
+    // A phone's summary field takes a pasted line break; the summary is one line.
+    let (title, summary, content) = (form.title.text.trim().to_owned(), form.summary.text.lines().map(str::trim).collect::<Vec<_>>().join(" ").trim().to_owned(), form.content.text.clone());
     match mode {
         Mode::New => {
             let slug = form.slug.text.trim().to_owned();
@@ -343,7 +432,7 @@ pub fn save(s: &mut App, tx: &mut Tx) {
             let edit = opencode_kit::model::WikiPageEdit { title: Some(title), summary: Some(summary), content: Some(content) };
             source::update(s, project, slug, edit, base, tx);
         }
-        Mode::View | Mode::History | Mode::Deleted => {}
+        Mode::List | Mode::Page | Mode::History | Mode::Deleted => {}
     }
 }
 
@@ -369,19 +458,16 @@ pub fn set_preview(s: &mut App, preview: bool, tx: &mut Tx) {
 
 pub fn open_history(s: &mut App, tx: &mut Tx) {
     let st = state(s);
-    st.mode = Mode::History;
+    st.mode = st.mode.step(Event::HistoryPressed);
     st.versions = Versions::Unread;
     tx.instant();
 }
 
 pub fn open_deleted(s: &mut App, tx: &mut Tx) {
-    state(s).mode = Mode::Deleted;
-    tx.instant();
-}
-
-/// Leaves the earlier versions or the deleted pages for the selected page.
-pub fn close_versions(s: &mut App, tx: &mut Tx) {
-    state(s).mode = Mode::View;
+    leave_list(s, tx);
+    let st = state(s);
+    st.tab = Tab::Pages;
+    st.mode = st.mode.step(Event::DeletedPressed);
     tx.instant();
 }
 
@@ -414,7 +500,10 @@ pub fn confirm_delete(s: &mut App, tx: &mut Tx) {
     if st.selected.as_deref() == Some(slug.as_str()) {
         st.selected = None;
         st.page = None;
+        st.mode = st.mode.step(Event::Dropped);
+        return_to_list(s, tx);
     }
+    let st = state(s);
     st.pages.retain(|p| p.slug != slug);
     source::delete(s, project, slug, tx);
 }

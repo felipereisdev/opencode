@@ -185,7 +185,7 @@ pub(crate) fn action_bar(p: &Pal, target: &ActionRow<'_>, actions: &[RowAction])
         };
         let btn_key = format!("nav-act-{}-{}", act.name(), target.uid);
         let anchor = btn_key.clone();
-        let btn = action_button(p, btn_key, glyph, label)
+        let btn = action_button(p, btn_key, glyph, label, ACTION_BTN)
             .on_press(move |s: &mut App, tx: &mut Tx| {
                 tx.instant();
                 let before = (*s.route).clone();
@@ -220,34 +220,40 @@ pub(crate) fn action_bar(p: &Pal, target: &ActionRow<'_>, actions: &[RowAction])
             });
         bar = bar.child(btn);
     }
-    if let Some(action) = target.settle {
+    if let Some(btn) = settle_button(p, target, ACTION_BTN) {
         count += 1;
-        let (srv, id) = (target.server.clone(), target.id.to_owned());
-        let btn = action_button(p, format!("nav-act-{}-{}", action.id(), target.uid), action.glyph(), action.label())
-            .cursor(rune::Cursor::Pointer)
-            .on_press(move |s: &mut App, tx: &mut Tx| {
-                tx.instant();
-                let before = (*s.route).clone();
-                settle::run(s, &srv, &id, action, tx);
-                super::archive::animate_unless_switched(s, &before, tx);
-            });
         bar = bar.child(btn);
     }
     (count > 0).then_some(bar)
 }
 
-fn action_button(p: &Pal, key: String, glyph: &'static rune::Icon, label: &'static str) -> El {
+/// The Active list's own button, Settle or Reopen, `size` square.
+pub(super) fn settle_button(p: &Pal, target: &ActionRow<'_>, size: f32) -> Option<El> {
+    let action = target.settle?;
+    let (srv, id) = (target.server.clone(), target.id.to_owned());
+    let btn = action_button(p, format!("nav-act-{}-{}", action.id(), target.uid), action.glyph(), action.label(), size)
+        .cursor(rune::Cursor::Pointer)
+        .on_press(move |s: &mut App, tx: &mut Tx| {
+            tx.instant();
+            let before = (*s.route).clone();
+            settle::run(s, &srv, &id, action, tx);
+            super::archive::animate_unless_switched(s, &before, tx);
+        });
+    Some(btn)
+}
+
+fn action_button(p: &Pal, key: String, glyph: &'static rune::Icon, label: &'static str, size: f32) -> El {
     el().key(key)
         .role("button")
         .label_static(label)
         .help(label)
         .focusable(true)
-        .size(ACTION_BTN, ACTION_BTN)
+        .size(size, size)
         .radius(4.0)
         .center()
         .focus_inset(p)
         .hover(p.layer2)
-        .child(icon(glyph, 13.0).color(p.icon_muted))
+        .child(icon(glyph, if size > ACTION_BTN { 16.0 } else { 13.0 }).color(p.icon_muted))
 }
 
 #[allow(clippy::too_many_arguments)]

@@ -103,6 +103,52 @@ fn open_side_tabs(s: &mut App) {
     side_tabs(s);
 }
 
+/// The Active sidebar: sessions being worked on, each with Settle on hover, over the Settled fold.
+#[cfg(not(target_arch = "wasm32"))]
+fn active_sidebar(s: &mut App) {
+    busy_scene(s);
+    side_tabs(s);
+    s.settings.new_navigation = crate::settings::new_navigation::NavigationSettings {
+        mode: crate::settings::new_navigation::NavMode::Sessions,
+        ..Default::default()
+    };
+    // One session of each provider family, for the rows' logos.
+    for (id, provider, model) in [
+        ("ses_fx0003aaaaaaaaaaaaaaaaaa", "openai", "gpt-5.5"),
+        ("ses_fx0004aaaaaaaaaaaaaaaaaa", "opencode", "gemini-3-pro"),
+        ("ses_fx0007aaaaaaaaaaaaaaaaaa", "xai", "grok-5"),
+    ] {
+        if let Some(info) = s.sessions.iter_mut().find(|x| x.id == id) {
+            info.model = Some(std::sync::Arc::new(ModelRef { id: model.into(), provider: provider.into(), variant: String::new() }));
+        }
+    }
+    let server = crate::servers::runtime::active(s).clone();
+    for (dir, branch) in [
+        ("/Users/demo/code/harbor", "feat/upload-retries-with-a-long-branch-name"),
+        ("/Users/demo/code/lumen", "fix/reconnect-watchdog"),
+        ("/Users/demo/code/worktrees/kiln/toolchain-rollout", "chore/toolchain-rollout"),
+    ] {
+        s.sidebar_inbox.branches.updated_vcs(&server, dir, Some(branch.to_owned()), false);
+    }
+    // One loose pin and a group of two.
+    {
+        use crate::tabs::pins::{self, PinColor, PinRef};
+        let pin = |id: &str| PinRef::new(server.clone(), id);
+        pins::update(s, |d| {
+            d.pin(pin("ses_fx0003aaaaaaaaaaaaaaaaaa"));
+            d.create_group(pin("ses_fx0007aaaaaaaaaaaaaaaaaa"), "g1".into(), "Focus".into(), PinColor::Blue);
+            d.move_to_group(pin("ses_fx0009aaaaaaaaaaaaaaaaaa"), "g1")
+        });
+    }
+    // One in a worktree, which the list marks with its own glyph.
+    if let Some(info) = s.sessions.iter_mut().find(|x| x.id == "ses_fx0008aaaaaaaaaaaaaaaaaa") {
+        info.directory = "/Users/demo/code/worktrees/kiln/toolchain-rollout".into();
+    }
+    let now = *s.now_ms;
+    let mark = Some(crate::session_menu::preferences::SettleMark::Settled(now));
+    crate::session_menu::preferences::set_settle_mark(s, &server, "ses_fx0006aaaaaaaaaaaaaaaaaa", mark, now);
+}
+
 /// Ensures each `(id, title, created, updated)` child session exists under `parent` (inheriting
 /// its project and directory, falling back to `default_dir`) and marks it running when `running`.
 #[cfg(not(target_arch = "wasm32"))]
@@ -233,49 +279,23 @@ rune_register::register!(SCENE_LIST: Scene = [
             crate::tabs::pins::update(s, |d| d.pin(crate::tabs::pins::PinRef::new(srv.clone(), id)));
         }
     }),
-    // The Active sidebar: sessions being worked on, each with Settle on hover, over the Settled fold.
-    ("sidebar-active", |s| {
-        busy_scene(s);
-        side_tabs(s);
-        s.settings.new_navigation = crate::settings::new_navigation::NavigationSettings {
-            mode: crate::settings::new_navigation::NavMode::Sessions,
-            ..Default::default()
-        };
-        // One session of each provider family, for the rows' logos.
-        for (id, provider, model) in [
-            ("ses_fx0003aaaaaaaaaaaaaaaaaa", "openai", "gpt-5.5"),
-            ("ses_fx0004aaaaaaaaaaaaaaaaaa", "opencode", "gemini-3-pro"),
-            ("ses_fx0007aaaaaaaaaaaaaaaaaa", "xai", "grok-5"),
-        ] {
-            if let Some(info) = s.sessions.iter_mut().find(|x| x.id == id) {
-                info.model = Some(std::sync::Arc::new(ModelRef { id: model.into(), provider: provider.into(), variant: String::new() }));
-            }
-        }
+    ("sidebar-active", active_sidebar),
+    // The Active list with no pins, Settled unfolded, a written draft, and two open tabs it doesn't
+    // list: an empty draft and a hidden session, which only the narrow window's drawer shows.
+    ("sidebar-active-loose-tabs", |s| {
+        active_sidebar(s);
+        crate::tabs::pins::update(s, |d| {
+            *d = Default::default();
+            true
+        });
+        crate::shell::navigation::state_mut(s).collapsed.insert("settled".into());
         let server = crate::servers::runtime::active(s).clone();
-        for (dir, branch) in [
-            ("/Users/demo/code/harbor", "feat/upload-retries-with-a-long-branch-name"),
-            ("/Users/demo/code/lumen", "fix/reconnect-watchdog"),
-            ("/Users/demo/code/worktrees/kiln/toolchain-rollout", "chore/toolchain-rollout"),
-        ] {
-            s.sidebar_inbox.branches.updated_vcs(&server, dir, Some(branch.to_owned()), false);
+        crate::session_menu::preferences::update(s, crate::session_menu::preferences::Kind::Hidden, &server, "ses_fx0004aaaaaaaaaaaaaaaaaa", true);
+        let dir = (*s.default_dir).clone();
+        for id in ["draft_fx_written", "draft_fx_empty"] {
+            s.tabs.push(crate::tabs::Tab::draft(id, dir.clone()));
         }
-        // One loose pin and a group of two.
-        {
-            use crate::tabs::pins::{self, PinColor, PinRef};
-            let pin = |id: &str| PinRef::new(server.clone(), id);
-            pins::update(s, |d| {
-                d.pin(pin("ses_fx0003aaaaaaaaaaaaaaaaaa"));
-                d.create_group(pin("ses_fx0007aaaaaaaaaaaaaaaaaa"), "g1".into(), "Focus".into(), PinColor::Blue);
-                d.move_to_group(pin("ses_fx0009aaaaaaaaaaaaaaaaaa"), "g1")
-            });
-        }
-        // One in a worktree, which the list marks with its own glyph.
-        if let Some(info) = s.sessions.iter_mut().find(|x| x.id == "ses_fx0008aaaaaaaaaaaaaaaaaa") {
-            info.directory = "/Users/demo/code/worktrees/kiln/toolchain-rollout".into();
-        }
-        let now = *s.now_ms;
-        let mark = Some(crate::session_menu::preferences::SettleMark::Settled(now));
-        crate::session_menu::preferences::set_settle_mark(s, &server, "ses_fx0006aaaaaaaaaaaaaaaaaa", mark, now);
+        s.kernel.slots.get_mut(&crate::restore::RESTORE).set_draft_text("draft_fx_written".into(), "Investigate the slow start on cold caches".into());
     }),
     ("sidebar-rows-none", |s| sidebar_rows(s, false, false, false)),
     ("sidebar-recent-pinned", |s| {

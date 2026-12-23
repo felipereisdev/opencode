@@ -15,7 +15,8 @@ use rune::{Color, El, Key, KeyEvent, Mods, Tx, col, el, icon, row, text};
 use rune_theme_opencode::icons as ic;
 
 use super::row::{ROW_GAP, Shown, render_row, render_section_rows};
-use super::view_model::{HiddenMark, ListView, NavLine, Row, Section, SectionHeading, SectionKind};
+use super::drawer::tall;
+use super::view_model::{HiddenMark, ListView, NavLine, Row, Section, SectionHeading, SectionKind, ViewInput};
 use super::DeferredFocus;
 use crate::view::{INSTANT, UI, UI_MED, UI_SMALL};
 use crate::view::sidebar::{GAP_ROOM, INSET_END, INSET_START, section_head};
@@ -297,127 +298,7 @@ pub fn view(s: &App, p: &Pal) -> El {
     });
 
     let shelf_idx = settings.running_tray().then_some(list_view.shelf_idx).flatten();
-    let lines = if settings.running_tray() { &list_view.lines_shelf.0 } else { &list_view.lines_inline.0 };
-
-    let body = if list_view.empty && s.live() && crate::launch::waiting(s) {
-        let loading = row().key("nav-loading").w_full().padding(8.0).justify_center().child(rune_kit::Loader::new().build(&crate::palette::kit(p)));
-        col().key("nav-sessions-body").w_full().pb(8.0).child(loading)
-    } else if list_view.empty {
-        let empty = col().key("nav-empty").w_full().py(28.0).px(12.0).gap(4.0).center();
-        let empty = empty
-            .child(text(t!("navigation.empty.title")).font(UI_MED).color(p.muted))
-            .child(text(t!("navigation.empty.description")).font(UI_SMALL).color(p.faint));
-        col().key("nav-sessions-body").w_full().gap(10.0).pb(8.0).child(empty)
-    } else if lines.is_empty() {
-        col().key("nav-sessions-body").w_full().pb(8.0)
-    } else {
-        // Drawn as side tabs' sections are: each section one block, its header over its rows'
-        // group, so a fold wipes the group shut as one and the blocks below glide up.
-        // List options sit on the list's first automatic heading; pinned sessions and a person's
-        // own sections above it have none.
-        let options_hdr =
-            lines.iter().position(|l| matches!(l, NavLine::Header { sec } if list_view.sections[*sec as usize].kind != SectionKind::User));
-        let actions: &[RowAction] = settings.row_actions.as_slice();
-        // Past side tabs' threshold, only rows near the viewport are built; the rest are spacers
-        // of their estimated height. The selected row always is, so focus and reveal find it.
-        let row_count = lines.iter().filter(|l| matches!(l, NavLine::Row { .. })).count();
-        let band = (row_count > rune_kit::shell::BAND_PAST)
-            .then(|| crate::view::sidebar::sections::scroll_band(SCROLL_KEY, "nav-sessions-body"));
-        // Pins are side tabs' pinned area, the same in both sorts. Pass only the first 9
-        // non-closing UIDs (and only while shortcut hints are shown) so we never clone the full
-        // session list via `App::nav_order`.
-        let pinned = if crate::view::sidebar::pinned_area::has_visible_items(s) {
-            let mut shortcuts = [""; crate::view::sidebar::pinned_area::SHORTCUT_LIMIT];
-            let len = if crate::tab_hints::shown(s) {
-                crate::view::sidebar::pinned_area::take_shortcut_uids(s, &list_view.order, &mut shortcuts)
-            } else {
-                0
-            };
-            crate::view::sidebar::pinned_area::vertical_with_nav(s, p, false, &shortcuts[..len], settings.settles().then_some(super::row::card::PinnedCards {
-                view: &list_view,
-                servers: &input.servers,
-                shows_server: shown.server,
-                actions,
-            }))
-        } else {
-            None
-        };
-        let mut y = if band.is_some() && pinned.is_some() {
-            rune::memo::layout_with("pinned-area", |r| r[3].max(0.0).round() as i32).unwrap_or(0) as f32
-        } else {
-            0.0_f32
-        };
-        let mut first_block = pinned.is_none();
-        let mut blocks = col().key("nav-sessions-body").w_full().pb(8.0).motion(crate::view::sidebar::row_motion::GLIDE).children(pinned);
-        let mut i = 0;
-        while i < lines.len() {
-            let sec_idx = lines[i].sec();
-            let section = &list_view.sections[sec_idx as usize];
-            if section.kind == SectionKind::Pinned {
-                while i < lines.len() && lines[i].sec() == sec_idx {
-                    i += 1;
-                }
-                continue;
-            }
-            let above = if first_block { 0.0 } else { 12.0 };
-            first_block = false;
-            y += above;
-            let mut header = None;
-            let mut rows = Vec::new();
-            let mut gap_run: Option<(usize, f32)> = None;
-            let mut first_row = true;
-            while i < lines.len() && lines[i].sec() == sec_idx {
-                match lines[i] {
-                    NavLine::Header { .. } => {
-                        let el = match &section.heading {
-                            Some(SectionHeading::User { id, name }) => user_header(s, p, section, id, name),
-                            _ => render_section_header(s, p, section, options_hdr == Some(i)),
-                        };
-                        header = Some(el.focus_return("nav-sessions-panes"));
-                        y += crate::view::sidebar::section_head::H;
-                    }
-                    NavLine::Row { row, pos, size, .. } => {
-                        let row_idx = row as usize;
-                        let next_depth = section.rows.get(row_idx + 1).and_then(|r| match r {
-                            super::view_model::Row::Session(sr) => Some(sr.depth),
-                            super::view_model::Row::Draft(_) => None,
-                        });
-                        let under_project = matches!(section.heading, Some(SectionHeading::Project { .. }));
-                        let under_server = matches!(section.heading, Some(SectionHeading::Server { .. }));
-                        let r = &section.rows[row_idx];
-                        let gap = if first_row && header.is_none() { 0.0 } else { ROW_GAP };
-                        first_row = false;
-                        let h = match r {
-                            super::view_model::Row::Session(sr) => super::row::height(sr, super::row::Design::of(shown, under_project, under_server)),
-                            super::view_model::Row::Draft(_) => 28.0,
-                        };
-                        let selected = input.selected.as_deref() == Some(r.selection_key());
-                        let row_y = y;
-                        y += gap + h;
-                        if !selected && band.is_some_and(|(lo, hi)| row_y + gap + h <= lo || row_y >= hi) {
-                            let (from, run) = gap_run.unwrap_or((row_idx, 0.0));
-                            gap_run = Some((from, run + gap + h));
-                            i += 1;
-                            continue;
-                        }
-                        if let Some((from, run)) = gap_run.take() {
-                            rows.push(crate::view::sidebar::sections::band_spacer(format!("nav-gap-{}-{from}", section.id), run));
-                        }
-                        let row_el = render_row(s, p, r, selected, next_depth, pos as usize, size as usize, shown, &input.servers, under_project, under_server, actions);
-                        let slot = el().key(r.vkey(&section.id)).w_full().child(row_el).focus_return("nav-sessions-panes");
-                        rows.push(crate::view::sidebar::sections::row_slot(s, slot).mt(gap));
-                    }
-                }
-                i += 1;
-            }
-            if let Some((from, run)) = gap_run.take() {
-                rows.push(crate::view::sidebar::sections::band_spacer(format!("nav-gap-{}-{from}", section.id), run));
-            }
-            let rows = (!rows.is_empty()).then_some(rows);
-            blocks = blocks.child(crate::view::sidebar::sections::section_block(s, &section.id, above, header, rows, false, 0.0));
-        }
-        blocks
-    };
+    let body = body(s, p, &input, &list_view, None);
 
     // The clip reaches into the sidebar's start padding, as side tabs' sections' does. No scroll
     // anchoring, as side tabs have none: holding the top row in place scrolled at once under a
@@ -476,6 +357,152 @@ pub fn view(s: &App, p: &Pal) -> El {
         .child(panes)
 }
 
+/// The list itself, pins first: the sidebar's, and the narrow window's drawer's, which puts
+/// `loose` (the open tabs the list doesn't hold, and their height) before Settled.
+pub(super) fn body(s: &App, p: &Pal, input: &ViewInput, list_view: &ListView, mut loose: Option<(El, f32)>) -> El {
+    let settings = &s.settings.new_navigation;
+    let narrow = s.narrow();
+    let shown = Shown::of(settings, input.servers.len());
+    let lines = if settings.running_tray() && !narrow { &list_view.lines_shelf.0 } else { &list_view.lines_inline.0 };
+
+    if list_view.empty && s.live() && crate::launch::waiting(s) {
+        let loading = row().key("nav-loading").w_full().padding(8.0).justify_center().child(rune_kit::Loader::new().build(&crate::palette::kit(p)));
+        col().key("nav-sessions-body").w_full().pb(8.0).child(loading)
+    } else if list_view.empty {
+        let empty = col().key("nav-empty").w_full().py(28.0).px(12.0).gap(4.0).center();
+        let empty = empty
+            .child(text(t!("navigation.empty.title")).font(UI_MED).color(p.muted))
+            .child(text(t!("navigation.empty.description")).font(UI_SMALL).color(p.faint));
+        col().key("nav-sessions-body").w_full().gap(10.0).pb(8.0).child(empty).children(loose.map(|(el, _)| el))
+    } else if lines.is_empty() {
+        col().key("nav-sessions-body").w_full().pb(8.0).children(loose.map(|(el, _)| el))
+    } else {
+        // Drawn as side tabs' sections are: each section one block, its header over its rows'
+        // group, so a fold wipes the group shut as one and the blocks below glide up.
+        // List options sit on the list's first automatic heading; pinned sessions and a person's
+        // own sections above it have none.
+        // The drawer has no room for them.
+        let options_hdr =
+            (!narrow).then(|| lines.iter().position(|l| matches!(l, NavLine::Header { sec } if list_view.sections[*sec as usize].kind != SectionKind::User))).flatten();
+        let actions: &[RowAction] = settings.row_actions.as_slice();
+        // Past side tabs' threshold, only rows near the viewport are built; the rest are spacers
+        // of their estimated height. The selected row always is, so focus and reveal find it.
+        let row_count = lines.iter().filter(|l| matches!(l, NavLine::Row { .. })).count();
+        let band = (row_count > rune_kit::shell::BAND_PAST)
+            .then(|| crate::view::sidebar::sections::scroll_band(SCROLL_KEY, "nav-sessions-body"));
+        // Pins are side tabs' pinned area, the same in both sorts. Pass only the first 9
+        // non-closing UIDs (and only while shortcut hints are shown) so we never clone the full
+        // session list via `App::nav_order`.
+        let pinned = if crate::view::sidebar::pinned_area::has_visible_items(s) {
+            let mut shortcuts = [""; crate::view::sidebar::pinned_area::SHORTCUT_LIMIT];
+            let len = if crate::tab_hints::shown(s) {
+                crate::view::sidebar::pinned_area::take_shortcut_uids(s, &list_view.order, &mut shortcuts)
+            } else {
+                0
+            };
+            crate::view::sidebar::pinned_area::vertical_with_nav(s, p, false, &shortcuts[..len], settings.settles().then_some(super::row::card::PinnedCards {
+                view: list_view,
+                servers: &input.servers,
+                shows_server: shown.server,
+                actions,
+            }))
+        } else {
+            None
+        };
+        let mut y = if band.is_some() && pinned.is_some() {
+            rune::memo::layout_with("pinned-area", |r| r[3].max(0.0).round() as i32).unwrap_or(0) as f32
+        } else {
+            0.0_f32
+        };
+        let mut first_block = pinned.is_none();
+        // The drawer's tall headings bring their own air.
+        let apart = if narrow { 0.0 } else { 12.0 };
+        let mut blocks = col().key("nav-sessions-body").w_full().pb(8.0).motion(crate::view::sidebar::row_motion::GLIDE).children(pinned);
+        let mut i = 0;
+        while i < lines.len() {
+            let sec_idx = lines[i].sec();
+            let section = &list_view.sections[sec_idx as usize];
+            if section.kind == SectionKind::Pinned {
+                while i < lines.len() && lines[i].sec() == sec_idx {
+                    i += 1;
+                }
+                continue;
+            }
+            if section.kind == SectionKind::Settled
+                && let Some((tabs, h)) = loose.take()
+            {
+                let above = if first_block { 0.0 } else { apart };
+                first_block = false;
+                y += above + h;
+                blocks = blocks.child(tabs.mt(above));
+            }
+            let above = if first_block { 0.0 } else { apart };
+            // The drawer opens on its cards: a lone Active heading above them says nothing.
+            let bare = narrow && first_block && !section.collapsed && matches!(section.heading, Some(SectionHeading::Active));
+            first_block = false;
+            y += above;
+            let mut header = None;
+            let mut rows = Vec::new();
+            let mut gap_run: Option<(usize, f32)> = None;
+            let mut first_row = true;
+            while i < lines.len() && lines[i].sec() == sec_idx {
+                match lines[i] {
+                    NavLine::Header { .. } if bare => {}
+                    NavLine::Header { .. } => {
+                        let el = match &section.heading {
+                            Some(SectionHeading::User { id, name }) => user_header(s, p, section, id, name),
+                            _ => render_section_header(s, p, section, options_hdr == Some(i)),
+                        };
+                        header = Some(el.focus_return("nav-sessions-panes"));
+                        y += tall(section_head::H);
+                    }
+                    NavLine::Row { row, pos, size, .. } => {
+                        let row_idx = row as usize;
+                        let next_depth = section.rows.get(row_idx + 1).and_then(|r| match r {
+                            super::view_model::Row::Session(sr) => Some(sr.depth),
+                            super::view_model::Row::Draft(_) => None,
+                        });
+                        let under_project = matches!(section.heading, Some(SectionHeading::Project { .. }));
+                        let under_server = matches!(section.heading, Some(SectionHeading::Server { .. }));
+                        let r = &section.rows[row_idx];
+                        let gap = if first_row && header.is_none() { 0.0 } else { ROW_GAP };
+                        first_row = false;
+                        let h = match r {
+                            super::view_model::Row::Session(sr) => super::row::height(sr, super::row::Design::of(shown, under_project, under_server)),
+                            super::view_model::Row::Draft(_) => tall(28.0),
+                        };
+                        let selected = input.selected.as_deref() == Some(r.selection_key());
+                        let row_y = y;
+                        y += gap + h;
+                        if !selected && band.is_some_and(|(lo, hi)| row_y + gap + h <= lo || row_y >= hi) {
+                            let (from, run) = gap_run.unwrap_or((row_idx, 0.0));
+                            gap_run = Some((from, run + gap + h));
+                            i += 1;
+                            continue;
+                        }
+                        if let Some((from, run)) = gap_run.take() {
+                            rows.push(crate::view::sidebar::sections::band_spacer(format!("nav-gap-{}-{from}", section.id), run));
+                        }
+                        let row_el = match r {
+                            Row::Draft(d) if narrow => super::drawer::tab(s, p, &d.uid),
+                            _ => render_row(s, p, r, selected, next_depth, pos as usize, size as usize, shown, &input.servers, under_project, under_server, actions),
+                        };
+                        let slot = el().key(r.vkey(&section.id)).w_full().child(row_el).focus_return("nav-sessions-panes");
+                        rows.push(crate::view::sidebar::sections::row_slot(s, slot).mt(gap));
+                    }
+                }
+                i += 1;
+            }
+            if let Some((from, run)) = gap_run.take() {
+                rows.push(crate::view::sidebar::sections::band_spacer(format!("nav-gap-{}-{from}", section.id), run));
+            }
+            let rows = (!rows.is_empty()).then_some(rows);
+            blocks = blocks.child(crate::view::sidebar::sections::section_block(s, &section.id, above, header, rows, false, 0.0));
+        }
+        blocks.children(loose.map(|(tabs, _)| tabs.mt(apart)))
+    }
+}
+
 /// A person's own section's header: side tabs' header, folded by this list.
 fn user_header(s: &App, p: &Pal, sec: &Section, id: &str, name: &str) -> El {
     use rune_kit::shell::TabItemStatus;
@@ -486,6 +513,7 @@ fn user_header(s: &App, p: &Pal, sec: &Section, id: &str, name: &str) -> El {
     });
     let count = sec.hidden_sessions.len() + sec.rows.len();
     crate::view::sidebar::sections::recent_header(s, p, format!("nav-sec-hdr-{}", sec.id), id, name, sec.collapsed, count, status)
+        .h(tall(section_head::H))
 }
 
 fn action_btn(p: &Pal, key: &'static str, glyph: &'static rune::Icon, label: &'static str, pressed: bool) -> El {

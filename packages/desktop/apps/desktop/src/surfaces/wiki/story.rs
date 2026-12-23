@@ -175,6 +175,7 @@ pub(in crate::surfaces) fn setup_page(s: &mut App) {
     setup_default(s);
     let st = s.kernel.slots.get_mut(&WIKI_STATE);
     let info = st.pages.iter().find(|p| p.slug == "build-and-test").cloned().unwrap_or_default();
+    st.mode = Mode::Page;
     st.selected = Some(info.slug.clone());
     st.page = Some(page(&info, COMMANDS));
 }
@@ -194,6 +195,46 @@ pub(in crate::surfaces) fn setup_edit(s: &mut App) {
         error: Some("The page changed since version 7. Reload it and apply your edit again.".to_owned()),
         ..Form::default()
     };
+}
+
+/// Long names all over: the page's title and slug, and a proposal's.
+pub(in crate::surfaces) fn setup_long(s: &mut App) {
+    setup_page(s);
+    let st = s.kernel.slots.get_mut(&WIKI_STATE);
+    let title = "How deliveries are retried, deduplicated and reported across the worker and the webhooks dashboard";
+    let slug = "how-deliveries-are-retried-deduplicated-and-reported-across-the-worker";
+    if let Some(page) = &mut st.page {
+        page.info.title = title.to_owned();
+        page.info.slug = slug.to_owned();
+    }
+    st.selected = Some(slug.to_owned());
+    if let Some(proposal) = st.pending.first_mut() {
+        proposal.title = title.to_owned();
+        proposal.slug = slug.to_owned();
+    }
+}
+
+/// The first page, still without a word.
+pub(in crate::surfaces) fn setup_new(s: &mut App) {
+    setup_default(s);
+    let st = s.kernel.slots.get_mut(&WIKI_STATE);
+    st.mode = Mode::New;
+    st.form = Form::default();
+}
+
+/// Deleting the open page, waiting for the person to confirm.
+pub(in crate::surfaces) fn setup_delete(s: &mut App) {
+    setup_page(s);
+    s.kernel.slots.get_mut(&WIKI_STATE).confirm_delete = Some(("build-and-test".to_owned(), "Build and test".to_owned()));
+    opencode_kernel::AppOverlays::on_overlay_opened(s, super::DELETE_OVERLAY_ID, None);
+}
+
+/// A page opened from the list that was deleted elsewhere meanwhile.
+pub(in crate::surfaces) fn setup_missing(s: &mut App) {
+    setup_page(s);
+    let st = s.kernel.slots.get_mut(&WIKI_STATE);
+    st.page = None;
+    st.page_missing = true;
 }
 
 /// Search hits for "migration" in place of the list.

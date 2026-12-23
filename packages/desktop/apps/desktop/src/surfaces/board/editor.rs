@@ -8,11 +8,12 @@ use std::rc::Rc;
 
 use opencode_i18n::t;
 use opencode_ui::palette::{Pal, kit};
-use rune::{Cursor, El, Icon, TextEdit, TextStyle, Tx, col, icon, row, spacer, text};
+use rune::{Cursor, El, Icon, Shadow, TextEdit, TextStyle, Tx, col, icon, row, spacer, text};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, Loader, SegmentedControl, TextArea};
 use rune_theme_opencode::icons as ic;
 
 use crate::App;
+use crate::surfaces::compact;
 
 use super::{BOARD_STATE, State};
 
@@ -23,6 +24,15 @@ pub const MEDIA_DIR: &str = "opencode-board-attachments";
 const PREFIX: &str = "attachments/";
 
 const HINT: TextStyle = TextStyle::new(12.0, 440.0).lh(16.0);
+
+/// The phone's Write and Preview segments: wide enough for either in any language.
+const NARROW_MODE_W: f32 = 88.0;
+/// The least width with room for the uploading words beside the phone's modes and Attach, and
+/// for its eight tools side by side at 40 pt.
+const NARROW_ROOMY_W: f32 = 320.0;
+/// The `scroll_margin` a phone page gives the scroller an editor sits in, so the caret stays
+/// clear of the tools stuck to the scroller's foot.
+pub const NARROW_SCROLL_MARGIN: f32 = compact::TOUCH + 8.0;
 
 static BOLD: Icon = Icon {
     name: "board-bold",
@@ -317,30 +327,115 @@ pub struct Spec {
     pub width: f32,
 }
 
-fn tool(p: &Pal, field: Field, name: &str, glyph: &'static Icon, words: &'static str, run: impl Fn(&mut App, Field, &mut Tx) + 'static) -> El {
-    IconButton::new(glyph)
+/// One of the toolbar's buttons.
+struct Tool {
+    name: &'static str,
+    glyph: &'static Icon,
+    words: &'static str,
+    run: fn(&mut App, Field, &mut Tx),
+}
+
+impl Tool {
+    fn key(&self, field: Field) -> String {
+        format!("board-editor-{}-{}", field.key(), self.name)
+    }
+}
+
+fn formatting() -> [Tool; 8] {
+    [
+        Tool { name: "heading", glyph: &HEADING, words: t!("board.editor.heading"), run: |s, f, tx| prefix_lines(s, f, "## ", tx) },
+        Tool { name: "bold", glyph: &BOLD, words: t!("board.editor.bold"), run: |s, f, tx| wrap(s, f, "**", "**", t!("board.editor.sample"), tx) },
+        Tool { name: "italic", glyph: &ITALIC, words: t!("board.editor.italic"), run: |s, f, tx| wrap(s, f, "_", "_", t!("board.editor.sample"), tx) },
+        Tool { name: "code", glyph: &ic::CODE, words: t!("board.editor.code"), run: |s, f, tx| wrap(s, f, "`", "`", "code", tx) },
+        Tool { name: "link", glyph: &ic::LINK, words: t!("board.editor.link"), run: |s, f, tx| wrap(s, f, "[", "](https://)", t!("board.editor.sample"), tx) },
+        Tool { name: "quote", glyph: &ic::OUTLINE_QUOTE, words: t!("board.editor.quote"), run: |s, f, tx| prefix_lines(s, f, "> ", tx) },
+        Tool { name: "list", glyph: &ic::BULLET_LIST, words: t!("board.editor.list"), run: |s, f, tx| prefix_lines(s, f, "- ", tx) },
+        Tool { name: "checklist", glyph: &ic::CHECKLIST, words: t!("board.editor.checklist"), run: |s, f, tx| prefix_lines(s, f, "- [ ] ", tx) },
+    ]
+}
+
+fn attach() -> Tool {
+    Tool { name: "attach", glyph: &CLIP, words: t!("board.editor.attach"), run: pick_files }
+}
+
+fn tool(p: &Pal, field: Field, tool: Tool) -> El {
+    let run = tool.run;
+    IconButton::new(tool.glyph)
         .variant(IconButtonVariant::GhostMuted)
         .control_size(ControlSize::Small)
-        .label(words)
+        .label(tool.words)
         .on_press(move |s: &mut App, tx: &mut Tx| run(s, field, tx))
         .build(&kit(p))
-        .key(format!("board-editor-{}-{name}", field.key()))
-        .help(words)
+        .key(tool.key(field))
+        .help(tool.words)
         .cursor(Cursor::Pointer)
 }
 
-fn toolbar(p: &Pal, field: Field, ui: Ui) -> El {
+/// The Write and Preview switch: as wide as its words, or its segments at `size`.
+fn modes(p: &Pal, field: Field, ui: Ui, size: Option<[f32; 2]>) -> El {
     let modes = [t!("board.editor.write"), t!("board.editor.preview")];
     let tabs = SegmentedControl::new(&modes, Some(usize::from(ui.preview)))
         .segment_key(0, format!("board-editor-{}-write", field.key()))
         .segment_key(1, format!("board-editor-{}-preview", field.key()))
-        .label(t!("board.editor.mode"))
-        .fit()
-        .on_pick(move |s: &mut App, i: usize, tx: &mut Tx| set_preview(s, field, i == 1, tx))
-        .build(&kit(p))
-        .key(format!("board-editor-{}-mode", field.key()))
-        .cursor(Cursor::Pointer);
-    let mut bar = row().w_full().gap(2.0).center_y().child(tabs).child(spacer());
+        .label(t!("board.editor.mode"));
+    match size {
+        Some([w, h]) => tabs.segment_size(w, h),
+        None => tabs.fit(),
+    }
+    .on_pick(move |s: &mut App, i: usize, tx: &mut Tx| set_preview(s, field, i == 1, tx))
+    .build(&kit(p))
+    .key(format!("board-editor-{}-mode", field.key()))
+    .cursor(Cursor::Pointer)
+}
+
+fn uploading(ui: Ui) -> String {
+    t!("board.editor.uploading").replace("{{count}}", &ui.uploading.to_string())
+}
+
+/// The phone's row over the text: Write and Preview, and Attach at its end. Uploads show in the
+/// room between them, in words where there is enough, so neither moves.
+fn narrow_bar(p: &Pal, field: Field, ui: Ui, width: f32) -> El {
+    let mut bar = row().w_full().h(compact::TOUCH).center_y().child(modes(p, field, ui, Some([NARROW_MODE_W, compact::TOUCH]))).child(spacer());
+    if ui.uploading > 0 {
+        let words = (width >= NARROW_ROOMY_W).then(|| text(uploading(ui)).font(HINT).color(p.muted));
+        bar = bar.child(row().key("uploading").label(uploading(ui)).gap(6.0).center_y().child(Loader::new().build(&kit(p))).children(words));
+    }
+    if ui.preview {
+        return bar;
+    }
+    let tool = attach();
+    bar.child(compact::icon_button(p, &tool.key(field), tool.glyph, tool.words, move |s, tx| pick_files(s, field, tx)))
+}
+
+/// The phone's formatting tools, in a strip under the text that stays over the keyboard (or the
+/// page's foot) while a long text scrolls. Its presses keep the text focused, so the keyboard
+/// stays up.
+fn narrow_strip(p: &Pal, field: Field, width: f32) -> El {
+    // Where eight don't fit, the last one showing is cut in half, which says the strip scrolls.
+    let tool_w = if width >= NARROW_ROOMY_W { 40.0 } else { compact::TOUCH };
+    let tools = formatting().into_iter().map(|tool| {
+        let run = tool.run;
+        compact::icon_button(p, &tool.key(field), tool.glyph, tool.words, move |s, tx| run(s, field, tx))
+            .min_w(tool_w)
+            .w(tool_w)
+            .grow(1.0)
+            .preserve_focus_on_press(true)
+    });
+    row()
+        .key(format!("board-editor-{}-tools", field.key()))
+        .role("toolbar")
+        .label(t!("board.editor.formatting"))
+        .w_full()
+        .h(compact::TOUCH)
+        .fill(p.bg_base)
+        .preserve_focus_on_press(true)
+        .scroll_x()
+        .scroll_edge_fade(16.0)
+        .children(tools)
+}
+
+fn toolbar(p: &Pal, field: Field, ui: Ui) -> El {
+    let mut bar = row().w_full().gap(2.0).center_y().child(modes(p, field, ui, None)).child(spacer());
     if ui.uploading > 0 {
         bar = bar.child(
             row()
@@ -348,20 +443,11 @@ fn toolbar(p: &Pal, field: Field, ui: Ui) -> El {
                 .center_y()
                 .px(6.0)
                 .child(Loader::new().build(&kit(p)))
-                .child(text(t!("board.editor.uploading").replace("{{count}}", &ui.uploading.to_string())).font(HINT).color(p.muted)),
+                .child(text(uploading(ui)).font(HINT).color(p.muted)),
         );
     }
     if !ui.preview {
-        bar = bar
-            .child(tool(p, field, "heading", &HEADING, t!("board.editor.heading"), |s, f, tx| prefix_lines(s, f, "## ", tx)))
-            .child(tool(p, field, "bold", &BOLD, t!("board.editor.bold"), |s, f, tx| wrap(s, f, "**", "**", t!("board.editor.sample"), tx)))
-            .child(tool(p, field, "italic", &ITALIC, t!("board.editor.italic"), |s, f, tx| wrap(s, f, "_", "_", t!("board.editor.sample"), tx)))
-            .child(tool(p, field, "code", &ic::CODE, t!("board.editor.code"), |s, f, tx| wrap(s, f, "`", "`", "code", tx)))
-            .child(tool(p, field, "link", &ic::LINK, t!("board.editor.link"), |s, f, tx| wrap(s, f, "[", "](https://)", t!("board.editor.sample"), tx)))
-            .child(tool(p, field, "quote", &ic::OUTLINE_QUOTE, t!("board.editor.quote"), |s, f, tx| prefix_lines(s, f, "> ", tx)))
-            .child(tool(p, field, "list", &ic::BULLET_LIST, t!("board.editor.list"), |s, f, tx| prefix_lines(s, f, "- ", tx)))
-            .child(tool(p, field, "checklist", &ic::CHECKLIST, t!("board.editor.checklist"), |s, f, tx| prefix_lines(s, f, "- [ ] ", tx)))
-            .child(tool(p, field, "attach", &CLIP, t!("board.editor.attach"), pick_files));
+        bar = bar.children(formatting().into_iter().chain([attach()]).map(|t| tool(p, field, t)));
     }
     bar
 }
@@ -370,12 +456,14 @@ pub fn view(s: &App, p: &Pal, field: Field, spec: Spec) -> El {
     let st = s.kernel.slots.get(&BOARD_STATE);
     let ui = ui(st, field);
     let edit = text_of(st, field);
+    let narrow = compact::on(s);
+    let width = if narrow { rune::memo::layout_size("zoom").map_or(spec.width, |[w, _]| spec.width.min(w - 2.0 * compact::GUTTER)) } else { spec.width };
     let body = if ui.preview {
         let src = edit.text.trim();
         let inner = if src.is_empty() {
             text(t!("board.editor.nothing")).font(HINT).color(p.muted)
         } else {
-            markdown(s, p, src, spec.width - 24.0)
+            markdown(s, p, src, width - 24.0)
         };
         col()
             .key(format!("board-editor-{}-preview-body", field.key()))
@@ -397,23 +485,24 @@ pub fn view(s: &App, p: &Pal, field: Field, spec: Spec) -> El {
             .build(&kit(p))
             .key(field.field_key())
     };
-    let hint = text(t!("board.editor.hint")).font(HINT).color(p.faint).wrap();
-    let mut frame = col()
-        .key(format!("board-editor-{}", field.key()))
-        .w_full()
-        .min_w(0.0)
-        .gap(6.0)
-        .radius(10.0)
-        .child(toolbar(p, field, ui))
-        .child(body);
+    let frame = col().key(format!("board-editor-{}", field.key())).w_full().min_w(0.0).gap(6.0).radius(10.0);
+    let mut frame = if narrow {
+        let tools = (!ui.preview)
+            .then(|| narrow_strip(p, field, width).sticky_bottom(0.0).stuck_shadow(Shadow { y: -0.5, color: p.border, ..Shadow::default() }));
+        // The strip sticks within the text's own column, so it never covers the modes.
+        frame.child(narrow_bar(p, field, ui, width)).child(col().key("text").w_full().min_w(0.0).gap(6.0).child(body).children(tools))
+    } else {
+        let hint = (!ui.preview).then(|| {
+            let hint = text(t!("board.editor.hint")).font(HINT).color(p.faint).wrap();
+            row().w_full().gap(6.0).center_y().child(icon(&ic::PHOTO, 12.0).color(p.faint)).child(hint)
+        });
+        frame.child(toolbar(p, field, ui)).child(body).children(hint)
+    };
     frame = on_drop(frame, field)
         .on_drop_hover(move |s: &mut App, over: bool, tx: &mut Tx| {
             ui_mut(s.kernel.slots.get_mut(&BOARD_STATE), field).drop_hover = over;
             tx.instant();
         });
-    if !ui.preview {
-        frame = frame.child(row().w_full().gap(6.0).center_y().child(icon(&ic::PHOTO, 12.0).color(p.faint)).child(hint));
-    }
     if ui.drop_hover {
         frame = frame.fill(p.layer1).border(1.0, p.accent);
     }

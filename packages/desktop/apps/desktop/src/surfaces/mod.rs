@@ -2,6 +2,7 @@ pub mod automations;
 pub mod board;
 pub mod browser;
 pub mod code_view;
+pub mod compact;
 pub mod egg;
 pub mod files;
 pub mod glitch;
@@ -64,6 +65,12 @@ mod board_scenes {
     ]);
     rune_register::register!(crate::scenes::SCENE_LIST: crate::scenes::Scene = [
         ("board", story::setup_default),
+        ("board-column-empty", story::setup_empty_column),
+        ("board-long", story::setup_long),
+        ("board-empty", story::setup_empty),
+        ("board-loading", story::setup_loading),
+        ("board-unsupported", story::setup_unsupported),
+        ("board-failed", story::setup_failed),
         ("board-new", story::setup_new),
         ("board-new-preview", story::setup_new_preview),
         ("board-detail-edit", story::setup_detail_edit),
@@ -73,6 +80,9 @@ mod board_scenes {
         ("board-detail-attachments", story::setup_detail_attachments),
         ("board-settings", story::setup_settings),
         ("board-settings-project", story::setup_settings_project),
+        ("board-detail-long", story::setup_detail_long),
+        ("board-detail-start", story::setup_detail_start),
+        ("board-detail-done", story::setup_detail_done),
     ]);
 }
 
@@ -97,6 +107,10 @@ mod wiki_scenes {
         ("wiki", story::setup_default),
         ("wiki-page", story::setup_page),
         ("wiki-edit", story::setup_edit),
+        ("wiki-new", story::setup_new),
+        ("wiki-delete", story::setup_delete),
+        ("wiki-missing", story::setup_missing),
+        ("wiki-long", story::setup_long),
         ("wiki-search", story::setup_search),
         ("wiki-proposals", story::setup_proposals),
         ("wiki-decided", story::setup_decided),
