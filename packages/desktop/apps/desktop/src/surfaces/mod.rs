@@ -83,6 +83,8 @@ mod board_scenes {
         ("board-detail-long", story::setup_detail_long),
         ("board-detail-start", story::setup_detail_start),
         ("board-detail-done", story::setup_detail_done),
+        ("board-detail-pr", story::setup_detail_pr),
+        ("board-detail-pr-closed", story::setup_detail_pr_closed),
     ]);
 }
 

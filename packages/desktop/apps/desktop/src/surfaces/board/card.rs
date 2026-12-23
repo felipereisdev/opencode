@@ -3,7 +3,7 @@
 
 use opencode_i18n::t;
 use opencode_kit::client::TaskAction;
-use opencode_kit::model::{SubtaskState, TASK_STAGES, TaskDescribe, TaskInfo, TaskRun, TaskStage, TaskStageState, TaskStatus};
+use opencode_kit::model::{SubtaskState, TASK_STAGES, TaskDescribe, TaskInfo, TaskPullRequestState, TaskRun, TaskStage, TaskStageState, TaskStatus};
 use opencode_ui::palette::{Pal, kit};
 use opencode_ui::popup::{self, Item, Menu, MenuButton as _, PopupHost as _};
 use opencode_ui::widgets::button;
@@ -58,51 +58,80 @@ fn bar_ink(p: &Pal, state: TaskStageState, waiting: bool) -> Color {
     }
 }
 
+/// Label and ink for a finished task, reflecting watched pull request state when present.
+fn done_trail(p: &Pal, task: &TaskInfo) -> (&'static str, Color) {
+    match task.pull_state {
+        Some(TaskPullRequestState::Closed) => (t!("board.pr.closed"), p.danger),
+        Some(TaskPullRequestState::Merged) => (t!("board.pr.merged"), p.success),
+        Some(TaskPullRequestState::Open) if task.pull_draft => (t!("board.pr.openDraft"), p.muted),
+        Some(TaskPullRequestState::Open) => (t!("board.pr.open"), p.accent),
+        None if task.pull_draft => (t!("board.stage.publishedDraft"), p.success),
+        None => (t!("board.stage.published"), p.success),
+    }
+}
+
 /// The status trail: what the task is doing, how many stages are done, and one bar per stage. A queued task
 /// that waits for another names it; a direct run has no stages, so it shows only its status.
 pub(super) fn trail(p: &Pal, task: &TaskInfo, waiting_for: Option<&TaskInfo>) -> El {
+    let fixing = task.pr_fixing();
     if task.run == Some(TaskRun::Direct) {
-        let label = match task.status {
-            TaskStatus::Queued if waiting_for.is_some() => {
-                [t!("board.status.waitingFor"), " ", waiting_for.map_or("", |dep| dep.title.as_str())].concat()
-            }
-            TaskStatus::Done if task.pull_draft => t!("board.stage.publishedDraft").to_owned(),
-            TaskStatus::Done => t!("board.stage.published").to_owned(),
-            status => format!("{} · {}", t!("board.run.directStatus"), status_label(status)),
-        };
-        let ink = match task.status {
-            TaskStatus::Failed => p.danger,
-            TaskStatus::AwaitingPublish => p.warning,
-            TaskStatus::Done => p.success,
-            _ => p.muted,
+        let (label, ink) = if fixing {
+            (
+                format!("{} · {}", t!("board.pr.fixing"), status_label(task.status)),
+                if task.status == TaskStatus::Queued { p.muted } else { p.accent },
+            )
+        } else if task.status == TaskStatus::Done {
+            let (words, ink) = done_trail(p, task);
+            (words.to_owned(), ink)
+        } else {
+            let label = match task.status {
+                TaskStatus::Queued if waiting_for.is_some() => {
+                    [t!("board.status.waitingFor"), " ", waiting_for.map_or("", |dep| dep.title.as_str())].concat()
+                }
+                status => format!("{} · {}", t!("board.run.directStatus"), status_label(status)),
+            };
+            let ink = match task.status {
+                TaskStatus::Failed => p.danger,
+                TaskStatus::AwaitingPublish => p.warning,
+                _ => p.muted,
+            };
+            (label, ink)
         };
         return col().key(format!("board-trail-{}", task.id)).w_full().label(label.clone()).child(text(label).font(TRAIL).color(ink).truncate());
     }
     let waiting = task.status.awaits_approval();
-    let label = match (task.status, task.stage) {
-        (TaskStatus::Queued, _) if waiting_for.is_some() => {
-            [t!("board.status.waitingFor"), " ", waiting_for.map_or("", |dep| dep.title.as_str())].concat()
-        }
-        // A split task names the subtask it is on, and whether that subtask is in review.
-        (TaskStatus::Running | TaskStatus::Failed, Some(TaskStage::Implement)) if !task.subtasks.is_empty() => match task.current_subtask() {
-            Some((n, sub)) => {
-                let stage = if sub.state == SubtaskState::Reviewing { TaskStage::Review } else { TaskStage::Implement };
-                format!("{} {n}/{} · {}", stage_label(stage), task.subtasks.len(), status_label(task.status))
+    let (label, ink) = if fixing {
+        (
+            format!("{} · {}", t!("board.pr.fixing"), status_label(task.status)),
+            if task.status == TaskStatus::Queued { p.muted } else { p.accent },
+        )
+    } else if task.status == TaskStatus::Done {
+        let (words, ink) = done_trail(p, task);
+        (words.to_owned(), ink)
+    } else {
+        let label = match (task.status, task.stage) {
+            (TaskStatus::Queued, _) if waiting_for.is_some() => {
+                [t!("board.status.waitingFor"), " ", waiting_for.map_or("", |dep| dep.title.as_str())].concat()
             }
-            None => [stage_label(TaskStage::Implement), " · ", status_label(task.status)].concat(),
-        },
-        (TaskStatus::Running | TaskStatus::Failed, Some(stage)) => {
-            [stage_label(stage), " · ", status_label(task.status)].concat()
-        }
-        (TaskStatus::Done, _) if task.pull_draft => t!("board.stage.publishedDraft").to_owned(),
-        (TaskStatus::Done, _) => t!("board.stage.published").to_owned(),
-        (status, _) => status_label(status).to_owned(),
-    };
-    let ink = match task.status {
-        TaskStatus::Failed => p.danger,
-        TaskStatus::AwaitingPlan | TaskStatus::AwaitingPublish => p.warning,
-        TaskStatus::Done => p.success,
-        _ => p.muted,
+            // A split task names the subtask it is on, and whether that subtask is in review.
+            (TaskStatus::Running | TaskStatus::Failed, Some(TaskStage::Implement)) if !task.subtasks.is_empty() => match task.current_subtask() {
+                Some((n, sub)) => {
+                    let stage = if sub.state == SubtaskState::Reviewing { TaskStage::Review } else { TaskStage::Implement };
+                    format!("{} {n}/{} · {}", stage_label(stage), task.subtasks.len(), status_label(task.status))
+                }
+                None => [stage_label(TaskStage::Implement), " · ", status_label(task.status)].concat(),
+            },
+            (TaskStatus::Running | TaskStatus::Failed, Some(stage)) => {
+                [stage_label(stage), " · ", status_label(task.status)].concat()
+            }
+            (status, _) => status_label(status).to_owned(),
+        };
+        let ink = match task.status {
+            TaskStatus::Failed => p.danger,
+            TaskStatus::AwaitingPlan | TaskStatus::AwaitingPublish => p.warning,
+            _ => p.muted,
+        };
+        (label, ink)
     };
     // The approval a task waits for is the next stage's gate: the bar after the last done one.
     let gate = task.stages.iter().position(|s| *s != TaskStageState::Succeeded);
@@ -230,6 +259,9 @@ fn facts(p: &Pal, task: &TaskInfo, mut lines: El) -> El {
     };
     if let Some(reference) = reference {
         lines = lines.child(text(reference).font(MONO).color(p.muted).w_full().truncate());
+    }
+    if let Some(badges) = super::pr::card_badges(p, task) {
+        lines = lines.child(badges);
     }
     if task.describe == Some(TaskDescribe::Running) {
         lines = lines.child(

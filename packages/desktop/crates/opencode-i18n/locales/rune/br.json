@@ -758,5 +758,18 @@
   "session.markRead": "Marcar como lida",
   "session.markUnread": "Marcar como não lida",
   "rune.settings.shortcuts.recordKeys": "Gravar teclas",
-  "rune.settings.shortcuts.stopRecording": "Parar gravação"
+  "rune.settings.shortcuts.stopRecording": "Parar gravação",
+  "board.pr.open": "PR aberto",
+  "board.pr.openDraft": "PR em rascunho",
+  "board.pr.merged": "Mesclado",
+  "board.pr.closed": "PR fechado",
+  "board.pr.fixing": "Corrigindo PR",
+  "board.pr.checksNone": "Sem verificações",
+  "board.pr.checksPending": "Verificações pendentes",
+  "board.pr.checksPassing": "Verificações aprovadas",
+  "board.pr.checksFailing": "Verificações falhando",
+  "board.pr.changesRequested": "Alterações solicitadas",
+  "board.pr.needsAttention": "Precisa de atenção",
+  "board.pr.needsAttentionDetail": "Precisa da sua atenção",
+  "board.pr.checkedAt": "Última verificação {{when}}"
 }
