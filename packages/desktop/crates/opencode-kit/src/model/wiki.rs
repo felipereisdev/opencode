@@ -137,6 +137,28 @@ pub struct WikiProposal {
     pub updated: i64,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum WikiScanState {
+    #[default]
+    Running,
+    Done,
+    Failed,
+}
+
+/// The project's last scan (`Wiki.Scan`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct WikiScan {
+    pub state: WikiScanState,
+    pub session_id: String,
+    /// Proposals it has made so far.
+    pub proposals: u64,
+    /// The agent's closing words, once done.
+    pub summary: Option<String>,
+    pub error: Option<String>,
+    pub started: i64,
+    pub ended: Option<i64>,
+}
+
 fn string(v: &Value, key: &str) -> Option<String> {
     v.get(key).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned)
 }
@@ -252,4 +274,22 @@ pub fn parse_wiki_proposals(v: &Value) -> Vec<WikiProposal> {
 /// Parses one `Wiki.Proposal`, enveloped or bare.
 pub fn parse_wiki_proposal(v: &Value) -> Option<WikiProposal> {
     proposal_of(object(v))
+}
+
+/// Parses one `Wiki.Scan`, enveloped or bare; `None` before the project's first.
+pub fn parse_wiki_scan(v: &Value) -> Option<WikiScan> {
+    let v = object(v);
+    Some(WikiScan {
+        state: match v.get("state").and_then(Value::as_str)? {
+            "done" => WikiScanState::Done,
+            "failed" => WikiScanState::Failed,
+            _ => WikiScanState::Running,
+        },
+        session_id: text(v, "sessionID"),
+        proposals: v.get("proposals").and_then(Value::as_u64).unwrap_or(0),
+        summary: string(v, "summary"),
+        error: string(v, "error"),
+        started: time(v, "started"),
+        ended: v.get("time").and_then(|t| t.get("ended")).and_then(Value::as_i64),
+    })
 }

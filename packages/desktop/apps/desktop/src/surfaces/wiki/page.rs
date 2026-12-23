@@ -36,6 +36,7 @@ pub(super) fn view(s: &App, p: &Pal, width: f32) -> El {
             Mode::New => scroll(p, "wiki-new-scroll", super::editor::view(s, p, (width - 48.0).max(320.0))),
             // Restoring is the way back when every page was deleted.
             Mode::Deleted => scroll(p, "wiki-deleted-scroll", super::history::view(s, p, (width - 48.0).max(320.0))),
+            _ if super::proactive(s) => notice(p, Notice::Scannable { running: super::scanning(st) }),
             _ => notice(p, Notice::Empty),
         };
     }

@@ -2,7 +2,7 @@
 //! `--scene wiki --snap`.
 
 use opencode_kit::model::{
-    WikiDecider, WikiDecision, WikiPage, WikiPageSummary, WikiProposal, WikiProposalKind, WikiProposalStatus, WikiSearchHit, WikiVersion,
+    WikiDecider, WikiDecision, WikiPage, WikiPageSummary, WikiProposal, WikiProposalKind, WikiProposalStatus, WikiScan, WikiScanState, WikiSearchHit, WikiVersion,
 };
 use rune::TextEdit;
 
@@ -258,4 +258,45 @@ pub(in crate::surfaces) fn setup_empty(s: &mut App) {
     st.pending.clear();
     st.selected = None;
     st.page = None;
+}
+
+/// An empty wiki on a server that can scan the project.
+pub(in crate::surfaces) fn setup_scan_empty(s: &mut App) {
+    setup_empty(s);
+    crate::session::meta::flags::set_fixture(s, None, "wiki_proactive", true);
+}
+
+/// The first scan under way, its first proposals already in.
+pub(in crate::surfaces) fn setup_scan_running(s: &mut App) {
+    setup_scan_empty(s);
+    let now = *s.now_ms;
+    let st = s.kernel.slots.get_mut(&WIKI_STATE);
+    st.pending = proposals(now);
+    st.scan = Some(WikiScan { session_id: "ses_scan".to_owned(), proposals: st.pending.len() as u64, started: now - MINUTE, ..WikiScan::default() });
+}
+
+/// A scan of a wiki that has pages, just done.
+pub(in crate::surfaces) fn setup_scan_done(s: &mut App) {
+    setup_default(s);
+    crate::session::meta::flags::set_fixture(s, None, "wiki_proactive", true);
+    let now = *s.now_ms;
+    s.kernel.slots.get_mut(&WIKI_STATE).scan = Some(WikiScan {
+        state: WikiScanState::Done,
+        session_id: "ses_scan".to_owned(),
+        proposals: 6,
+        summary: Some("Six pages proposed.".to_owned()),
+        started: now - 9 * MINUTE,
+        ended: Some(now - MINUTE),
+        error: None,
+    });
+}
+
+/// A scan that broke off.
+pub(in crate::surfaces) fn setup_scan_failed(s: &mut App) {
+    setup_scan_done(s);
+    let st = s.kernel.slots.get_mut(&WIKI_STATE);
+    if let Some(scan) = &mut st.scan {
+        scan.state = WikiScanState::Failed;
+        scan.error = Some("The wiki agent failed: usage limit reached".to_owned());
+    }
 }

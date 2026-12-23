@@ -4,7 +4,7 @@
 use serde_json::{Value, json};
 
 use crate::client::{Server, encode_component};
-use crate::model::{self, WikiPage, WikiPageEdit, WikiPageSummary, WikiProposal, WikiProposalStatus, WikiSearchHit, WikiVersion};
+use crate::model::{self, WikiPage, WikiPageEdit, WikiPageSummary, WikiProposal, WikiProposalStatus, WikiScan, WikiSearchHit, WikiVersion};
 use crate::wire_error::{WireError, WireKind};
 
 fn wiki_path(project: &str, rest: &str) -> String {
@@ -90,6 +90,16 @@ impl Server {
         let path = wiki_path(project, &format!("/version/{}/restore", encode_component(version)));
         let v = self.write("POST", &path, None).await?;
         model::parse_wiki_page(&v).ok_or_else(|| missing("POST", &path))
+    }
+
+    /// `GET .../scan` (`wiki.scan.get`): the project's last scan.
+    pub async fn wiki_scan(&self, project: &str) -> Result<Option<WikiScan>, WireError> {
+        self.get(&wiki_path(project, "/scan")).await.map(|v| model::parse_wiki_scan(&v))
+    }
+
+    /// `POST .../scan` (`wiki.scan.start`); a 400 when one is already running.
+    pub async fn start_wiki_scan(&self, project: &str) -> Result<Option<WikiScan>, WireError> {
+        self.write("POST", &wiki_path(project, "/scan"), None).await.map(|v| model::parse_wiki_scan(&v))
     }
 
     /// `GET /api/experimental/wiki/:projectID/proposal?status=` (`wiki.proposal.list`), newest first.

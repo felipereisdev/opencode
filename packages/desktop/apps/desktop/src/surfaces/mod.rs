@@ -103,5 +103,9 @@ mod wiki_scenes {
         ("wiki-empty", story::setup_empty),
         ("wiki-history", story::setup_history),
         ("wiki-deleted", story::setup_deleted),
+        ("wiki-scan-empty", story::setup_scan_empty),
+        ("wiki-scan-running", story::setup_scan_running),
+        ("wiki-scan-done", story::setup_scan_done),
+        ("wiki-scan-failed", story::setup_scan_failed),
     ]);
 }

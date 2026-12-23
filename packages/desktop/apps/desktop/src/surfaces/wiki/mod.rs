@@ -10,6 +10,7 @@ mod editor;
 mod history;
 mod page;
 mod proposals;
+mod scan;
 pub mod source;
 #[cfg(all(not(target_arch = "wasm32"), feature = "stories"))]
 pub(super) mod story;
@@ -21,7 +22,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
 use opencode_kernel::{CommandEntry, Feature, KernelBuilder, OverlayRegistration, Slot};
-use opencode_kit::model::{WikiPage, WikiPageSummary, WikiProposal, WikiSearchHit, WikiVersion};
+use opencode_kit::model::{WikiPage, WikiPageSummary, WikiProposal, WikiScan, WikiScanState, WikiSearchHit, WikiVersion};
 use opencode_kit::servers::ServerKey;
 use rune::{TextEdit, Tx};
 
@@ -133,6 +134,12 @@ pub struct State {
     pub deleted: Versions,
     /// Proposal and version ids and page slugs with an action in flight.
     pub busy: Vec<String>,
+    /// The project's last scan, read with the lists.
+    pub scan: Option<WikiScan>,
+    /// A request to start a scan is in flight.
+    pub scan_starting: bool,
+    /// The ended scan (its session) whose outcome the person closed.
+    pub scan_closed: Option<String>,
     /// The page waiting for the person to confirm its deletion: slug and title.
     pub confirm_delete: Option<(String, String)>,
     pub list_pending: bool,
@@ -169,6 +176,9 @@ impl Default for State {
             versions: Versions::Unread,
             deleted: Versions::Unread,
             busy: Vec::new(),
+            scan: None,
+            scan_starting: false,
+            scan_closed: None,
             confirm_delete: None,
             list_pending: false,
             results: Arc::new(Mutex::new(Vec::new())),
@@ -191,6 +201,8 @@ impl State {
         self.hits.clear();
         self.searched.clear();
         self.pending.clear();
+        self.scan = None;
+        self.scan_starting = false;
         self.decided = None;
         self.expanded.clear();
         self.currents.clear();
@@ -413,6 +425,28 @@ pub fn clear_search(s: &mut App, tx: &mut Tx) {
     st.query.focused = true;
     st.hits.clear();
     st.searched.clear();
+    tx.instant();
+}
+
+// Scan ----------------------------------------------------------------------------------------
+
+/// Whether a scan is under way, or about to be.
+pub fn scanning(st: &State) -> bool {
+    st.scan_starting || st.scan.as_ref().is_some_and(|scan| scan.state == WikiScanState::Running)
+}
+
+pub fn start_scan(s: &mut App, tx: &mut Tx) {
+    let Some(project) = project_id(s) else { return };
+    if scanning(state(s)) {
+        return;
+    }
+    source::start_scan(s, project, tx);
+}
+
+/// Hides the outcome of the last scan.
+pub fn close_scan(s: &mut App, tx: &mut Tx) {
+    let st = state(s);
+    st.scan_closed = st.scan.as_ref().map(|scan| scan.session_id.clone());
     tx.instant();
 }
 
