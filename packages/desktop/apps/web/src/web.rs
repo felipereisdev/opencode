@@ -180,6 +180,7 @@ pub fn start(server: Option<String>, password: Option<String>) {
         }
         web_api::attach_perf(app, move || {
             let mut s = web_api::new_preview_app();
+            browser_history::launch(&mut s);
             if open_settings && !web_api::settings_open(&s) {
                 s.open_settings();
             }
@@ -243,6 +244,7 @@ pub fn start(server: Option<String>, password: Option<String>) {
         flush_on_pagehide();
         web_api::attach_perf(app, move || {
             let mut s = web_api::new_app();
+            browser_history::launch(&mut s);
             if open_settings && !web_api::settings_open(&s) {
                 s.open_settings();
             }

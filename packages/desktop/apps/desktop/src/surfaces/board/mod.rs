@@ -12,6 +12,7 @@ pub mod editor;
 mod modal;
 mod models;
 mod plan;
+pub mod screen;
 pub mod settings;
 pub mod source;
 #[cfg(all(not(target_arch = "wasm32"), feature = "stories"))]
@@ -210,6 +211,12 @@ pub struct State {
     pub edit_title: TextEdit,
     pub edit_body: TextEdit,
     pub comment: TextEdit,
+    /// The new task the browser's Back left, for Forward to reopen.
+    pub parked: Option<Draft>,
+    /// The task the browser's Back left, whose unsent `comment` stays for when it reopens.
+    pub left: Option<String>,
+    /// The task `edit_title` and `edit_body` are an unsaved edit of.
+    pub edit_of: Option<String>,
     /// The Markdown editors' modes and uploads, by `editor::Field`.
     pub editors: [editor::Ui; 3],
     pub settings: SettingsView,
@@ -236,6 +243,9 @@ impl Default for State {
             edit_title: TextEdit::default(),
             edit_body: TextEdit::default(),
             comment: TextEdit::default(),
+            parked: None,
+            left: None,
+            edit_of: None,
             editors: [editor::Ui::default(); 3],
             settings: SettingsView::default(),
             busy: Vec::new(),
@@ -294,6 +304,7 @@ pub fn open_new(s: &mut App, tx: &mut Tx) {
     let Some(directory) = default_directory(s) else { return };
     let st = state(s);
     st.draft = Some(Draft { directory, describe: true, model: None, files: Vec::new() });
+    st.parked = None;
     st.editors[0] = editor::Ui::default();
     st.title = TextEdit::default();
     st.title.focused = true;
@@ -345,25 +356,33 @@ pub fn submit_new(s: &mut App, tx: &mut Tx) {
 // Task page -----------------------------------------------------------------------------------
 
 pub fn open_task(s: &mut App, id: &str, tx: &mut Tx) {
-    let st = state(s);
-    st.detail = Some(Detail { id: id.to_owned(), ..Detail::default() });
-    st.comment = TextEdit::default();
-    st.editors[1] = editor::Ui::default();
-    st.editors[2] = editor::Ui::default();
-    st.next_detail.set(0.0);
+    set_task(state(s), id);
     tx.instant();
 }
 
+fn set_task(st: &mut State, id: &str) {
+    st.detail = Some(Detail { id: id.to_owned(), ..Detail::default() });
+    if st.left.take().as_deref() != Some(id) {
+        st.comment = TextEdit::default();
+    }
+    st.editors[1] = editor::Ui::default();
+    st.editors[2] = editor::Ui::default();
+    st.next_detail.set(0.0);
+}
+
 pub fn close_task(s: &mut App, tx: &mut Tx) {
-    let narrow = crate::surfaces::compact::on(s);
-    let st = state(s);
-    let detail = st.detail.take();
-    // The narrow board comes back scrolled to its start: return to the picked tab and the task's card.
-    if let (true, Some(detail), Some(column)) = (narrow, detail, st.column) {
-        tx.scroll_center_unless_visible_in_instant("board-columns", format!("board-tab-{}", column.key()));
-        tx.scroll_center_unless_visible_in_instant(view::scroll_key(column), format!("board-card-{}-box", detail.id));
+    if let Some(detail) = state(s).detail.take() {
+        return_to_card(s, &detail.id, tx);
     }
     tx.instant();
+}
+
+/// The narrow board comes back scrolled to its start: returns to the picked tab and task `id`'s card.
+fn return_to_card(s: &App, id: &str, tx: &mut Tx) {
+    if let (true, Some(column)) = (crate::surfaces::compact::on(s), s.kernel.slots.get(&BOARD_STATE).column) {
+        tx.scroll_center_unless_visible_in_instant("board-columns", format!("board-tab-{}", column.key()));
+        tx.scroll_center_unless_visible_in_instant(view::scroll_key(column), format!("board-card-{id}-box"));
+    }
 }
 
 pub fn set_tab(s: &mut App, tab: Tab, tx: &mut Tx) {
@@ -386,6 +405,7 @@ pub fn start_edit(s: &mut App, tx: &mut Tx) {
     st.edit_title = TextEdit::new(&task.title);
     st.edit_body = TextEdit::new(task.description.as_deref().unwrap_or_default());
     st.edit_body.focused = true;
+    st.edit_of = Some(task.id);
     st.editors[1] = editor::Ui::default();
     if let Some(detail) = &mut st.detail {
         detail.editing = true;
@@ -395,7 +415,9 @@ pub fn start_edit(s: &mut App, tx: &mut Tx) {
 }
 
 pub fn cancel_edit(s: &mut App, tx: &mut Tx) {
-    if let Some(detail) = &mut state(s).detail {
+    let st = state(s);
+    st.edit_of = None;
+    if let Some(detail) = &mut st.detail {
         detail.editing = false;
     }
     tx.instant();

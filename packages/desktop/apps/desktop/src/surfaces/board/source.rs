@@ -390,7 +390,7 @@ fn apply(s: &mut App, msg: BgResult, tx: &mut Tx) -> bool {
                     if attached {
                         st.next_detail.set(0.0);
                         st.next_poll.set(0.0);
-                    } else if let Some(draft) = st.draft.as_mut() {
+                    } else if let Some(draft) = st.draft.as_mut().or(st.parked.as_mut()) {
                         draft.files.push(file);
                     }
                 }

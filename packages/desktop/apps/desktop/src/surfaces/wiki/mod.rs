@@ -12,6 +12,7 @@ mod page;
 mod phone;
 mod proposals;
 mod scan;
+pub mod screen;
 pub mod source;
 #[cfg(all(not(target_arch = "wasm32"), feature = "stories"))]
 pub(super) mod story;
@@ -261,6 +262,15 @@ impl State {
         self.deleted = Versions::Unread;
         self.next_poll.set(0.0);
     }
+
+    /// Selects page `slug`; one that could not be read is read again.
+    fn pick(&mut self, slug: &str) {
+        if self.selected.as_deref() != Some(slug) || self.page_missing {
+            self.selected = Some(slug.to_owned());
+            self.page = None;
+            self.page_missing = false;
+        }
+    }
 }
 
 pub(crate) static WIKI_STATE: Slot<State> = Slot::new();
@@ -353,10 +363,11 @@ fn return_to_list(s: &App, tx: &mut Tx) {
 /// Leaves the page, the editor, the earlier versions or the deleted pages for what they opened from.
 pub fn leave(s: &mut App, tx: &mut Tx) {
     let st = state(s);
+    // With the text goes a save still on its way: it is no longer this screen's.
+    if matches!(st.mode, Mode::Edit | Mode::New) {
+        st.form = Form::default();
+    }
     st.mode = st.mode.step(Event::Left);
-    st.form.error = None;
-    // A save still on its way is no longer this screen's.
-    st.form.saving = false;
     return_to_list(s, tx);
     tx.instant();
 }
@@ -366,12 +377,7 @@ pub fn select(s: &mut App, slug: &str, tx: &mut Tx) {
     let st = state(s);
     st.tab = Tab::Pages;
     st.mode = st.mode.step(Event::Picked);
-    // A page that could not be read is read again.
-    if st.selected.as_deref() != Some(slug) || st.page_missing {
-        st.selected = Some(slug.to_owned());
-        st.page = None;
-        st.page_missing = false;
-    }
+    st.pick(slug);
     tx.instant();
 }
 

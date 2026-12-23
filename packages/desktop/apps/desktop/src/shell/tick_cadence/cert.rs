@@ -43,6 +43,9 @@ struct HistoryKey {
     settings_pages_ver: u64,
     opening_ver: u64,
     nav_ver: u64,
+    /// The Board's and the Wiki's state, whose screens a web page's history keeps.
+    #[cfg(target_arch = "wasm32")]
+    screens_ver: (u64, u64),
 }
 
 /// Explicit pre-stream dock face state paired with a reusable buffer so active docks avoid
@@ -209,6 +212,11 @@ pub(crate) fn run_preamble(
             .map_or(0, Tracked::version),
         opening_ver: Tracked::version(&s.opening),
         nav_ver: Tracked::version(&s.nav),
+        #[cfg(target_arch = "wasm32")]
+        screens_ver: (
+            s.kernel.slots.try_tracked(&crate::surfaces::board::BOARD_STATE).map_or(0, Tracked::version),
+            s.kernel.slots.try_tracked(&crate::surfaces::wiki::WIKI_STATE).map_or(0, Tracked::version),
+        ),
     };
     if cache.history != Some(hkey) {
         s.sync_history();

@@ -288,6 +288,7 @@ fn store(st: &mut State, page: WikiPage, open: bool) {
     st.searched.clear();
     st.next_poll.set(0.0);
     if open {
+        st.form = super::Form::default();
         st.mode = st.mode.step(Event::Stored);
         st.selected = Some(page.info.slug.clone());
     }

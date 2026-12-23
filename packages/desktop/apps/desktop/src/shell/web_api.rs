@@ -117,11 +117,62 @@ pub fn set_inbox_wake(s: &mut App, wake: Waker) {
 pub fn terminal_flush() {
     crate::terminal::flush_persisted();
 }
-pub fn nav_index(s: &App) -> usize {
-    s.nav.index()
+/// Notes where the app is, and answers how often its history has changed.
+pub fn nav_revision(s: &mut App) -> u64 {
+    s.sync_history();
+    s.nav.revision()
 }
-pub fn navigate(s: &mut App, forward: bool, tx: &mut Tx) -> bool {
-    s.navigate(forward, tx)
+/// The id of the history's current entry.
+pub fn nav_current(s: &App) -> Option<u64> {
+    s.nav.current()
+}
+/// Whether the history still has entry `id`: a closed tab's is dropped.
+pub fn nav_has(s: &App, id: u64) -> bool {
+    s.nav.has(id)
+}
+pub fn navigate_to(s: &mut App, id: u64, tx: &mut Tx) -> bool {
+    s.navigate_to(id, tx)
+}
+/// Closes the menu, the question or the phone's drawer open over the page. False when there is none.
+pub fn close_over(s: &mut App, tx: &mut Tx) -> bool {
+    use crate::narrow::machine::{MoreEvent, TabsEvent};
+    use opencode_ui::popup::PopupHost as _;
+    if s.popup().is_open() {
+        opencode_ui::popup::dismiss(s, tx);
+        return true;
+    }
+    if s.kernel.slots.untracked(&crate::surfaces::wiki::WIKI_STATE).confirm_delete.is_some() {
+        crate::surfaces::wiki::cancel_delete(s, tx);
+        return true;
+    }
+    let (tabs, more) = (s.layout.narrow.tabs.is_open(), s.layout.narrow.more.is_open());
+    if tabs {
+        crate::narrow::tabs_drawer(s, TabsEvent::Close, tx);
+    }
+    if more {
+        crate::narrow::more_drawer(s, MoreEvent::Close, tx);
+    }
+    tabs || more
+}
+/// Opens the place an address's parameters name, as the entry before the current one or after it.
+pub fn navigate_beside(s: &mut App, param: impl Fn(&str) -> Option<String>, forward: bool, tx: &mut Tx) {
+    let place = crate::shell::nav::address::place(s, param);
+    s.navigate_beside(place, forward, tx);
+}
+/// Starts the app on the Board, the Wiki or Automations when the page's address names one. A
+/// session's opens through `--session`, and Settings over any of them.
+pub fn launch_at(s: &mut App, param: impl Fn(&str) -> Option<String>) {
+    let place = crate::shell::nav::address::place(s, param);
+    if matches!(place.route, Route::Board | Route::Wiki | Route::Automations) {
+        *s.route = place.route;
+        place.screen.show(s);
+    }
+}
+/// Every query parameter [`address_params`] may write.
+pub const ADDRESS_KEYS: [&str; 6] = crate::shell::nav::address::KEYS;
+/// The query parameters naming where the app is.
+pub fn address_params(s: &App) -> Vec<(&'static str, String)> {
+    crate::shell::nav::address::params(s)
 }
 pub fn settings_open(s: &App) -> bool {
     s.settings_open()
@@ -385,11 +436,4 @@ pub fn dismiss_touch_keyboard_tx(s: &mut App, tx: &mut Tx) -> bool {
         tx.blur();
     }
     changed || had_text_focus
-}
-
-pub fn active_session_id(s: &App) -> Option<&str> {
-    match &*s.route {
-        Route::Session { id, .. } => Some(id.as_str()),
-        _ => None,
-    }
 }

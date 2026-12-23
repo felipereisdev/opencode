@@ -16,6 +16,7 @@ use crate::App;
 use crate::surfaces::compact::{self, GUTTER, TOUCH};
 
 use super::editor::Field;
+use super::source::Fetch;
 use super::{BOARD_STATE, Detail, Tab};
 
 const TITLE: TextStyle = TextStyle::new(15.0, 560.0).lh(20.0).tracking(-0.06);
@@ -48,7 +49,7 @@ pub fn page(s: &App, p: &Pal, width: f32) -> El {
             .h_full()
             .child(header(s, p, None, false))
             .child(rule(p))
-            .child(col().w_full().padding(24.0).child(text(t!("board.detail.notFound")).font(BODY).color(p.muted)));
+            .child(col().w_full().padding(24.0).child(text(missing(st)).font(BODY).color(p.muted)));
     };
     let busy = st.busy.iter().any(|b| b == &task.id);
     // The content spans the whole page, less its padding.
@@ -233,6 +234,14 @@ fn summary(s: &App, p: &Pal, task: &TaskInfo, detail: &Detail) -> El {
     block.child(row().child(tabs))
 }
 
+/// What stands in for a task the list doesn't have: gone, or an address opened before the list came.
+fn missing(st: &super::State) -> &'static str {
+    match st.fetch {
+        Fetch::Idle | Fetch::Pending { .. } if st.tasks.is_empty() => t!("board.loading"),
+        _ => t!("board.detail.notFound"),
+    }
+}
+
 // Narrow page ---------------------------------------------------------------------------------
 
 fn narrow_page(s: &App, p: &Pal, width: f32) -> El {
@@ -240,7 +249,7 @@ fn narrow_page(s: &App, p: &Pal, width: f32) -> El {
     let Some(detail) = &st.detail else { return col() };
     let page = col().key("board-detail").w_full().h_full().min_h(0.0);
     let Some(task) = st.tasks.iter().find(|t| t.id == detail.id) else {
-        let gone = text(t!("board.detail.notFound")).font(BODY).color(p.muted).wrap();
+        let gone = text(missing(st)).font(BODY).color(p.muted).wrap();
         return page.child(narrow_bar(s, p, None, false, Vec::new())).child(col().w_full().padding(GUTTER).child(gone));
     };
     let busy = st.busy.iter().any(|b| b == &task.id);
