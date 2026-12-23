@@ -80,6 +80,7 @@ mod board_scenes {
         ("board-detail-attachments", story::setup_detail_attachments),
         ("board-settings", story::setup_settings),
         ("board-settings-project", story::setup_settings_project),
+        ("board-settings-autopilot", story::setup_settings_autopilot),
         ("board-settings-git-hosts-empty", story::setup_settings_git_hosts_empty),
         ("board-settings-git-hosts-one", story::setup_settings_git_hosts_one),
         ("board-settings-git-hosts-many", story::setup_settings_git_hosts_many),

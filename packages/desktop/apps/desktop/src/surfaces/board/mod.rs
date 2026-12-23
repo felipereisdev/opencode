@@ -185,17 +185,26 @@ pub struct Detail {
     pub uploading: usize,
 }
 
-/// Where the Settings › Board scroller should jump on the next tick (used by story scenes).
+/// Settings › Board's tab.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum SettingsScroll {
+pub enum SettingsTab {
+    /// The models the board's agents use.
     #[default]
-    Idle,
+    Models,
+    /// Jev, and what goes ahead without the person.
+    Autopilot,
+    /// The GitHub and GitLab hosts tasks publish to.
     GitHosts,
+}
+
+impl SettingsTab {
+    pub const ALL: [Self; 3] = [Self::Models, Self::Autopilot, Self::GitHosts];
 }
 
 /// Settings › Board as last read from the active server.
 #[derive(Default)]
 pub struct SettingsView {
+    pub tab: SettingsTab,
     pub value: Option<BoardSettings>,
     pub loading: bool,
     pub saving: bool,
@@ -208,7 +217,6 @@ pub struct SettingsView {
     pub wiki_saving: bool,
     pub wiki_failed: bool,
     pub git_hosts: git_hosts::State,
-    pub scroll: SettingsScroll,
 }
 
 /// One project's role-model overrides on Settings › Board.

@@ -2,7 +2,7 @@
 //! Models the list load and inline add/rename/replace-token/remove lifecycle as an explicit
 //! state machine (`step(&mut State, Event) -> Option<Effect>`).
 
-use opencode_feature_settings::{list, section as settings_section};
+use opencode_feature_settings::list;
 use opencode_i18n::t;
 use opencode_kit::model::{GitHostConnection, TaskHost};
 use opencode_ui::palette::{Pal, kit};
@@ -317,8 +317,8 @@ pub fn step(state: &mut State, event: Event) -> Option<Effect> {
     }
 }
 
-/// The Settings › Board › Git hosts section.
-pub fn section(s: &App, p: &Pal) -> El {
+/// Settings › Board › Git hosts, under its tab.
+pub fn panel(s: &App, p: &Pal) -> El {
     let k = &kit(p);
     let st = &s.kernel.slots.get(&BOARD_STATE).settings.git_hosts;
     let narrow = compact::on(s);
@@ -332,12 +332,12 @@ pub fn section(s: &App, p: &Pal) -> El {
         Load::Failed(err) => failed_card(p, err, narrow),
         Load::Loaded(connections) => loaded_body(p, connections, st, narrow),
     };
-    let content = col()
+    col()
+        .key("board-settings-git-hosts")
         .w_full()
         .gap(12.0)
         .child(text(t!("board.settings.gitHostsHint")).font(HINT).color(p.muted).w_full().wrap())
-        .child(body);
-    settings_section(p, t!("board.settings.gitHosts"), content).key("board-settings-git-hosts")
+        .child(body)
 }
 
 fn touch_h(el: El, narrow: bool) -> El {
