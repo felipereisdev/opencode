@@ -58,7 +58,7 @@ impl Repository {
 pub enum Editor {
     #[default]
     Closed,
-    Choosing { project: String, connection: String, repository: TextEdit, submit: Submit },
+    Choosing { project: String, connection: String, repository: Box<TextEdit>, submit: Submit },
     /// Going back to the repository behind `origin`.
     Clearing { project: String },
 }
@@ -146,7 +146,7 @@ pub fn step(state: &mut State, event: Event) -> Option<Effect> {
             }
             let current = state.repository(&project).and_then(Repository::current).cloned();
             let (connection, repository) = current.map_or((connection, TextEdit::default()), |now| (now.connection_id, TextEdit::new(&now.project)));
-            state.editor = Editor::Choosing { project, connection, repository, submit: Submit::Editing };
+            state.editor = Editor::Choosing { project, connection, repository: Box::new(repository), submit: Submit::Editing };
             None
         }
         Event::PickConnection(id) => {

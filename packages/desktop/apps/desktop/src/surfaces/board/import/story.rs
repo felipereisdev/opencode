@@ -155,7 +155,7 @@ pub(in crate::surfaces) fn setup_projects_choosing(s: &mut App) {
     setup_projects(s, hosts(), |project| Editor::Choosing {
         project,
         connection: "ghc_1".to_owned(),
-        repository: TextEdit::new("acme/lumen-upstream"),
+        repository: Box::new(TextEdit::new("acme/lumen-upstream")),
         submit: Submit::Error("acme/lumen-upstream was not found on GitHub, or the token cannot read it.".to_owned()),
     });
 }
@@ -164,7 +164,7 @@ pub(in crate::surfaces) fn setup_projects_no_hosts(s: &mut App) {
     setup_projects(s, Vec::new(), |project| Editor::Choosing {
         project,
         connection: String::new(),
-        repository: TextEdit::default(),
+        repository: Box::default(),
         submit: Submit::Editing,
     });
 }
