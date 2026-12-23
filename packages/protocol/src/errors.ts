@@ -361,8 +361,8 @@ export class TaskNotFoundError extends Schema.TaggedError<TaskNotFoundError>()(
   { httpApiStatus: 404 },
 ) {}
 
-export class GitLabConnectionNotFoundError extends Schema.TaggedError<GitLabConnectionNotFoundError>()(
-  "GitLabConnectionNotFoundError",
+export class GitHostConnectionNotFoundError extends Schema.TaggedError<GitHostConnectionNotFoundError>()(
+  "GitHostConnectionNotFoundError",
   {
     connectionID: Schema.String,
     message: Schema.String,

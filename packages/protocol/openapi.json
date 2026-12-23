@@ -16083,10 +16083,10 @@
         }
       }
     },
-    "/api/experimental/board/gitlab": {
+    "/api/experimental/board/git-host": {
       "get": {
         "tags": ["experimental"],
-        "operationId": "experimental.task.gitlab.list",
+        "operationId": "experimental.task.gitHost.list",
         "parameters": [],
         "security": [],
         "responses": {
@@ -16100,7 +16100,7 @@
                     "data": {
                       "type": "array",
                       "items": {
-                        "$ref": "#/components/schemas/Task.GitLabConnection"
+                        "$ref": "#/components/schemas/Task.GitHostConnection"
                       }
                     }
                   },
@@ -16131,22 +16131,22 @@
             }
           },
           "404": {
-            "description": "GitLabConnectionNotFoundError",
+            "description": "GitHostConnectionNotFoundError",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/GitLabConnectionNotFoundErrorEncoded"
+                  "$ref": "#/components/schemas/GitHostConnectionNotFoundErrorEncoded"
                 }
               }
             }
           }
         },
-        "description": "List saved GitLab instances for publishing board tasks. Experimental: may change without compatibility guarantees.",
-        "summary": "List GitLab connections"
+        "description": "List saved GitHub and GitLab hosts for board tasks. Experimental: may change without compatibility guarantees.",
+        "summary": "List git host connections"
       },
       "post": {
         "tags": ["experimental"],
-        "operationId": "experimental.task.gitlab.create",
+        "operationId": "experimental.task.gitHost.create",
         "parameters": [],
         "security": [],
         "responses": {
@@ -16158,7 +16158,7 @@
                   "type": "object",
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/Task.GitLabConnection"
+                      "$ref": "#/components/schemas/Task.GitHostConnection"
                     }
                   },
                   "required": ["data"],
@@ -16188,23 +16188,23 @@
             }
           },
           "404": {
-            "description": "GitLabConnectionNotFoundError",
+            "description": "GitHostConnectionNotFoundError",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/GitLabConnectionNotFoundErrorEncoded"
+                  "$ref": "#/components/schemas/GitHostConnectionNotFoundErrorEncoded"
                 }
               }
             }
           }
         },
-        "description": "Test a personal access token against a GitLab instance and save the connection. The token is never returned. Experimental: may change without compatibility guarantees.",
-        "summary": "Add GitLab connection",
+        "description": "Test a personal access token against a GitHub or GitLab host and save the connection. The token is never returned. Experimental: may change without compatibility guarantees.",
+        "summary": "Add git host connection",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Task.GitLabConnectionCreatePayload"
+                "$ref": "#/components/schemas/Task.GitHostConnectionCreatePayload"
               }
             }
           },
@@ -16212,16 +16212,16 @@
         }
       }
     },
-    "/api/experimental/board/gitlab/{connectionID}": {
+    "/api/experimental/board/git-host/{connectionID}": {
       "patch": {
         "tags": ["experimental"],
-        "operationId": "experimental.task.gitlab.update",
+        "operationId": "experimental.task.gitHost.update",
         "parameters": [
           {
             "name": "connectionID",
             "in": "path",
             "schema": {
-              "$ref": "#/components/schemas/Task.GitLabConnectionID"
+              "$ref": "#/components/schemas/Task.GitHostConnectionID"
             },
             "required": true
           }
@@ -16236,7 +16236,7 @@
                   "type": "object",
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/Task.GitLabConnection"
+                      "$ref": "#/components/schemas/Task.GitHostConnection"
                     }
                   },
                   "required": ["data"],
@@ -16266,23 +16266,23 @@
             }
           },
           "404": {
-            "description": "GitLabConnectionNotFoundError",
+            "description": "GitHostConnectionNotFoundError",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/GitLabConnectionNotFoundErrorEncoded"
+                  "$ref": "#/components/schemas/GitHostConnectionNotFoundErrorEncoded"
                 }
               }
             }
           }
         },
-        "description": "Rename a GitLab connection or replace its token after verifying it. Experimental: may change without compatibility guarantees.",
-        "summary": "Update GitLab connection",
+        "description": "Rename a git host connection or replace its token after verifying it. Experimental: may change without compatibility guarantees.",
+        "summary": "Update git host connection",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Task.GitLabConnectionUpdatePayload"
+                "$ref": "#/components/schemas/Task.GitHostConnectionUpdatePayload"
               }
             }
           },
@@ -16291,13 +16291,13 @@
       },
       "delete": {
         "tags": ["experimental"],
-        "operationId": "experimental.task.gitlab.delete",
+        "operationId": "experimental.task.gitHost.delete",
         "parameters": [
           {
             "name": "connectionID",
             "in": "path",
             "schema": {
-              "$ref": "#/components/schemas/Task.GitLabConnectionID"
+              "$ref": "#/components/schemas/Task.GitHostConnectionID"
             },
             "required": true
           }
@@ -16328,18 +16328,18 @@
             }
           },
           "404": {
-            "description": "GitLabConnectionNotFoundError",
+            "description": "GitHostConnectionNotFoundError",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/GitLabConnectionNotFoundErrorEncoded"
+                  "$ref": "#/components/schemas/GitHostConnectionNotFoundErrorEncoded"
                 }
               }
             }
           }
         },
-        "description": "Remove a saved GitLab connection and its token. Experimental: may change without compatibility guarantees.",
-        "summary": "Remove GitLab connection"
+        "description": "Remove a saved git host connection and its token. Experimental: may change without compatibility guarantees.",
+        "summary": "Remove git host connection"
       }
     },
     "/api/experimental/wiki/settings": {
@@ -27883,12 +27883,12 @@
         "required": ["data"],
         "additionalProperties": false
       },
-      "GitLabConnectionNotFoundErrorEncoded": {
+      "GitHostConnectionNotFoundErrorEncoded": {
         "type": "object",
         "properties": {
           "_tag": {
             "type": "string",
-            "enum": ["GitLabConnectionNotFoundError"]
+            "enum": ["GitHostConnectionNotFoundError"]
           },
           "connectionID": {
             "type": "string"
@@ -35195,11 +35195,14 @@
         "required": ["state"],
         "additionalProperties": false
       },
-      "Task.GitLabConnection": {
+      "Task.GitHostConnection": {
         "type": "object",
         "properties": {
           "id": {
-            "$ref": "#/components/schemas/Task.GitLabConnectionID"
+            "$ref": "#/components/schemas/Task.GitHostConnectionID"
+          },
+          "provider": {
+            "$ref": "#/components/schemas/Task.Host"
           },
           "name": {
             "type": "string"
@@ -35224,12 +35227,15 @@
             "additionalProperties": false
           }
         },
-        "required": ["id", "name", "url", "username", "time"],
+        "required": ["id", "provider", "name", "url", "username", "time"],
         "additionalProperties": false
       },
-      "Task.GitLabConnectionCreatePayload": {
+      "Task.GitHostConnectionCreatePayload": {
         "type": "object",
         "properties": {
+          "provider": {
+            "$ref": "#/components/schemas/Task.Host"
+          },
           "name": {
             "type": "string",
             "minLength": 1
@@ -35243,14 +35249,14 @@
             "minLength": 1
           }
         },
-        "required": ["name", "url", "token"],
+        "required": ["provider", "name", "url", "token"],
         "additionalProperties": false
       },
-      "Task.GitLabConnectionID": {
+      "Task.GitHostConnectionID": {
         "type": "string",
-        "pattern": "^glc_"
+        "pattern": "^ghc_"
       },
-      "Task.GitLabConnectionUpdatePayload": {
+      "Task.GitHostConnectionUpdatePayload": {
         "type": "object",
         "properties": {
           "name": {

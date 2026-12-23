@@ -9,7 +9,7 @@
 mod card;
 mod detail;
 pub mod editor;
-pub mod gitlab;
+pub mod git_hosts;
 mod kind;
 mod modal;
 mod models;
@@ -190,7 +190,7 @@ pub struct Detail {
 pub enum SettingsScroll {
     #[default]
     Idle,
-    GitLab,
+    GitHosts,
 }
 
 /// Settings › Board as last read from the active server.
@@ -207,7 +207,7 @@ pub struct SettingsView {
     pub wiki_loading: bool,
     pub wiki_saving: bool,
     pub wiki_failed: bool,
-    pub gitlab: gitlab::State,
+    pub git_hosts: git_hosts::State,
     pub scroll: SettingsScroll,
 }
 

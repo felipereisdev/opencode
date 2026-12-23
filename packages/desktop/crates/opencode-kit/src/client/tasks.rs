@@ -3,7 +3,7 @@
 use serde_json::{Value, json};
 
 use super::{Server, encode_component};
-use crate::model::{self, BoardSettings, GitLabConnection, ModelRef, ProjectSettings, TaskAttachment, TaskComment, TaskInfo, TaskKind, WikiSettings};
+use crate::model::{self, BoardSettings, GitHostConnection, ModelRef, ProjectSettings, TaskAttachment, TaskComment, TaskHost, TaskInfo, TaskKind, WikiSettings};
 use crate::wire_error::{WireError, WireKind};
 
 /// Outcome of listing tasks on a server that may not offer the board.
@@ -227,34 +227,34 @@ impl Server {
         self.write("DELETE", &path, None).await.map(|_| ())
     }
 
-    /// `GET /api/experimental/board/gitlab` (`experimental.task.gitlab.list`).
-    pub async fn gitlab_connections(&self) -> Result<Vec<GitLabConnection>, WireError> {
-        self.get("/api/experimental/board/gitlab").await.map(|v| model::parse_gitlab_connections(&v))
+    /// `GET /api/experimental/board/git-host` (`experimental.task.gitHost.list`).
+    pub async fn git_host_connections(&self) -> Result<Vec<GitHostConnection>, WireError> {
+        self.get("/api/experimental/board/git-host").await.map(|v| model::parse_git_host_connections(&v))
     }
 
-    /// `POST /api/experimental/board/gitlab` (`experimental.task.gitlab.create`): tests the token
-    /// against the GitLab instance before saving.
-    pub async fn create_gitlab_connection(&self, name: &str, url: &str, token: &str) -> Result<GitLabConnection, WireError> {
-        let body = json!({ "name": name, "url": url, "token": token });
+    /// `POST /api/experimental/board/git-host` (`experimental.task.gitHost.create`): tests the token
+    /// against the GitHub or GitLab host before saving.
+    pub async fn create_git_host_connection(&self, provider: TaskHost, name: &str, url: &str, token: &str) -> Result<GitHostConnection, WireError> {
+        let body = json!({ "provider": provider.key(), "name": name, "url": url, "token": token });
         let value = self
-            .write_within("POST", "/api/experimental/board/gitlab", Some(body), std::time::Duration::from_secs(30))
+            .write_within("POST", "/api/experimental/board/git-host", Some(body), std::time::Duration::from_secs(30))
             .await?;
-        model::parse_gitlab_connection(&value)
-            .ok_or_else(|| WireError::new("POST", "/api/experimental/board/gitlab", WireKind::Shape("missing gitlab connection".into())))
+        model::parse_git_host_connection(&value)
+            .ok_or_else(|| WireError::new("POST", "/api/experimental/board/git-host", WireKind::Shape("missing git host connection".into())))
     }
 
-    /// `PATCH /api/experimental/board/gitlab/:id` (`experimental.task.gitlab.update`): renames the
+    /// `PATCH /api/experimental/board/git-host/:id` (`experimental.task.gitHost.update`): renames the
     /// connection or replaces its token after verifying it.
-    pub async fn update_gitlab_connection(&self, id: &str, changes: Value) -> Result<GitLabConnection, WireError> {
-        let path = format!("/api/experimental/board/gitlab/{}", encode_component(id));
+    pub async fn update_git_host_connection(&self, id: &str, changes: Value) -> Result<GitHostConnection, WireError> {
+        let path = format!("/api/experimental/board/git-host/{}", encode_component(id));
         let value = self.write_within("PATCH", &path, Some(changes), std::time::Duration::from_secs(30)).await?;
-        model::parse_gitlab_connection(&value)
-            .ok_or_else(|| WireError::new("PATCH", &path, WireKind::Shape("missing gitlab connection".into())))
+        model::parse_git_host_connection(&value)
+            .ok_or_else(|| WireError::new("PATCH", &path, WireKind::Shape("missing git host connection".into())))
     }
 
-    /// `DELETE /api/experimental/board/gitlab/:id` (`experimental.task.gitlab.delete`, 204).
-    pub async fn delete_gitlab_connection(&self, id: &str) -> Result<(), WireError> {
-        let path = format!("/api/experimental/board/gitlab/{}", encode_component(id));
+    /// `DELETE /api/experimental/board/git-host/:id` (`experimental.task.gitHost.delete`, 204).
+    pub async fn delete_git_host_connection(&self, id: &str) -> Result<(), WireError> {
+        let path = format!("/api/experimental/board/git-host/{}", encode_component(id));
         self.write("DELETE", &path, None).await.map(|_| ())
     }
 }

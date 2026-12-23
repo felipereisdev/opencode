@@ -371,34 +371,36 @@ export const ProjectSettingsInput = Schema.Struct({
 }).annotate({ identifier: "Task.ProjectSettingsInput" })
 export interface ProjectSettingsInput extends Schema.Schema.Type<typeof ProjectSettingsInput> {}
 
-export const GitLabConnectionID = Schema.String.check(Schema.isStartingWith("glc_")).pipe(
-  Schema.brand("Task.GitLabConnectionID"),
-  Schema.annotate({ identifier: "Task.GitLabConnectionID" }),
+export const GitHostConnectionID = Schema.String.check(Schema.isStartingWith("ghc_")).pipe(
+  Schema.brand("Task.GitHostConnectionID"),
+  Schema.annotate({ identifier: "Task.GitHostConnectionID" }),
   statics((schema) => ({
-    create: () => schema.make("glc_" + ascending()),
+    create: () => schema.make("ghc_" + ascending()),
   })),
 )
-export type GitLabConnectionID = typeof GitLabConnectionID.Type
+export type GitHostConnectionID = typeof GitHostConnectionID.Type
 
-/** A saved GitLab instance connection for publishing board tasks. The token is never returned. */
-export const GitLabConnection = Schema.Struct({
-  id: GitLabConnectionID,
+/** A saved GitHub or GitLab host connection for board tasks. The token is never returned. */
+export const GitHostConnection = Schema.Struct({
+  id: GitHostConnectionID,
+  provider: Host,
   name: Schema.String,
   url: Schema.String,
   username: Schema.String,
   time: Schema.Struct({ created: DateTimeUtcFromMillis, updated: DateTimeUtcFromMillis }),
-}).annotate({ identifier: "Task.GitLabConnection" })
-export interface GitLabConnection extends Schema.Schema.Type<typeof GitLabConnection> {}
+}).annotate({ identifier: "Task.GitHostConnection" })
+export interface GitHostConnection extends Schema.Schema.Type<typeof GitHostConnection> {}
 
-export const GitLabConnectionCreateInput = Schema.Struct({
+export const GitHostConnectionCreateInput = Schema.Struct({
+  provider: Host,
   name: Schema.String.check(Schema.isMinLength(1)),
   url: Schema.String.check(Schema.isMinLength(1)),
   token: Schema.String.check(Schema.isMinLength(1)),
-}).annotate({ identifier: "Task.GitLabConnectionCreateInput" })
-export interface GitLabConnectionCreateInput extends Schema.Schema.Type<typeof GitLabConnectionCreateInput> {}
+}).annotate({ identifier: "Task.GitHostConnectionCreateInput" })
+export interface GitHostConnectionCreateInput extends Schema.Schema.Type<typeof GitHostConnectionCreateInput> {}
 
-export const GitLabConnectionUpdateInput = Schema.Struct({
+export const GitHostConnectionUpdateInput = Schema.Struct({
   name: Schema.String.check(Schema.isMinLength(1)).pipe(optional),
   token: Schema.String.check(Schema.isMinLength(1)).pipe(optional),
-}).annotate({ identifier: "Task.GitLabConnectionUpdateInput" })
-export interface GitLabConnectionUpdateInput extends Schema.Schema.Type<typeof GitLabConnectionUpdateInput> {}
+}).annotate({ identifier: "Task.GitHostConnectionUpdateInput" })
+export interface GitHostConnectionUpdateInput extends Schema.Schema.Type<typeof GitHostConnectionUpdateInput> {}

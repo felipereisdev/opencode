@@ -77,7 +77,7 @@ pub fn page(s: &App, p: &Pal) -> (String, String, El, Option<El>) {
         .gap(32.0)
         .child(models(s, p, value))
         .child(autopilot(s, p, value))
-        .child(super::gitlab::section(s, p));
+        .child(super::git_hosts::section(s, p));
     (title, description, body, None)
 }
 

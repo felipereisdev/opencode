@@ -222,15 +222,15 @@ impl Client {
     endpoint!(" `GET /api/experimental/board/project/:projectID/settings` (`task.projectSettings.get`)", experimental_task_project_settings_get, experimental_task_project_settings_get_call, data, ExperimentalTaskProjectSettingsGetOutput, input: ExperimentalTaskProjectSettingsGetInput);
     endpoint!(" `PATCH /api/experimental/board/project/:projectID/settings` (`task.projectSettings.update`)", experimental_task_project_settings_update, experimental_task_project_settings_update_call, data, ExperimentalTaskProjectSettingsUpdateOutput, input: ExperimentalTaskProjectSettingsUpdateInput);
     endpoint!(
-        " `GET /api/experimental/board/gitlab` (`task.gitlab.list`)",
-        experimental_task_gitlab_list,
-        experimental_task_gitlab_list_call,
+        " `GET /api/experimental/board/git-host` (`task.gitHost.list`)",
+        experimental_task_git_host_list,
+        experimental_task_git_host_list_call,
         data,
-        ExperimentalTaskGitlabListOutput
+        ExperimentalTaskGitHostListOutput
     );
-    endpoint!(" `POST /api/experimental/board/gitlab` (`task.gitlab.create`)", experimental_task_gitlab_create, experimental_task_gitlab_create_call, data, ExperimentalTaskGitlabCreateOutput, input: ExperimentalTaskGitlabCreateInput);
-    endpoint!(" `PATCH /api/experimental/board/gitlab/:connectionID` (`task.gitlab.update`)", experimental_task_gitlab_update, experimental_task_gitlab_update_call, data, ExperimentalTaskGitlabUpdateOutput, input: ExperimentalTaskGitlabUpdateInput);
-    endpoint!(" `DELETE /api/experimental/board/gitlab/:connectionID` (`task.gitlab.delete`)", experimental_task_gitlab_delete, experimental_task_gitlab_delete_call, empty, (), input: ExperimentalTaskGitlabDeleteInput);
+    endpoint!(" `POST /api/experimental/board/git-host` (`task.gitHost.create`)", experimental_task_git_host_create, experimental_task_git_host_create_call, data, ExperimentalTaskGitHostCreateOutput, input: ExperimentalTaskGitHostCreateInput);
+    endpoint!(" `PATCH /api/experimental/board/git-host/:connectionID` (`task.gitHost.update`)", experimental_task_git_host_update, experimental_task_git_host_update_call, data, ExperimentalTaskGitHostUpdateOutput, input: ExperimentalTaskGitHostUpdateInput);
+    endpoint!(" `DELETE /api/experimental/board/git-host/:connectionID` (`task.gitHost.delete`)", experimental_task_git_host_delete, experimental_task_git_host_delete_call, empty, (), input: ExperimentalTaskGitHostDeleteInput);
     endpoint!(
         " `GET /api/experimental/wiki/settings` (`wiki.settings.get`)",
         experimental_wiki_settings_get,

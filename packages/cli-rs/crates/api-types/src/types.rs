@@ -12974,46 +12974,48 @@ pub struct ExperimentalTaskProjectSettingsUpdateInput {
 /// Output of `Client::experimental_task_project_settings_update`.
 pub type ExperimentalTaskProjectSettingsUpdateOutput = TaskProjectSettings;
 
-string_type!(TaskGitLabConnectionID, "`Task.GitLabConnectionID`");
+string_type!(TaskGitHostConnectionID, "`Task.GitHostConnectionID`");
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
-pub struct TaskGitLabConnection {
-    pub id: TaskGitLabConnectionID,
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TaskGitHostConnection {
+    pub id: TaskGitHostConnectionID,
+    pub provider: TaskHost,
     pub name: String,
     pub url: String,
     pub username: String,
     pub time: BlobImageTime,
 }
 
-/// Output of `Client::experimental_task_gitlab_list`.
-pub type ExperimentalTaskGitlabListOutput = Vec<TaskGitLabConnection>;
+/// Output of `Client::experimental_task_git_host_list`.
+pub type ExperimentalTaskGitHostListOutput = Vec<TaskGitHostConnection>;
 
-/// Input of `Client::experimental_task_gitlab_create`.
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct ExperimentalTaskGitlabCreateInput {
+/// Input of `Client::experimental_task_git_host_create`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ExperimentalTaskGitHostCreateInput {
+    pub provider: TaskHost,
     pub name: String,
     pub url: String,
     pub token: String,
 }
 
-/// Output of `Client::experimental_task_gitlab_create`.
-pub type ExperimentalTaskGitlabCreateOutput = TaskGitLabConnection;
+/// Output of `Client::experimental_task_git_host_create`.
+pub type ExperimentalTaskGitHostCreateOutput = TaskGitHostConnection;
 
-/// Input of `Client::experimental_task_gitlab_update`.
+/// Input of `Client::experimental_task_git_host_update`.
 #[derive(Debug, Clone, PartialEq, Default)]
-pub struct ExperimentalTaskGitlabUpdateInput {
-    pub connection_id: TaskGitLabConnectionID,
+pub struct ExperimentalTaskGitHostUpdateInput {
+    pub connection_id: TaskGitHostConnectionID,
     pub name: Option<String>,
     pub token: Option<String>,
 }
 
-/// Output of `Client::experimental_task_gitlab_update`.
-pub type ExperimentalTaskGitlabUpdateOutput = TaskGitLabConnection;
+/// Output of `Client::experimental_task_git_host_update`.
+pub type ExperimentalTaskGitHostUpdateOutput = TaskGitHostConnection;
 
-/// Input of `Client::experimental_task_gitlab_delete`.
+/// Input of `Client::experimental_task_git_host_delete`.
 #[derive(Debug, Clone, PartialEq, Default)]
-pub struct ExperimentalTaskGitlabDeleteInput {
-    pub connection_id: TaskGitLabConnectionID,
+pub struct ExperimentalTaskGitHostDeleteInput {
+    pub connection_id: TaskGitHostConnectionID,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
@@ -16621,7 +16623,7 @@ impl crate::TaggedError for TaskNotFoundError {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
-pub struct GitLabConnectionNotFoundError {
+pub struct GitHostConnectionNotFoundError {
     #[serde(rename = "_tag")]
     pub tag: String,
     #[serde(rename = "connectionID")]
@@ -16629,8 +16631,8 @@ pub struct GitLabConnectionNotFoundError {
     pub message: String,
 }
 
-impl crate::TaggedError for GitLabConnectionNotFoundError {
-    const TAG: &'static str = "GitLabConnectionNotFoundError";
+impl crate::TaggedError for GitHostConnectionNotFoundError {
+    const TAG: &'static str = "GitHostConnectionNotFoundError";
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]

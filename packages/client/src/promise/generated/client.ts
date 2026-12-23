@@ -331,13 +331,13 @@ import type {
   ExperimentalTaskProjectSettingsGetOutput,
   ExperimentalTaskProjectSettingsUpdateInput,
   ExperimentalTaskProjectSettingsUpdateOutput,
-  ExperimentalTaskGitlabListOutput,
-  ExperimentalTaskGitlabCreateInput,
-  ExperimentalTaskGitlabCreateOutput,
-  ExperimentalTaskGitlabUpdateInput,
-  ExperimentalTaskGitlabUpdateOutput,
-  ExperimentalTaskGitlabDeleteInput,
-  ExperimentalTaskGitlabDeleteOutput,
+  ExperimentalTaskGitHostListOutput,
+  ExperimentalTaskGitHostCreateInput,
+  ExperimentalTaskGitHostCreateOutput,
+  ExperimentalTaskGitHostUpdateInput,
+  ExperimentalTaskGitHostUpdateOutput,
+  ExperimentalTaskGitHostDeleteInput,
+  ExperimentalTaskGitHostDeleteOutput,
   ExperimentalWikiSettingsGetOutput,
   ExperimentalWikiSettingsUpdateInput,
   ExperimentalWikiSettingsUpdateOutput,
@@ -2306,35 +2306,35 @@ export function make(options: ClientOptions) {
               requestOptions,
             ).then((value) => value.data),
         },
-        gitlab: {
+        gitHost: {
           list: (requestOptions?: RequestOptions) =>
-            request<{ readonly data: ExperimentalTaskGitlabListOutput }>(
+            request<{ readonly data: ExperimentalTaskGitHostListOutput }>(
               {
                 method: "GET",
-                path: `/api/experimental/board/gitlab`,
+                path: `/api/experimental/board/git-host`,
                 successStatus: 200,
                 declaredStatuses: [400, 401, 404],
                 empty: false,
               },
               requestOptions,
             ).then((value) => value.data),
-          create: (input: ExperimentalTaskGitlabCreateInput, requestOptions?: RequestOptions) =>
-            request<{ readonly data: ExperimentalTaskGitlabCreateOutput }>(
+          create: (input: ExperimentalTaskGitHostCreateInput, requestOptions?: RequestOptions) =>
+            request<{ readonly data: ExperimentalTaskGitHostCreateOutput }>(
               {
                 method: "POST",
-                path: `/api/experimental/board/gitlab`,
-                body: { name: input["name"], url: input["url"], token: input["token"] },
+                path: `/api/experimental/board/git-host`,
+                body: { provider: input["provider"], name: input["name"], url: input["url"], token: input["token"] },
                 successStatus: 200,
                 declaredStatuses: [400, 401, 404],
                 empty: false,
               },
               requestOptions,
             ).then((value) => value.data),
-          update: (input: ExperimentalTaskGitlabUpdateInput, requestOptions?: RequestOptions) =>
-            request<{ readonly data: ExperimentalTaskGitlabUpdateOutput }>(
+          update: (input: ExperimentalTaskGitHostUpdateInput, requestOptions?: RequestOptions) =>
+            request<{ readonly data: ExperimentalTaskGitHostUpdateOutput }>(
               {
                 method: "PATCH",
-                path: `/api/experimental/board/gitlab/${encodeURIComponent(input.connectionID)}`,
+                path: `/api/experimental/board/git-host/${encodeURIComponent(input.connectionID)}`,
                 body: { name: input["name"], token: input["token"] },
                 successStatus: 200,
                 declaredStatuses: [400, 401, 404],
@@ -2342,11 +2342,11 @@ export function make(options: ClientOptions) {
               },
               requestOptions,
             ).then((value) => value.data),
-          delete: (input: ExperimentalTaskGitlabDeleteInput, requestOptions?: RequestOptions) =>
-            request<ExperimentalTaskGitlabDeleteOutput>(
+          delete: (input: ExperimentalTaskGitHostDeleteInput, requestOptions?: RequestOptions) =>
+            request<ExperimentalTaskGitHostDeleteOutput>(
               {
                 method: "DELETE",
-                path: `/api/experimental/board/gitlab/${encodeURIComponent(input.connectionID)}`,
+                path: `/api/experimental/board/git-host/${encodeURIComponent(input.connectionID)}`,
                 successStatus: 204,
                 declaredStatuses: [400, 401, 404],
                 empty: true,

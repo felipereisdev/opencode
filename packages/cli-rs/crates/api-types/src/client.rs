@@ -2162,29 +2162,30 @@ pub fn experimental_task_project_settings_update(
     call
 }
 
-/// `GET /api/experimental/board/gitlab` (`task.gitlab.list`)
-pub fn experimental_task_gitlab_list() -> Call<ExperimentalTaskGitlabListOutput> {
-    Call::new("GET", "/api/experimental/board/gitlab".to_owned(), Reply::Data, 200, &[400, 401, 404])
+/// `GET /api/experimental/board/git-host` (`task.gitHost.list`)
+pub fn experimental_task_git_host_list() -> Call<ExperimentalTaskGitHostListOutput> {
+    Call::new("GET", "/api/experimental/board/git-host".to_owned(), Reply::Data, 200, &[400, 401, 404])
 }
 
-/// `POST /api/experimental/board/gitlab` (`task.gitlab.create`)
-pub fn experimental_task_gitlab_create(
-    input: &ExperimentalTaskGitlabCreateInput,
-) -> Call<ExperimentalTaskGitlabCreateOutput> {
-    let mut call = Call::new("POST", "/api/experimental/board/gitlab".to_owned(), Reply::Data, 200, &[400, 401, 404]);
+/// `POST /api/experimental/board/git-host` (`task.gitHost.create`)
+pub fn experimental_task_git_host_create(
+    input: &ExperimentalTaskGitHostCreateInput,
+) -> Call<ExperimentalTaskGitHostCreateOutput> {
+    let mut call = Call::new("POST", "/api/experimental/board/git-host".to_owned(), Reply::Data, 200, &[400, 401, 404]);
     call.object();
+    call.field("provider", &input.provider);
     call.field("name", &input.name);
     call.field("url", &input.url);
     call.field("token", &input.token);
     call
 }
 
-/// `PATCH /api/experimental/board/gitlab/:connectionID` (`task.gitlab.update`)
-pub fn experimental_task_gitlab_update(
-    input: &ExperimentalTaskGitlabUpdateInput,
-) -> Call<ExperimentalTaskGitlabUpdateOutput> {
+/// `PATCH /api/experimental/board/git-host/:connectionID` (`task.gitHost.update`)
+pub fn experimental_task_git_host_update(
+    input: &ExperimentalTaskGitHostUpdateInput,
+) -> Call<ExperimentalTaskGitHostUpdateOutput> {
     let mut call = Call::new("PATCH", String::new(), Reply::Data, 200, &[400, 401, 404]);
-    call.path = format!("/api/experimental/board/gitlab/{}", call.param(&input.connection_id));
+    call.path = format!("/api/experimental/board/git-host/{}", call.param(&input.connection_id));
     call.object();
     if let Some(value) = &input.name {
         call.field("name", value);
@@ -2195,10 +2196,10 @@ pub fn experimental_task_gitlab_update(
     call
 }
 
-/// `DELETE /api/experimental/board/gitlab/:connectionID` (`task.gitlab.delete`)
-pub fn experimental_task_gitlab_delete(input: &ExperimentalTaskGitlabDeleteInput) -> Call<()> {
+/// `DELETE /api/experimental/board/git-host/:connectionID` (`task.gitHost.delete`)
+pub fn experimental_task_git_host_delete(input: &ExperimentalTaskGitHostDeleteInput) -> Call<()> {
     let mut call = Call::new("DELETE", String::new(), Reply::Empty, 204, &[400, 401, 404]);
-    call.path = format!("/api/experimental/board/gitlab/{}", call.param(&input.connection_id));
+    call.path = format!("/api/experimental/board/git-host/{}", call.param(&input.connection_id));
     call
 }
 
@@ -4181,25 +4182,26 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
             })
             .cast())
         })()),
-        "experimental.task.gitlab.list" => Some((|| Ok(experimental_task_gitlab_list().cast()))()),
-        "experimental.task.gitlab.create" => Some((|| {
-            Ok(experimental_task_gitlab_create(&ExperimentalTaskGitlabCreateInput {
+        "experimental.task.gitHost.list" => Some((|| Ok(experimental_task_git_host_list().cast()))()),
+        "experimental.task.gitHost.create" => Some((|| {
+            Ok(experimental_task_git_host_create(&ExperimentalTaskGitHostCreateInput {
+                provider: field(input, "provider")?,
                 name: field(input, "name")?,
                 url: field(input, "url")?,
                 token: field(input, "token")?,
             })
             .cast())
         })()),
-        "experimental.task.gitlab.update" => Some((|| {
-            Ok(experimental_task_gitlab_update(&ExperimentalTaskGitlabUpdateInput {
+        "experimental.task.gitHost.update" => Some((|| {
+            Ok(experimental_task_git_host_update(&ExperimentalTaskGitHostUpdateInput {
                 connection_id: field(input, "connectionID")?,
                 name: field(input, "name")?,
                 token: field(input, "token")?,
             })
             .cast())
         })()),
-        "experimental.task.gitlab.delete" => Some((|| {
-            Ok(experimental_task_gitlab_delete(&ExperimentalTaskGitlabDeleteInput {
+        "experimental.task.gitHost.delete" => Some((|| {
+            Ok(experimental_task_git_host_delete(&ExperimentalTaskGitHostDeleteInput {
                 connection_id: field(input, "connectionID")?,
             })
             .cast())

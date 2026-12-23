@@ -1,7 +1,9 @@
 export * as PullRequestHost from "./pull-request.js"
 
 import { Effect, Option, Schema } from "effect"
+import { HttpClient } from "effect/http"
 import type { Task } from "@opencode/schema/task"
+import { GitHub } from "../git-host/github.js"
 
 export class ReadError extends Schema.TaggedError<ReadError>()("Task.PullRequestReadError", {
   reason: Schema.String,
@@ -52,14 +54,7 @@ export interface FailureLog {
   readonly log: string
 }
 
-export type Exec = (
-  cwd: string,
-  command: string,
-  args: ReadonlyArray<string>,
-) => Effect.Effect<string, { readonly message: string }>
-
 export interface Reader {
-  readonly handles: (url: string) => boolean
   readonly read: (ref: Ref) => Effect.Effect<Snapshot, ReadError>
   readonly failureLogs: (
     ref: Ref,
@@ -69,94 +64,21 @@ export interface Reader {
   readonly baseFailingChecks: (ref: Ref, baseBranch: string) => Effect.Effect<ReadonlySet<string>, ReadError>
 }
 
+export interface GitHubReaderConfig {
+  readonly connectionUrl: string
+  readonly token: string
+  readonly projectPath: string
+  readonly number: number
+  readonly http: HttpClient.HttpClient
+}
+
 const DEFAULT_MAX_LOG_BYTES = 12_000
 const PER_CHECK_LOG_BYTES = 4_096
 const TRUNCATED_PREFIX = "[... truncated ...]\n"
 const TRUSTED_ASSOCIATIONS = new Set(["OWNER", "MEMBER", "COLLABORATOR"])
 const PASSING_CONCLUSIONS = new Set(["SUCCESS", "NEUTRAL"])
-const GITHUB_PULL_PATH = /^\/([^/]+)\/([^/]+)\/pull\/(\d+)(?:\/|$)/
 const GITHUB_JOB_URL = /\/actions\/runs\/(\d+)\/job\/(\d+)/
 const GITHUB_RUN_URL = /\/actions\/runs\/(\d+)/
-
-const parseGithubPullUrl = (url: string) => {
-  const parsed = URL.parse(url)
-  if (!parsed) return undefined
-  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return undefined
-  if (parsed.hostname !== "github.com" && parsed.hostname !== "www.github.com") return undefined
-  const match = parsed.pathname.match(GITHUB_PULL_PATH)
-  if (!match) return undefined
-  return { owner: match[1]!, repo: match[2]!, number: Number(match[3]!) }
-}
-
-const GhCheckItem = Schema.Struct({
-  __typename: Schema.NullOr(Schema.String).pipe(Schema.optionalKey),
-  id: Schema.NullOr(Schema.String).pipe(Schema.optionalKey),
-  databaseId: Schema.NullOr(Schema.Union([Schema.Number, Schema.String])).pipe(Schema.optionalKey),
-  name: Schema.NullOr(Schema.String).pipe(Schema.optionalKey),
-  status: Schema.NullOr(Schema.String).pipe(Schema.optionalKey),
-  conclusion: Schema.NullOr(Schema.String).pipe(Schema.optionalKey),
-  detailsUrl: Schema.NullOr(Schema.String).pipe(Schema.optionalKey),
-  context: Schema.NullOr(Schema.String).pipe(Schema.optionalKey),
-  state: Schema.NullOr(Schema.String).pipe(Schema.optionalKey),
-  targetUrl: Schema.NullOr(Schema.String).pipe(Schema.optionalKey),
-})
-
-const GhReviewItem = Schema.Struct({
-  id: Schema.NullOr(Schema.String).pipe(Schema.optionalKey),
-  author: Schema.NullOr(
-    Schema.Struct({
-      login: Schema.NullOr(Schema.String).pipe(Schema.optionalKey),
-    }),
-  ).pipe(Schema.optionalKey),
-  authorAssociation: Schema.NullOr(Schema.String).pipe(Schema.optionalKey),
-  state: Schema.NullOr(Schema.String).pipe(Schema.optionalKey),
-  body: Schema.NullOr(Schema.String).pipe(Schema.optionalKey),
-  submittedAt: Schema.NullOr(Schema.String).pipe(Schema.optionalKey),
-})
-
-const GhPrView = Schema.Struct({
-  state: Schema.String,
-  isDraft: Schema.NullOr(Schema.Boolean).pipe(Schema.optionalKey),
-  headRefOid: Schema.String,
-  baseRefName: Schema.NullOr(Schema.String).pipe(Schema.optionalKey),
-  statusCheckRollup: Schema.NullOr(Schema.Array(GhCheckItem)).pipe(Schema.optionalKey),
-  reviews: Schema.NullOr(Schema.Array(GhReviewItem)).pipe(Schema.optionalKey),
-})
-
-const GhBaseCheckRuns = Schema.Struct({
-  check_runs: Schema.NullOr(
-    Schema.Array(
-      Schema.Struct({
-        name: Schema.NullOr(Schema.String).pipe(Schema.optionalKey),
-        status: Schema.NullOr(Schema.String).pipe(Schema.optionalKey),
-        conclusion: Schema.NullOr(Schema.String).pipe(Schema.optionalKey),
-      }),
-    ),
-  ).pipe(Schema.optionalKey),
-})
-
-const GhBaseStatus = Schema.Struct({
-  statuses: Schema.NullOr(
-    Schema.Array(
-      Schema.Struct({
-        context: Schema.NullOr(Schema.String).pipe(Schema.optionalKey),
-        state: Schema.NullOr(Schema.String).pipe(Schema.optionalKey),
-      }),
-    ),
-  ).pipe(Schema.optionalKey),
-})
-
-const decodePrView = Schema.decodeUnknownOption(Schema.fromJsonString(GhPrView))
-const decodeBaseCheckRuns = Schema.decodeUnknownOption(Schema.fromJsonString(GhBaseCheckRuns))
-const decodeBaseStatus = Schema.decodeUnknownOption(Schema.fromJsonString(GhBaseStatus))
-
-const mapPrState = (state: string): Task.PullRequestState | undefined => {
-  const upper = state.toUpperCase()
-  if (upper === "OPEN") return "open"
-  if (upper === "MERGED") return "merged"
-  if (upper === "CLOSED") return "closed"
-  return undefined
-}
 
 const mapCheckRunState = (status: string | null | undefined, conclusion: string | null | undefined): CheckState => {
   if ((status ?? "").toUpperCase() !== "COMPLETED") return "pending"
@@ -173,32 +95,31 @@ const mapStatusContextState = (state: string | null | undefined): CheckState => 
   return "failing"
 }
 
-const normalizeCheck = (item: typeof GhCheckItem.Type): CheckRun | undefined => {
-  if (item.__typename === "StatusContext" || (!item.name && item.context)) {
-    const name = item.context?.trim()
-    if (!name) return undefined
-    const url = item.targetUrl?.trim() || undefined
-    return {
-      id: item.id?.trim() || url || name,
-      name,
-      state: mapStatusContextState(item.state),
-      ...(url ? { url } : {}),
-      kind: "status",
-    }
-  }
+const normalizeCheckRun = (item: GitHub.CheckRunRecord): CheckRun | undefined => {
   const name = item.name?.trim()
   if (!name) return undefined
-  const url = item.detailsUrl?.trim() || undefined
-  const id =
-    item.databaseId !== undefined && item.databaseId !== null
-      ? String(item.databaseId)
-      : item.id?.trim() || url || name
+  const url = item.html_url?.trim() || item.details_url?.trim() || undefined
+  const id = item.id !== undefined ? String(item.id) : url || name
   return {
     id,
     name,
     state: mapCheckRunState(item.status, item.conclusion),
     ...(url ? { url } : {}),
     kind: "check",
+  }
+}
+
+const normalizeCommitStatus = (item: GitHub.CommitStatusRecord): CheckRun | undefined => {
+  const name = item.context?.trim()
+  if (!name) return undefined
+  const url = item.target_url?.trim() || undefined
+  const id = item.id !== undefined ? String(item.id) : url || name
+  return {
+    id,
+    name,
+    state: mapStatusContextState(item.state),
+    ...(url ? { url } : {}),
+    kind: "status",
   }
 }
 
@@ -210,13 +131,14 @@ const mapReviewState = (state: string | null | undefined): ReviewState => {
   return "commented"
 }
 
-const normalizeReview = (item: typeof GhReviewItem.Type, index: number): Review => {
-  const author = item.author?.login?.trim() || "unknown"
-  const submittedAt = item.submittedAt?.trim() || undefined
+const normalizeReview = (item: GitHub.ReviewRecord, index: number): Review => {
+  const author = item.user?.login?.trim() || "unknown"
+  const submittedAt = item.submitted_at?.trim() || undefined
+  const id = item.id !== undefined ? String(item.id) : `${author}:${submittedAt ?? index}`
   return {
-    id: item.id?.trim() || `${author}:${submittedAt ?? index}`,
+    id,
     author,
-    trusted: TRUSTED_ASSOCIATIONS.has((item.authorAssociation ?? "").toUpperCase()),
+    trusted: TRUSTED_ASSOCIATIONS.has((item.author_association ?? "").toUpperCase()),
     state: mapReviewState(item.state),
     body: item.body ?? "",
     ...(submittedAt ? { submittedAt } : {}),
@@ -235,65 +157,57 @@ const tailUtf8 = (text: string, maxBytes: number): string => {
   return TRUNCATED_PREFIX + buf.subarray(start).toString("utf8")
 }
 
-const logArgsForCheck = (check: CheckRun, repoSlug?: string): ReadonlyArray<string> | undefined => {
-  if (!check.url) return undefined
-  const repoArgs = repoSlug ? ["--repo", repoSlug] : []
-  const job = check.url.match(GITHUB_JOB_URL)
-  if (job) return ["run", "view", "--job", job[2]!, "--log-failed", ...repoArgs]
-  const run = check.url.match(GITHUB_RUN_URL)
-  if (run) return ["run", "view", run[1]!, "--log-failed", ...repoArgs]
-  return undefined
-}
-
-export const githubReader = (exec: Exec): Reader => ({
-  handles: (url) => parseGithubPullUrl(url) !== undefined,
-
-  read: (ref) =>
-    exec(ref.directory, "gh", [
-      "pr",
-      "view",
-      ref.url,
-      "--json",
-      "state,isDraft,headRefOid,baseRefName,statusCheckRollup,reviews",
-    ]).pipe(
+export const githubReader = (config: GitHubReaderConfig): Reader => ({
+  read: () =>
+    GitHub.readPullRequest(config.connectionUrl, config.token, config.projectPath, config.number).pipe(
+      Effect.provideService(HttpClient.HttpClient, config.http),
       Effect.mapError((error) => new ReadError({ reason: error.message })),
-      Effect.flatMap((raw) => {
-        const decoded = decodePrView(raw)
-        if (Option.isNone(decoded))
-          return Effect.fail(new ReadError({ reason: "Could not parse pull request JSON from gh pr view" }))
-        const data = decoded.value
-        const state = mapPrState(data.state)
-        if (!state) return Effect.fail(new ReadError({ reason: `Unknown pull request state: ${data.state}` }))
-        const checks = (data.statusCheckRollup ?? [])
-          .map(normalizeCheck)
-          .filter((entry): entry is CheckRun => entry !== undefined)
-        const reviews = (data.reviews ?? []).map(normalizeReview)
-        const baseBranch = data.baseRefName?.trim() || undefined
-        return Effect.succeed({
-          state,
-          draft: Boolean(data.isDraft),
-          headSha: data.headRefOid,
-          ...(baseBranch ? { baseBranch } : {}),
+      Effect.map((data): Snapshot => {
+        const checks: Array<CheckRun> = [
+          ...data.checkRuns.map(normalizeCheckRun).filter((entry): entry is CheckRun => entry !== undefined),
+          ...data.statuses.map(normalizeCommitStatus).filter((entry): entry is CheckRun => entry !== undefined),
+        ]
+        const reviews = data.reviews.map(normalizeReview)
+        return {
+          state: data.state,
+          draft: data.draft,
+          headSha: data.headSha,
+          ...(data.baseBranch ? { baseBranch: data.baseBranch } : {}),
           checks,
           reviews,
-        })
+        }
       }),
     ),
 
-  failureLogs: (ref, checks, maxBytes = DEFAULT_MAX_LOG_BYTES) =>
+  failureLogs: (_ref, checks, maxBytes = DEFAULT_MAX_LOG_BYTES) =>
     Effect.gen(function* () {
-      const parsed = parseGithubPullUrl(ref.url)
-      const repoSlug = parsed ? `${parsed.owner}/${parsed.repo}` : undefined
       const logs: Array<FailureLog> = []
       let remaining = maxBytes
       for (const check of checks) {
-        if (check.state !== "failing" || remaining <= 0) continue
-        const args = logArgsForCheck(check, repoSlug)
-        if (!args) continue
-        const output = yield* exec(ref.directory, "gh", args).pipe(Effect.option)
-        if (Option.isNone(output) || !output.value) continue
+        if (check.state !== "failing" || remaining <= 0 || !check.url) continue
+        const jobMatch = check.url.match(GITHUB_JOB_URL)
+        const runMatch = jobMatch ? null : check.url.match(GITHUB_RUN_URL)
+        const jobIds = jobMatch
+          ? [jobMatch[2]!]
+          : runMatch
+            ? yield* GitHub.failedJobIdsForRun(config.connectionUrl, config.token, config.projectPath, runMatch[1]!).pipe(
+                Effect.provideService(HttpClient.HttpClient, config.http),
+                Effect.orElseSucceed((): ReadonlyArray<string> => []),
+              )
+            : []
+
+        const parts: Array<string> = []
+        for (const jobId of jobIds) {
+          const output = yield* GitHub.jobLog(config.connectionUrl, config.token, config.projectPath, jobId).pipe(
+            Effect.provideService(HttpClient.HttpClient, config.http),
+            Effect.option,
+          )
+          if (Option.isSome(output) && output.value) parts.push(output.value)
+        }
+        const combined = parts.join("\n")
+        if (!combined) continue
         const limit = Math.min(PER_CHECK_LOG_BYTES, remaining)
-        const bounded = tailUtf8(output.value, limit)
+        const bounded = tailUtf8(combined, limit)
         if (!bounded) continue
         remaining -= Buffer.byteLength(bounded, "utf8")
         logs.push({ name: check.name, log: bounded })
@@ -301,45 +215,21 @@ export const githubReader = (exec: Exec): Reader => ({
       return logs
     }),
 
-  baseFailingChecks: (ref, baseBranch) =>
-    Effect.gen(function* () {
-      const parsed = parseGithubPullUrl(ref.url)
-      if (!parsed) return new Set<string>()
-      const encodedBase = encodeURIComponent(baseBranch)
-      const failing = new Set<string>()
-      const rawRuns = yield* exec(ref.directory, "gh", [
-        "api",
-        `repos/${parsed.owner}/${parsed.repo}/commits/${encodedBase}/check-runs?filter=latest&per_page=100`,
-      ]).pipe(Effect.option)
-      if (Option.isSome(rawRuns)) {
-        const decoded = decodeBaseCheckRuns(rawRuns.value)
-        if (Option.isSome(decoded)) {
-          for (const run of decoded.value.check_runs ?? []) {
-            const name = run.name?.trim()
-            if (!name) continue
-            if (mapCheckRunState(run.status, run.conclusion) === "failing") failing.add(name)
-          }
+  baseFailingChecks: (_ref, baseBranch) =>
+    GitHub.readRefChecks(config.connectionUrl, config.token, config.projectPath, baseBranch).pipe(
+      Effect.provideService(HttpClient.HttpClient, config.http),
+      Effect.map(({ checkRuns, statuses }) => {
+        const failing = new Set<string>()
+        for (const run of checkRuns) {
+          const name = run.name?.trim()
+          if (name && mapCheckRunState(run.status, run.conclusion) === "failing") failing.add(name)
         }
-      }
-      const rawStatus = yield* exec(ref.directory, "gh", [
-        "api",
-        `repos/${parsed.owner}/${parsed.repo}/commits/${encodedBase}/status`,
-      ]).pipe(Effect.option)
-      if (Option.isSome(rawStatus)) {
-        const decoded = decodeBaseStatus(rawStatus.value)
-        if (Option.isSome(decoded)) {
-          for (const status of decoded.value.statuses ?? []) {
-            const name = status.context?.trim()
-            if (!name) continue
-            if (mapStatusContextState(status.state) === "failing") failing.add(name)
-          }
+        for (const status of statuses) {
+          const name = status.context?.trim()
+          if (name && mapStatusContextState(status.state) === "failing") failing.add(name)
         }
-      }
-      return failing
-    }),
+        return failing
+      }),
+      Effect.orElseSucceed(() => new Set<string>()),
+    ),
 })
-
-export const readers = (exec: Exec): ReadonlyArray<Reader> => [githubReader(exec)]
-
-export const readerFor = (url: string, exec: Exec): Reader | undefined =>
-  readers(exec).find((reader) => reader.handles(url))
