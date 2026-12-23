@@ -7,6 +7,10 @@ import { WikiRules } from "./rules.js"
 
 /** The agent that keeps the wiki. The server starts it by code; it reads, and only proposes. */
 export const ID = Agent.ID.make("board-wiki")
+/** The same agent reading a whole project from the person's own folder, with fewer tools (see the board plugin). */
+export const SCAN_ID = Agent.ID.make("board-wiki-scan")
+
+export const is = (agent: string) => agent === ID || agent === SCAN_ID
 
 /** Rejected proposals it is shown, so it does not insist on them. */
 const REJECTED_SHOWN = 15
@@ -22,7 +26,7 @@ Durable knowledge is ${WikiRules.DURABLE}.
 
 Stay inside your working directory: read nothing outside it. If you cannot find the wiki's tools, stop at once and say so; never look for the wiki another way.
 
-Most runs reveal little that lasts. Proposing nothing is a normal, good result; a weak page costs every agent that reads it.
+A weak page costs every agent that reads it: proposing nothing is better.
 
 # How to work
 
@@ -31,7 +35,7 @@ Most runs reveal little that lasts. Proposing nothing is a normal, good result; 
 3. **Then add.** Put a new fact in the page that already covers its subject; create a page only when none does.
 4. Check every fact in the repository, or in the evidence the material gives, before you propose it. Leave out what you cannot confirm.
 
-You may make at most ${WikiRules.PROPOSALS_PER_SESSION} proposals: spend them on corrections first, then on what would save the next task the most.
+The message gives the most proposals you may make: spend them on corrections first, then on what would save the next task the most.
 
 # Writing a page
 
@@ -64,22 +68,63 @@ export const afterTask = (input: {
     task.status === "failed"
       ? `It **failed**: ${task.error ?? "no reason was recorded"}. Its change was not delivered, so never record what it would have added: record only what the run revealed about the project as it is, above all what made it fail, when that would trip another task too.`
       : `It is **done**${task.pullRequest ? `, in ${task.pullRequest.url}` : ""}. Other tasks build on it from now on, so write as if its change were merged, and look for pages the change made false.`,
+    `Most tasks reveal little that lasts: nothing to record is a normal, good result. You may make at most ${WikiRules.PROPOSALS_PER_SESSION} proposals.`,
     `You are in the task's worktree. See the change with \`git log --oneline ${base}..HEAD\`, \`git diff ${base}...HEAD\` and, for what was left uncommitted, \`git status --short\` and \`git diff HEAD\`.`,
     task.plan ? `## Plan\n\n${task.plan}` : "",
     ...input.reports.flatMap((report) =>
       report.text ? [`## Report: ${report.title}\n\n${report.text.slice(-REPORT_MAX)}`] : [],
     ),
     task.report ? `## Final report\n\n${task.report}` : "",
-    input.pending.length
-      ? ["## Proposals already waiting (do not repeat them)", ...input.pending.map(entry)].join("\n")
-      : "",
-    input.rejected.length
-      ? ["## Recently rejected proposals", ...input.rejected.slice(0, REJECTED_SHOWN).map(entry)].join("\n")
-      : "",
+    ...decided(input),
   ]
     .filter(Boolean)
     .join("\n\n")
 }
+
+/** What the agent reads when the person asks for a scan of the whole project. */
+export const scan = (input: {
+  readonly project: string
+  readonly pages: ReadonlyArray<Wiki.PageSummary>
+  readonly pending: ReadonlyArray<Wiki.Proposal>
+  readonly rejected: ReadonlyArray<Wiki.Proposal>
+}) =>
+  [
+    `# Scan of the project ${input.project}`,
+    input.pages.length
+      ? `Read this project and bring its wiki up to date. First check each page below against the repository, and propose an update or a deletion for what is no longer true. Then propose the pages it lacks.`
+      : "Read this project, whose wiki is still empty, and propose its first pages, in the language of the project's own documents.",
+    `You are in the person's own working copy, which may hold unfinished changes: record what the project is, not work in progress. You have only the tools that read files and the wiki's, and no shell. To search, use \`glob\` and \`grep\` or, in a script, \`Bun.Glob\` and \`Bun.file\`, many files per script; skip dependencies, build output and generated files. Files with secrets are refused: leave them.`,
+    [
+      "Look where costly knowledge hides, and follow what you find:",
+      "- the instructions files and READMEs, to know what every agent already reads and must not be repeated;",
+      "- the build, test and CI configuration: pinned versions, required services and variables, steps in a fixed order;",
+      "- comments that explain a constraint (`must`, `never`, `because`, `workaround`, `HACK`, `do not`), and the code around them;",
+      "- the entry points and the largest modules: rules that hold across files, orders to respect, what breaks silently;",
+      "- design documents and decision records.",
+    ].join("\n"),
+    `You may make at most ${WikiRules.PROPOSALS_PER_SCAN} proposals. Read broadly before the first one, then keep the subjects that would save other tasks the most; fewer, stronger pages beat reaching the limit. Do not describe the directory tree or what a file plainly says.`,
+    input.pages.length
+      ? [
+          "## Pages",
+          ...input.pages.map((page) => `- \`${page.slug}\` · ${page.title}${page.summary ? ` · ${page.summary}` : ""}`),
+        ].join("\n")
+      : "",
+    ...decided(input),
+  ]
+    .filter(Boolean)
+    .join("\n\n")
+
+const decided = (input: {
+  readonly pending: ReadonlyArray<Wiki.Proposal>
+  readonly rejected: ReadonlyArray<Wiki.Proposal>
+}) => [
+  input.pending.length
+    ? ["## Proposals already waiting (do not repeat them)", ...input.pending.map(entry)].join("\n")
+    : "",
+  input.rejected.length
+    ? ["## Recently rejected proposals", ...input.rejected.slice(0, REJECTED_SHOWN).map(entry)].join("\n")
+    : "",
+]
 
 const entry = (proposal: Wiki.Proposal) =>
   `- ${proposal.kind} \`${proposal.slug}\` · ${proposal.title}. Rationale: ${proposal.rationale.slice(0, 200)}${proposal.decision?.detail ? ` Decision: ${proposal.decision.detail}` : ""}`

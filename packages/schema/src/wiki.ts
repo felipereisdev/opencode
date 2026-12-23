@@ -131,6 +131,19 @@ export const Proposal = Schema.Struct({
 }).annotate({ identifier: "Wiki.Proposal" })
 export interface Proposal extends Schema.Schema.Type<typeof Proposal> {}
 
+/** The last scan of a whole project for its wiki. */
+export const Scan = Schema.Struct({
+  state: Schema.Literals(["running", "done", "failed"]),
+  sessionID: SessionID,
+  /** Proposals it has made so far. */
+  proposals: Schema.Finite,
+  /** The agent's closing words, once done. */
+  summary: Schema.String.pipe(optional),
+  error: Schema.String.pipe(optional),
+  time: Schema.Struct({ started: DateTimeUtcFromMillis, ended: DateTimeUtcFromMillis.pipe(optional) }),
+}).annotate({ identifier: "Wiki.Scan" })
+export interface Scan extends Schema.Schema.Type<typeof Scan> {}
+
 export const Settings = Schema.Struct({
   /** Let Jev accept or reject proposals while the board's Jev is enabled. On by default. */
   autoCurate: Schema.Boolean,

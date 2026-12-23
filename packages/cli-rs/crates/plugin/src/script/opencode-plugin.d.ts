@@ -4845,6 +4845,18 @@ declare module "opencode:plugin" {
 
   export type WikiProposalStatus = "pending" | "accepted" | "rejected"
 
+  export type WikiScan = {
+    state: "running" | "done" | "failed"
+    sessionID: SessionID
+    proposals: number
+    summary?: string
+    error?: string
+    time: {
+      started: number
+      ended?: number
+    }
+  }
+
   export type WikiSearchHit = {
     slug: string
     title: string
@@ -5959,6 +5971,14 @@ declare module "opencode:plugin" {
             proposalID: string
             reason?: string
           }) => Promise<WikiProposal>
+        }
+        scan: {
+          get: (input: {
+            projectID: string
+          }) => Promise<WikiScan | null>
+          start: (input: {
+            projectID: string
+          }) => Promise<WikiScan>
         }
         search: (input: {
           projectID: string

@@ -12,6 +12,8 @@ export const CONTENT_MAX = 64 * 1024
 export const AGENT_CONTENT_MAX = 8 * 1024
 export const RATIONALE_MAX = 1_000
 export const PROPOSALS_PER_SESSION = 3
+/** A scan reads the whole repository, so it may propose more. */
+export const PROPOSALS_PER_SCAN = 15
 /** Earlier versions kept per page. */
 export const VERSIONS_PER_PAGE = 20
 

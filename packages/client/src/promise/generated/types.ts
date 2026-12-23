@@ -639,6 +639,15 @@ export type AutomationTarget =
   | { session: SessionID; subagent?: never; model?: never }
   | { subagent: AgentID; session?: never; model?: string }
 
+export type WikiScan = {
+  state: "running" | "done" | "failed"
+  sessionID: SessionID
+  proposals: number
+  summary?: string
+  error?: string
+  time: { started: number; ended?: number }
+}
+
 export type SessionForkBoundary =
   | { type: "before"; messageID: SessionMessageID }
   | { type: "through"; messageID: SessionMessageID }
@@ -6028,6 +6037,14 @@ export type ExperimentalWikiProposalRejectInput = {
 }
 
 export type ExperimentalWikiProposalRejectOutput = { data: WikiProposal }["data"]
+
+export type ExperimentalWikiScanGetInput = { readonly projectID: string }
+
+export type ExperimentalWikiScanGetOutput = { data: WikiScan | null }["data"]
+
+export type ExperimentalWikiScanStartInput = { readonly projectID: string }
+
+export type ExperimentalWikiScanStartOutput = { data: WikiScan }["data"]
 
 export type ExperimentalArtifactsProvidersInput = {
   readonly location?: { readonly directory?: string | undefined } | undefined

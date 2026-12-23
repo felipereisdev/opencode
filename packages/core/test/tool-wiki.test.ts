@@ -116,5 +116,6 @@ it.effect("while the wiki agent keeps the wiki, an empty wiki still asks session
     expect(implementer).toContain("`wiki_search`")
     expect(implementer).not.toContain("`wiki_propose`")
     expect(yield* system("board-wiki")).toBe("")
+    expect(yield* system("board-wiki-scan")).toBe("")
   }),
 )

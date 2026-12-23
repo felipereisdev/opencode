@@ -223,7 +223,8 @@ describe("Wiki service", () => {
       rationale: "Durable.",
     }) as const
 
-  it.effect("limits a Session to 3 proposals", () =>
+  const OTHER = ProjectID.make("prj_wiki_scan")
+  it.effect("limits a Session to 3 proposals, and a scan to 15", () =>
     Effect.gen(function* () {
       const wiki = yield* Wiki.Service
       for (const slug of ["one", "two", "three"]) {
@@ -234,6 +235,10 @@ describe("Wiki service", () => {
         .propose(project, create("four"), { author: "agent", sessionID: session })
         .pipe(Effect.flip)
       expect(error.reason).toContain("already made 3")
+      const scan = SessionID.make("ses_wiki_scan")
+      const by = { author: "agent", sessionID: scan, limit: WikiRules.PROPOSALS_PER_SCAN } as const
+      for (let n = 1; n <= 15; n++) yield* wiki.propose(OTHER, create(`page-${n}`), by)
+      expect((yield* wiki.propose(OTHER, create("page-16"), by).pipe(Effect.flip)).reason).toContain("already made 15")
       expect((yield* wiki.proposals(project)).map((proposal) => proposal.slug)).toEqual(["three", "two", "one"])
     }),
   )

@@ -13179,6 +13179,54 @@ pub struct ExperimentalWikiProposalRejectInput {
 /// Output of `Client::experimental_wiki_proposal_reject`.
 pub type ExperimentalWikiProposalRejectOutput = WikiProposal;
 
+/// Input of `Client::experimental_wiki_scan_get`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalWikiScanGetInput {
+    pub project_id: ProjectID,
+}
+
+literal_enum! {
+WikiScanState {
+    Running => "running",
+    Done => "done",
+    Failed => "failed",
+}
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct WikiScanTime {
+    #[serde(serialize_with = "crate::ser::number")]
+    pub started: f64,
+    #[serde(default, serialize_with = "crate::ser::option_number", skip_serializing_if = "Option::is_none")]
+    pub ended: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WikiScan {
+    pub state: WikiScanState,
+    #[serde(rename = "sessionID")]
+    pub session_id: SessionID,
+    #[serde(serialize_with = "crate::ser::number")]
+    pub proposals: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    pub time: WikiScanTime,
+}
+
+/// Output of `Client::experimental_wiki_scan_get`.
+pub type ExperimentalWikiScanGetOutput = Option<WikiScan>;
+
+/// Input of `Client::experimental_wiki_scan_start`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalWikiScanStartInput {
+    pub project_id: ProjectID,
+}
+
+/// Output of `Client::experimental_wiki_scan_start`.
+pub type ExperimentalWikiScanStartOutput = WikiScan;
+
 /// Input of `Client::experimental_artifacts_providers`.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ExperimentalArtifactsProvidersInput {

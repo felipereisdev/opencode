@@ -75,6 +75,35 @@ describe("the wiki agent's message", () => {
   })
 })
 
+describe("a scan's message", () => {
+  const page = (slug: string) =>
+    ({
+      id: `wpg_${slug}` as Wiki.PageID,
+      projectID: "prj_1" as Wiki.Proposal["projectID"],
+      slug,
+      title: "Locks",
+      summary: "Board first.",
+      version: 1,
+      time,
+    }) satisfies Wiki.PageSummary
+
+  test("asks an empty wiki for its first pages, and one with pages to check them first", () => {
+    const first = WikiAgent.scan({ project: "shop", pages: [], pending: [], rejected: [] })
+    expect(first).toContain("still empty")
+    expect(first).toContain("at most 15 proposals")
+    expect(first).not.toContain("## Pages")
+    const again = WikiAgent.scan({
+      project: "shop",
+      pages: [page("locks")],
+      pending: [],
+      rejected: [proposal({ status: "rejected", decision: { by: "jev", detail: "generic advice" } })],
+    })
+    expect(again).toContain("First check each page below")
+    expect(again).toContain("- `locks` · Locks · Board first.")
+    expect(again).toContain("Decision: generic advice")
+  })
+})
+
 describe("the wiki agent's comment", () => {
   test("says there was nothing to record, and why", () => {
     expect(WikiAgent.note({ proposals: [], said: "Only a label changed." })).toBe(

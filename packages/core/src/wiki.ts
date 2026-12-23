@@ -77,6 +77,8 @@ export interface By {
   readonly author: Author
   readonly sessionID?: SessionSchema.ID
   readonly taskID?: string
+  /** The most proposals the Session may make; `WikiRules.PROPOSALS_PER_SESSION` when absent. */
+  readonly limit?: number
 }
 
 export interface Proposed {
@@ -512,15 +514,16 @@ const layer = Layer.effect(
       const row = yield* writes.withPermit(
         Effect.gen(function* () {
           if (by.sessionID) {
+            const limit = by.limit ?? WikiRules.PROPOSALS_PER_SESSION
             const made = yield* db
               .select({ n: count() })
               .from(WikiProposalTable)
               .where(eq(WikiProposalTable.session_id, by.sessionID))
               .get()
               .pipe(Effect.orDie)
-            if ((made?.n ?? 0) >= WikiRules.PROPOSALS_PER_SESSION)
+            if ((made?.n ?? 0) >= limit)
               return yield* new InvalidError({
-                reason: `This Session already made ${WikiRules.PROPOSALS_PER_SESSION} wiki proposals, the most it may make`,
+                reason: `This Session already made ${limit} wiki proposals, the most it may make`,
               })
           }
           const page = yield* pageRow(projectID, slug)

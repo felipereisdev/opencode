@@ -2967,6 +2967,18 @@ export type ExperimentalWikiProposalRejectOperation<E = never> = (
   input: ExperimentalWikiProposalRejectInput,
 ) => Effect.Effect<ExperimentalWikiProposalRejectOutput, E>
 
+export type ExperimentalWikiScanGetInput = { readonly projectID: Project.ID }
+export type ExperimentalWikiScanGetOutput = Wiki.Scan | null
+export type ExperimentalWikiScanGetOperation<E = never> = (
+  input: ExperimentalWikiScanGetInput,
+) => Effect.Effect<ExperimentalWikiScanGetOutput, E>
+
+export type ExperimentalWikiScanStartInput = { readonly projectID: Project.ID }
+export type ExperimentalWikiScanStartOutput = Wiki.Scan
+export type ExperimentalWikiScanStartOperation<E = never> = (
+  input: ExperimentalWikiScanStartInput,
+) => Effect.Effect<ExperimentalWikiScanStartOutput, E>
+
 export type ExperimentalArtifactsProvidersInput = {
   readonly location?: { readonly directory?: string | undefined } | undefined
 }
@@ -3386,6 +3398,10 @@ export interface ExperimentalApi<E = never> {
       readonly list: ExperimentalWikiProposalListOperation<E>
       readonly accept: ExperimentalWikiProposalAcceptOperation<E>
       readonly reject: ExperimentalWikiProposalRejectOperation<E>
+    }
+    readonly scan: {
+      readonly get: ExperimentalWikiScanGetOperation<E>
+      readonly start: ExperimentalWikiScanStartOperation<E>
     }
   }
   readonly artifacts: {

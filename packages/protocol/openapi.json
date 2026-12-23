@@ -17141,6 +17141,147 @@
         }
       }
     },
+    "/api/experimental/wiki/{projectID}/scan": {
+      "get": {
+        "tags": ["experimental"],
+        "operationId": "experimental.wiki.scan.get",
+        "parameters": [
+          {
+            "name": "projectID",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/Project.ID"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/Wiki.Scan"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": ["data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "WikiNotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WikiNotFoundErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Read the project's last scan and how it went; null before the first. Experimental: may change without compatibility guarantees.",
+        "summary": "Last wiki scan"
+      },
+      "post": {
+        "tags": ["experimental"],
+        "operationId": "experimental.wiki.scan.start",
+        "parameters": [
+          {
+            "name": "projectID",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/Project.ID"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Wiki.Scan"
+                    }
+                  },
+                  "required": ["data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "WikiNotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WikiNotFoundErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Have a read-only agent read the whole project in the background and propose the pages its wiki lacks. One scan runs at a time per project. Experimental: may change without compatibility guarantees.",
+        "summary": "Scan the project"
+      }
+    },
     "/api/experimental/artifacts/providers": {
       "get": {
         "tags": ["experimental"],
@@ -36623,6 +36764,42 @@
             "type": "string"
           }
         },
+        "additionalProperties": false
+      },
+      "Wiki.Scan": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": ["running", "done", "failed"]
+          },
+          "sessionID": {
+            "$ref": "#/components/schemas/Session.ID"
+          },
+          "proposals": {
+            "type": "number"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "time": {
+            "type": "object",
+            "properties": {
+              "started": {
+                "type": "number"
+              },
+              "ended": {
+                "type": "number"
+              }
+            },
+            "required": ["started"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["state", "sessionID", "proposals", "time"],
         "additionalProperties": false
       },
       "Wiki.SearchHit": {

@@ -71,5 +71,10 @@ it.live("serves the project wiki: pages, search, edits with a base version and p
     const versions = yield* call("GET", "/prj_1/page/ordem-de-locks/version")
     expect(versions.body.data.map((item: { version: number }) => item.version)).toEqual([2, 1])
     expect((yield* call("POST", "/prj_1/version/wpv_missing/restore")).status).toBe(404)
+
+    expect(yield* call("GET", "/prj_1/scan")).toEqual({ status: 200, body: { data: null } })
+    const unknown = yield* call("POST", "/prj_1/scan")
+    expect(unknown.status).toBe(400)
+    expect(unknown.body.message).toContain("Project not found")
   }),
 )

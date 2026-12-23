@@ -66,7 +66,7 @@ export const Plugin = {
     const hook = (event: SessionHooks["context"]) =>
       Effect.gen(function* () {
         // Its own instructions cover this.
-        if (event.agent === WikiAgent.ID) return
+        if (WikiAgent.is(event.agent)) return
         const tool =
           "wiki_search" in event.tools
             ? (name: string) => `\`wiki_${name}\``
@@ -163,7 +163,7 @@ export const Plugin = {
         })
         editor.add({
           name: "propose",
-          description: `Propose a wiki change for review; pages are never edited directly. Only durable knowledge: ${WikiRules.DURABLE}. Never task narration, what the code plainly shows, generic advice or secrets. At most ${WikiRules.PROPOSALS_PER_SESSION} per Session. update and delete need the page's current baseVersion (from wiki_read).`,
+          description: `Propose a wiki change for review; pages are never edited directly. Only durable knowledge: ${WikiRules.DURABLE}. Never task narration, what the code plainly shows, generic advice or secrets. At most ${WikiRules.PROPOSALS_PER_SESSION} per Session, unless your instructions give another limit. update and delete need the page's current baseVersion (from wiki_read).`,
           input: Schema.Struct({
             kind: Wiki.ProposalKind,
             slug: Schema.String.check(Schema.isMinLength(1)).annotate({ description: "kebab-case." }),
@@ -192,6 +192,7 @@ export const Plugin = {
                 author: "agent",
                 sessionID: context.sessionID,
                 taskID: typeof task === "string" ? task : undefined,
+                limit: session.agent === WikiAgent.SCAN_ID ? WikiRules.PROPOSALS_PER_SCAN : undefined,
               })
               const proposal = yield* proposed.curated
               return {

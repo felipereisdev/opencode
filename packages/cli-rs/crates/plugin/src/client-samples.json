@@ -184,6 +184,8 @@
 "experimental.wiki.proposal.list":{"projectID":"s0","status":"pending"},
 "experimental.wiki.proposal.accept":{"projectID":"s0","proposalID":"s0"},
 "experimental.wiki.proposal.reject":{"projectID":"s0","proposalID":"s0","reason":"s0"},
+"experimental.wiki.scan.get":{"projectID":"s0"},
+"experimental.wiki.scan.start":{"projectID":"s0"},
 "experimental.artifacts.providers":{"location":{"directory":"s3"}},
 "experimental.artifacts.list":{"location":{"directory":"s3"},"sessionID":"s1","provider":"s1"},
 "experimental.artifacts.create":{"location":{"directory":"s3"},"title":"s0","files":{"key":"s1"},"entry":"s0","provider":"s0","visibility":"local","sessionID":"s0"},

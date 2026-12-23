@@ -2315,6 +2315,20 @@ pub fn experimental_wiki_proposal_reject(
     call
 }
 
+/// `GET /api/experimental/wiki/:projectID/scan` (`wiki.scan.get`)
+pub fn experimental_wiki_scan_get(input: &ExperimentalWikiScanGetInput) -> Call<ExperimentalWikiScanGetOutput> {
+    let mut call = Call::new("GET", String::new(), Reply::Data, 200, &[400, 401, 404]);
+    call.path = format!("/api/experimental/wiki/{}/scan", call.param(&input.project_id));
+    call
+}
+
+/// `POST /api/experimental/wiki/:projectID/scan` (`wiki.scan.start`)
+pub fn experimental_wiki_scan_start(input: &ExperimentalWikiScanStartInput) -> Call<ExperimentalWikiScanStartOutput> {
+    let mut call = Call::new("POST", String::new(), Reply::Data, 200, &[400, 401, 404]);
+    call.path = format!("/api/experimental/wiki/{}/scan", call.param(&input.project_id));
+    call
+}
+
 /// `GET /api/experimental/artifacts/providers` (`artifacts.providers`)
 pub fn experimental_artifacts_providers(
     input: &ExperimentalArtifactsProvidersInput,
@@ -4214,6 +4228,14 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
                 reason: field(input, "reason")?,
             })
             .cast())
+        })()),
+        "experimental.wiki.scan.get" => Some((|| {
+            Ok(experimental_wiki_scan_get(&ExperimentalWikiScanGetInput { project_id: field(input, "projectID")? })
+                .cast())
+        })()),
+        "experimental.wiki.scan.start" => Some((|| {
+            Ok(experimental_wiki_scan_start(&ExperimentalWikiScanStartInput { project_id: field(input, "projectID")? })
+                .cast())
         })()),
         "experimental.artifacts.providers" => Some((|| {
             Ok(experimental_artifacts_providers(&ExperimentalArtifactsProvidersInput {

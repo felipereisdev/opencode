@@ -168,6 +168,8 @@ export const PersistentPtyHandler = HttpApiBuilder.group(Api, "server.experiment
       .handle("wiki.proposal.reject", (ctx) =>
         wiki.reject(ctx.params.projectID, ctx.params.proposalID, ctx.payload),
       )
+      .handle("wiki.scan.get", (ctx) => wiki.scan(ctx.params.projectID))
+      .handle("wiki.scan.start", (ctx) => wiki.startScan(ctx.params.projectID))
       .handle("task.projectSettings.get", (ctx) => task.projectSettings(ctx.params.projectID))
       .handle("task.projectSettings.update", (ctx) => task.configureProject(ctx.params.projectID, ctx.payload))
       .handle(

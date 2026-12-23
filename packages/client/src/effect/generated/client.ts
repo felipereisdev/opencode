@@ -356,6 +356,10 @@ import type {
   ExperimentalWikiProposalAcceptOutput,
   ExperimentalWikiProposalRejectInput,
   ExperimentalWikiProposalRejectOutput,
+  ExperimentalWikiScanGetInput,
+  ExperimentalWikiScanGetOutput,
+  ExperimentalWikiScanStartInput,
+  ExperimentalWikiScanStartOutput,
   ExperimentalArtifactsProvidersInput,
   ExperimentalArtifactsProvidersOutput,
   ExperimentalArtifactsListInput,
@@ -2380,6 +2384,24 @@ const EndpointExperimentalWikiProposalReject =
       ),
     )
 
+const EndpointExperimentalWikiScanGet =
+  (raw: RawClient["server.experimental"]) => (input: ExperimentalWikiScanGetInput) =>
+    preserveEffect<ExperimentalWikiScanGetOutput>()(
+      raw["wiki.scan.get"]({ params: { projectID: input["projectID"] } }).pipe(
+        Effect.mapError(mapClientError),
+        Effect.map((value) => value.data),
+      ),
+    )
+
+const EndpointExperimentalWikiScanStart =
+  (raw: RawClient["server.experimental"]) => (input: ExperimentalWikiScanStartInput) =>
+    preserveEffect<ExperimentalWikiScanStartOutput>()(
+      raw["wiki.scan.start"]({ params: { projectID: input["projectID"] } }).pipe(
+        Effect.mapError(mapClientError),
+        Effect.map((value) => value.data),
+      ),
+    )
+
 const EndpointExperimentalArtifactsProviders =
   (raw: RawClient["server.experimental"]) => (input?: ExperimentalArtifactsProvidersInput) =>
     preserveEffect<ExperimentalArtifactsProvidersOutput>()(
@@ -2752,6 +2774,7 @@ const adaptGroupExperimental = (raw: RawClient["server.experimental"]) => ({
       accept: EndpointExperimentalWikiProposalAccept(raw),
       reject: EndpointExperimentalWikiProposalReject(raw),
     },
+    scan: { get: EndpointExperimentalWikiScanGet(raw), start: EndpointExperimentalWikiScanStart(raw) },
   },
   artifacts: {
     providers: EndpointExperimentalArtifactsProviders(raw),

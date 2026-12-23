@@ -130,6 +130,26 @@ describe("the wiki agent", () => {
     }),
   )
 
+  it.effect("scanning the person's own folder, has only the tools that read files and the wiki's", () =>
+    Effect.gen(function* () {
+      const agents = yield* withFlags("wiki_proactive")
+      const agent = yield* agents.resolve(WikiAgent.SCAN_ID)
+      expect(agent?.hidden).toBe(true)
+      for (const action of ["shell", "edit", "subagent", "webfetch", "question", "external_directory", "board_task_create"])
+        expect(effect(agent, action)).toBe("deny")
+      for (const action of ["glob", "grep", "wiki_read", "wiki_propose"]) expect(effect(agent, action)).toBe("allow")
+      for (const id of [WikiAgent.ID, WikiAgent.SCAN_ID]) {
+        const reader = yield* agents.resolve(id)
+        expect(effect(reader, "read", "/project/src/a.ts")).toBe("allow")
+        // Asking would leave it waiting for a person who is not there.
+        expect(effect(reader, "read", "/project/.env")).toBe("deny")
+        expect(effect(reader, "read", "/project/.env.local")).toBe("deny")
+        expect(effect(reader, "read", "/project/.env.example")).toBe("allow")
+      }
+      expect(BoardOrchestratorTools.hidden(WikiAgent.SCAN_ID, true)).toContain("question")
+    }),
+  )
+
   it.effect("while it runs after tasks, the other board agents report discoveries instead of proposing", () =>
     Effect.gen(function* () {
       const on = yield* withFlags("wiki_proactive")

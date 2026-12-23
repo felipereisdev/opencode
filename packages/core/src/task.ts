@@ -63,9 +63,9 @@ import { Project } from "./project.js"
 import { AbsolutePath } from "./schema.js"
 import { Session } from "./session.js"
 import { SessionBackground } from "./session/background.js"
-import { SessionMessage } from "./session/message.js"
 import { SessionSchema } from "./session/schema.js"
 import { SessionStopTree } from "./session/stop-tree.js"
+import { SessionTurn } from "./session/turn.js"
 import { Jev } from "./task/jev.js"
 import { TaskOrchestration } from "./task/orchestration.js"
 import * as Prompts from "./task/prompts.js"
@@ -433,6 +433,8 @@ const layer = Layer.effect(
     const writes = yield* Semaphore.make(1)
     const jobs = yield* Job.Service
     const { stopTree } = SessionStopTree.make(sessions, jobs)
+    const turns = SessionTurn.make(sessions)
+    const { outcome, lastText } = turns
     /** Why a failed task was started again, for the orchestrator's resume message. Lost on restart, which says so. */
     const reasons = new Map<ID, string>()
     /** When a task waiting for an automatic retry may run again. Lost on restart, which only retries it sooner. */
@@ -744,20 +746,6 @@ const layer = Layer.effect(
         return files
       })
 
-    /** The text of the session's latest assistant message. */
-    const lastText = (sessionID: SessionSchema.ID) =>
-      sessions.messages({ sessionID, type: "assistant", order: "desc", limit: 1 }).pipe(
-        Effect.map(([last]) =>
-          last && last.type === "assistant"
-            ? last.content
-                .flatMap((part) => (part.type === "text" ? [part.text] : []))
-                .join("\n")
-                .trim()
-            : "",
-        ),
-        Effect.orElseSucceed(() => ""),
-      )
-
     /** The model a role runs with, from the task, its project's models and the board's (see `roleModel`). */
     const modelFor = (task: Info, role: Role = "plan") =>
       Effect.map(modelsFor(task.projectID), (models) => roleModel(models, role, task.model))
@@ -845,36 +833,8 @@ const layer = Layer.effect(
       })).pipe(Effect.orDie)
     })
 
-    /** Why the Session's last turn failed or was interrupted, if it did. */
-    const outcome = (sessionID: SessionSchema.ID) =>
-      Effect.gen(function* () {
-        const session = yield* sessions.get(sessionID).pipe(Effect.orDie)
-        if (session.outcome !== "failed" && session.outcome !== "interrupted") return undefined
-        const [last] = yield* sessions
-          .messages({ sessionID, type: "idle", order: "desc", limit: 1 })
-          .pipe(Effect.orElseSucceed((): SessionMessage.Info[] => []))
-        const detail = last && "error" in last && last.error ? `: ${last.error.message}` : ""
-        return `${session.outcome}${detail}`
-      })
-
-    /** Sends one prompt and waits for the Session to finish it, failing with the Session's own error. */
-    const turn = Effect.fn("Task.turn")(function* (
-      sessionID: SessionSchema.ID,
-      label: string,
-      input: { text: string; files?: ReadonlyArray<{ uri: string; name: string }>; metadata: Record<string, unknown> },
-    ) {
-      yield* sessions
-        .prompt({
-          sessionID,
-          text: input.text,
-          files: input.files?.length ? [...input.files] : undefined,
-          metadata: input.metadata,
-        })
-        .pipe(Effect.mapError((error) => new InvalidError({ reason: `Prompt: ${String(error)}` })))
-      yield* sessions.wait(sessionID).pipe(Effect.orDie)
-      const ended = yield* outcome(sessionID)
-      if (ended) return yield* new InvalidError({ reason: `${label} ${ended}` })
-    })
+    const turn = (sessionID: SessionSchema.ID, label: string, input: SessionTurn.Input) =>
+      turns.run(sessionID, label, input).pipe(Effect.mapError((error) => new InvalidError({ reason: error.reason })))
 
     const lookup = {
       get: (sessionID: SessionSchema.ID) =>

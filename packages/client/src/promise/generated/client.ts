@@ -358,6 +358,10 @@ import type {
   ExperimentalWikiProposalAcceptOutput,
   ExperimentalWikiProposalRejectInput,
   ExperimentalWikiProposalRejectOutput,
+  ExperimentalWikiScanGetInput,
+  ExperimentalWikiScanGetOutput,
+  ExperimentalWikiScanStartInput,
+  ExperimentalWikiScanStartOutput,
   ExperimentalArtifactsProvidersInput,
   ExperimentalArtifactsProvidersOutput,
   ExperimentalArtifactsListInput,
@@ -2466,6 +2470,30 @@ export function make(options: ClientOptions) {
                 method: "POST",
                 path: `/api/experimental/wiki/${encodeURIComponent(input.projectID)}/proposal/${encodeURIComponent(input.proposalID)}/reject`,
                 body: { reason: input["reason"] },
+                successStatus: 200,
+                declaredStatuses: [400, 401, 404],
+                empty: false,
+              },
+              requestOptions,
+            ).then((value) => value.data),
+        },
+        scan: {
+          get: (input: ExperimentalWikiScanGetInput, requestOptions?: RequestOptions) =>
+            request<{ readonly data: ExperimentalWikiScanGetOutput }>(
+              {
+                method: "GET",
+                path: `/api/experimental/wiki/${encodeURIComponent(input.projectID)}/scan`,
+                successStatus: 200,
+                declaredStatuses: [400, 401, 404],
+                empty: false,
+              },
+              requestOptions,
+            ).then((value) => value.data),
+          start: (input: ExperimentalWikiScanStartInput, requestOptions?: RequestOptions) =>
+            request<{ readonly data: ExperimentalWikiScanStartOutput }>(
+              {
+                method: "POST",
+                path: `/api/experimental/wiki/${encodeURIComponent(input.projectID)}/scan`,
                 successStatus: 200,
                 declaredStatuses: [400, 401, 404],
                 empty: false,

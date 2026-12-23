@@ -32,18 +32,22 @@ const UNATTENDED = [deny("subagent", "board-*"), ...BOARD_WRITES]
 /** Read-only roles: no file edits, no files saved from the task, and only the search subagent. */
 const READ_ONLY = [deny("edit"), deny("board_attachment_save"), deny("subagent"), allow("subagent", "explore")]
 
+/** Reading these asks the person by default, who is not there; the wiki must not hold what they say either. */
+const NO_ENV_FILES = [deny("read", "*.env"), deny("read", "*.env.*"), allow("read", "*.env.example")]
+
 /**
  * The board's agents. `board-orchestrator` runs a task's one Session and delegates each role to its subagent; it
  * never edits files. The roles are subagents with today's stage prompts as their instructions. All are hidden: only
  * the board starts them, and they stay out of the agent picker and of other Sessions' subagent lists. `board-wiki`
- * is no role: the board starts it in a Session of its own once a task has ended.
+ * is no role: the board starts it in a Session of its own once a task has ended. Nor is `board-wiki-scan`, which the
+ * person starts from the wiki.
  */
 export const Plugin = define({
   id: "opencode.board",
   effect: Effect.fn(function* (ctx) {
     const flags = yield* Flag.Service
     yield* flags.changes().pipe(
-      Stream.filter((keys) => keys.has("wiki_proactive")),
+      Stream.filter((keys) => keys.has("wiki_proactive") || keys.has("full_codemode")),
       Stream.runForEach(() => ctx.agent.reload()),
       Effect.forkScoped({ startImmediately: true }),
     )
@@ -121,7 +125,28 @@ export const Plugin = define({
         item.mode = "primary"
         item.hidden = true
         item.instructions = WikiAgent.INSTRUCTIONS
-        item.permissions.push(...BOARD_WRITES, deny("edit"), deny("board_attachment_save"), deny("subagent"))
+        item.permissions.push(
+          ...BOARD_WRITES,
+          deny("edit"),
+          deny("board_attachment_save"),
+          deny("subagent"),
+          ...NO_ENV_FILES,
+        )
+      })
+
+      // It works in the person's own folder, so it gets the tools that read and nothing else: no shell either.
+      editor.update(WikiAgent.SCAN_ID, (item) => {
+        item.name = Agent.Name.make("Wiki scan")
+        item.description = "Reads a whole project and proposes the pages its wiki lacks."
+        item.mode = "primary"
+        item.hidden = true
+        item.instructions = WikiAgent.INSTRUCTIONS
+        item.permissions.push(
+          deny("*"),
+          ...["read", "glob", "grep", "wiki_list", "wiki_search", "wiki_read", "wiki_propose"].map((tool) => allow(tool)),
+          ...(flags.current().full_codemode.enabled ? [allow("execute")] : []),
+          ...NO_ENV_FILES,
+        )
       })
     })
   }),

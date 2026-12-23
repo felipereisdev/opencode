@@ -170,4 +170,22 @@ export const WikiEndpoints = [
     success: Schema.Struct({ data: Wiki.Proposal }),
     error: errors,
   }).annotateMerge(annotations("proposal.reject", "Reject wiki proposal", "Reject a pending proposal, with a reason.")),
+  HttpApiEndpoint.get("wiki.scan.get", "/api/experimental/wiki/:projectID/scan", {
+    params: project,
+    success: Schema.Struct({ data: Schema.NullOr(Wiki.Scan) }),
+    error: errors,
+  }).annotateMerge(
+    annotations("scan.get", "Last wiki scan", "Read the project's last scan and how it went; null before the first."),
+  ),
+  HttpApiEndpoint.post("wiki.scan.start", "/api/experimental/wiki/:projectID/scan", {
+    params: project,
+    success: Schema.Struct({ data: Wiki.Scan }),
+    error: errors,
+  }).annotateMerge(
+    annotations(
+      "scan.start",
+      "Scan the project",
+      "Have a read-only agent read the whole project in the background and propose the pages its wiki lacks. One scan runs at a time per project.",
+    ),
+  ),
 ] as const
