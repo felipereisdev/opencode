@@ -44,10 +44,8 @@ pub struct RemoteSeed {
     pub indexed: HashMap<SharedStr, (i64, i64)>,
     /// Its projects, for each row's name and avatar.
     pub projects: Vec<Project>,
-    /// What Quick Open lists of them: this client's used projects, most recently active first,
-    /// and the server's others.
+    /// What Quick Open lists of them: this client's used projects, most recently active first.
     pub used: Vec<Project>,
-    pub other: Vec<Project>,
 }
 
 /// Shared zero-clone snapshot of another server's sessions and projects for cross-server search.
@@ -65,8 +63,6 @@ pub struct SharedRemoteSeed {
     pub projects: Arc<[Project]>,
     /// Shared used projects for Quick Open (empty outside Quick Open).
     pub used: Arc<[Project]>,
-    /// Shared other projects for Quick Open (empty outside Quick Open).
-    pub other: Arc<[Project]>,
 }
 
 impl From<RemoteSeed> for SharedRemoteSeed {
@@ -79,7 +75,6 @@ impl From<RemoteSeed> for SharedRemoteSeed {
             indexed: Arc::new(seed.indexed),
             projects: Arc::from(seed.projects),
             used: Arc::from(seed.used),
-            other: Arc::from(seed.other),
         }
     }
 }
@@ -100,9 +95,8 @@ pub(crate) struct Remote {
     extra_indexed: HashMap<SharedStr, (i64, i64)>,
     /// Its projects, for each row's name and avatar.
     pub projects: Arc<[Project]>,
-    /// Its used projects and the others, for Quick Open.
+    /// Its used projects, for Quick Open.
     pub used: Arc<[Project]>,
-    pub other: Arc<[Project]>,
     /// Which of its sessions its server is asked for.
     asked: Listed,
     source: search::Source<()>,
@@ -178,7 +172,6 @@ impl Remote {
         total
             .saturating_add(shared_projects_bytes(&self.projects, seen_bytes))
             .saturating_add(shared_projects_bytes(&self.used, seen_bytes))
-            .saturating_add(shared_projects_bytes(&self.other, seen_bytes))
             .saturating_add(self.source.estimated_bytes(|_| 0))
     }
 
@@ -252,7 +245,6 @@ fn remote(seed: SharedRemoteSeed, asked: Listed, waker: Option<rune::Waker>) -> 
         extra_indexed: HashMap::new(),
         projects: seed.projects,
         used: seed.used,
-        other: seed.other,
         asked,
         source: search::Source::default(),
         fetch: waker.map_or_else(AsyncLatest::default, AsyncLatest::new),

@@ -1,7 +1,6 @@
 //! ⌘O, Quick Open (`DialogSessionSearch projects`, `shell/commands/session-search.tsx`): the
 //! session search with projects ahead of its sessions. Without a query it lists the projects
-//! this client used last; with one, every project the servers know whose name or folder holds
-//! it. Choosing a project starts a new session there.
+//! this client used last; with one, each of those whose name or folder holds it. Choosing a project starts a new session there.
 
 use opencode_i18n::t;
 use opencode_kit::model::Project;
@@ -42,11 +41,9 @@ pub(crate) fn projects(host: &dyn SwitcherHost, q: &str) -> Vec<Entry> {
     let typed = !q.is_empty();
     let own = host.active_server();
     let own_tag = servers::own_tag(host);
-    let (used, other) = host.listed_projects();
-    let mut out: Vec<Entry> = used.into_iter().chain(other.into_iter().filter(|_| typed)).map(|p| entry(&own, own_tag.as_deref(), p)).collect();
+    let mut out: Vec<Entry> = host.listed_projects().into_iter().map(|p| entry(&own, own_tag.as_deref(), p)).collect();
     for r in &host.switcher().remotes {
-        let listed = r.used.iter().chain(r.other.iter().filter(|_| typed));
-        out.extend(listed.map(|p| entry(&r.server, r.tag.as_deref(), p)));
+        out.extend(r.used.iter().map(|p| entry(&r.server, r.tag.as_deref(), p)));
     }
     if typed {
         out.retain(|e| matches(e, q));

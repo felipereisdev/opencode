@@ -182,7 +182,7 @@ fn project_menu(s: &App, p: &Pal, import: &Import) -> El {
     let current = import.directory.clone();
     let name = s.projects.iter().find(|project| project.directory == current).map_or_else(|| current.clone(), |project| project.name.to_string());
     menu_box(s, p, anchor, t!("board.form.project"), name).menu_button(anchor, move |s: &mut App, tx: &mut Tx| {
-        let menu = s.offered_projects().into_iter().fold(Menu::new(t!("board.form.project")).align(Align::Start).gap(4.0), |menu, project| {
+        let menu = s.used_projects().into_iter().fold(Menu::new(t!("board.form.project")).align(Align::Start).gap(4.0), |menu, project| {
             menu.item(Item::new(project.directory.clone(), project.name.to_string()).checked(project.directory == current))
         });
         popup::open(s, menu, anchor, tx, |s: &mut App, picked, tx| {

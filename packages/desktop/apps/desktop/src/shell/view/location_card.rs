@@ -445,7 +445,7 @@ fn show(s: &mut App, info: &opencode_kit::model::SessionInfo, tx: &mut Tx) {
     menu = menu.item(head);
 
     if projectless && !child {
-        let projects = crate::projects::unique_projects(s);
+        let projects = s.used_projects();
         let mut targets = Menu::new(t!("plugin.details.move.menu")).min_width(200.0);
         for project in &projects {
             targets = targets.item(Item::new(format!("move-to:{}", project.directory), project.name.clone())

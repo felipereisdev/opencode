@@ -219,7 +219,7 @@ fn project_menu(s: &App, p: &Pal, draft: &Draft) -> El {
         .cursor(Cursor::Pointer)
         .menu_button(anchor, move |s: &mut App, tx: &mut Tx| {
             let current = s.kernel.slots.get(&BOARD_STATE).draft.as_ref().map(|d| d.directory.clone()).unwrap_or_default();
-            let menu = s.offered_projects().into_iter().fold(Menu::new(t!("board.form.project")).align(Align::Start).gap(4.0), |menu, project| {
+            let menu = s.used_projects().into_iter().fold(Menu::new(t!("board.form.project")).align(Align::Start).gap(4.0), |menu, project| {
                 menu.item(Item::new(project.directory.clone(), project.name.to_string()).checked(project.directory == current))
             });
             popup::open(s, menu, anchor, tx, |s: &mut App, picked, tx| {

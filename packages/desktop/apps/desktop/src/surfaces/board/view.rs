@@ -59,7 +59,7 @@ pub fn page(s: &App, p: &Pal, panel_sz: [f32; 2]) -> El {
 }
 
 fn new_button(s: &App, p: &Pal, variant: ButtonVariant) -> El {
-    let has_project = !s.projects.is_empty();
+    let has_project = !s.used_projects().is_empty();
     button(t!("board.new"), variant)
         .control_size(ControlSize::Small)
         .icon(&ic::PLUS)
@@ -257,7 +257,7 @@ fn notice(s: &App, p: &Pal, notice: Notice) -> El {
         .items_center()
         .child(text(heading).role("heading").level(2).font(EMPTY_TITLE).color(p.text).align(Align::Center).wrap());
     if matches!(notice, Notice::Empty) {
-        let description = if s.projects.is_empty() { t!("board.noProject") } else { t!("board.empty.description") };
+        let description = if s.used_projects().is_empty() { t!("board.noProject") } else { t!("board.empty.description") };
         copy = copy.child(text(description).font(EMPTY_DESC).color(p.muted).align(Align::Center).wrap());
     }
     col().key("board-empty").w_full().grow(1.0).shrink().min_h(0.0).center().child(

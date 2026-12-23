@@ -35,7 +35,6 @@ pub trait ProjectSwitcherHost: opencode_kernel::AppEnv + opencode_kernel::AppOve
     // Projects & worktrees on the active server
     fn project(&self, id: &str) -> Option<&Project>;
     fn used_projects(&self) -> Vec<&Project>;
-    fn other_projects(&self) -> Vec<&Project>;
     fn project_worktrees(&self, id: &str, root: &str) -> Vec<String>;
 
     // Route & draft state
@@ -124,7 +123,6 @@ pub enum WorktreePick {
 pub enum StepMode {
     #[default]
     Projects,
-    Others,
     /// Add project with several servers: which one (`servers`).
     Servers,
     /// A project's worktrees, on `server` (None: the window's); `direct` when the dialog opened
@@ -215,12 +213,11 @@ pub struct ProjectSwitcher {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RowKind {
     /// `server`: another server's (None: the window's own).
-    Project { id: String, directory: String, used: bool, drillable: bool, server: Option<ServerKey> },
+    Project { id: String, directory: String, drillable: bool, server: Option<ServerKey> },
     Worktree { project_id: String, directory: String, main: bool, server: Option<ServerKey> },
     /// New worktree: the session starts in a worktree made from the project's checkout.
     Create { project_id: String, directory: String, server: Option<ServerKey> },
     Branch,
-    Other { count: usize },
     Add,
     NoProject,
     /// A server Add project adds to (the Servers step).
@@ -313,7 +310,7 @@ fn step_rows(host: &dyn ProjectSwitcherHost, open: &OpenState, q: &str) -> Vec<S
                 branches::worktree_rows(host, servers::worktree_rows(host, &server, project), q)
             }
             StepMode::Servers => servers::server_rows(host, q),
-            mode => servers::project_rows(host, q, *mode == StepMode::Others),
+            StepMode::Projects | StepMode::Branches { .. } => servers::project_rows(host, q),
         };
     }
     match &open.mode {
@@ -324,25 +321,14 @@ fn step_rows(host: &dyn ProjectSwitcherHost, open: &OpenState, q: &str) -> Vec<S
             let dirs = host.project_worktrees(&project.id, &project.directory);
             branches::worktree_rows(host, servers::build_worktree_rows(project, dirs, None), q)
         }
-        StepMode::Others => host
-            .other_projects()
-            .into_iter()
-            .filter(|p| matches_query(q, &[&p.name, &p.directory]))
-            .map(|p| project_row_item(p, false))
-            .collect(),
         StepMode::Projects => {
-            let others = host.other_projects();
-            let other_count = others.len();
             let mut out: Vec<SwitcherRow> = host
                 .used_projects()
                 .into_iter()
                 .filter(|p| matches_query(q, &[&p.name, &p.directory]))
-                .map(|p| project_row_item(p, true))
+                .map(project_row_item)
                 .collect();
-            if !q.is_empty() {
-                out.extend(others.into_iter().filter(|p| matches_query(q, &[&p.name, &p.directory])).map(|p| project_row_item(p, false)));
-            }
-            servers::push_project_footer_rows(host, &mut out, q, other_count);
+            servers::push_project_footer_rows(host, &mut out, q);
             out
         }
     }
@@ -552,10 +538,6 @@ fn choose_here(host: &mut dyn ProjectSwitcherHost, row: SwitcherRow, worktree: b
         RowKind::Branch => {
             location_event(host, location::Event::BranchChosen(row.title), tx);
         }
-        RowKind::Other { .. } => {
-            let lit = active(host, &rows(host));
-            location_event(host, location::Event::Others { active: lit }, tx);
-        }
         RowKind::Add => add_project(host, tx),
         RowKind::NoProject => host.choose_scratch(tx),
         RowKind::Server { key } => {
@@ -616,8 +598,8 @@ pub fn key(host: &mut dyn ProjectSwitcherHost, ev: &KeyEvent, tx: &mut Tx) -> bo
         add_project(host, tx);
         return true;
     }
-    if !only && matches!(host.project_switcher().mode(), Some(StepMode::Projects | StepMode::Others)) && host.offers_scratch() {
-        if Bind::NoProject.matches_tx(ev, tx) && host.project_switcher().mode() == Some(&StepMode::Projects) {
+    if !only && host.project_switcher().mode() == Some(&StepMode::Projects) && host.offers_scratch() {
+        if Bind::NoProject.matches_tx(ev, tx) {
             host.choose_scratch(tx);
             return true;
         }
@@ -654,7 +636,6 @@ pub fn key(host: &mut dyn ProjectSwitcherHost, ev: &KeyEvent, tx: &mut Tx) -> bo
         let lit = active(host, &list_rows).and_then(|a| list_rows.into_iter().find(|r| r.key == a)).map(|r| match r.kind {
             RowKind::Project { id, drillable: d, server: Some(server), .. } => location::Lit::Project { drillable: d, key: r.key, id, server: Some(server) },
             RowKind::Project { id, .. } => location::Lit::Project { drillable: drillable(host, &id), key: r.key, id, server: None },
-            RowKind::Other { .. } => location::Lit::Other,
             RowKind::Add if multi => location::Lit::Add,
             _ => location::Lit::Row,
         });
@@ -697,8 +678,8 @@ pub fn key(host: &mut dyn ProjectSwitcherHost, ev: &KeyEvent, tx: &mut Tx) -> bo
     }
 }
 
-fn project_row_item(p: &Project, used: bool) -> SwitcherRow {
-    servers::build_project_row(p, format!("project:{}", p.id), used, project_git(&p.id), None)
+fn project_row_item(p: &Project) -> SwitcherRow {
+    servers::build_project_row(p, format!("project:{}", p.id), project_git(&p.id), None)
 }
 
 /// A Git project steps into its worktrees (`dialog.tsx:185`), as does one the server already

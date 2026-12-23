@@ -62,7 +62,6 @@ struct CachedRemoteSeed {
     projects: Arc<[Project]>,
     used_stamp: Option<u64>,
     used: Arc<[Project]>,
-    other: Arc<[Project]>,
 }
 
 #[derive(Default)]
@@ -193,13 +192,11 @@ fn empty_projects_arc() -> Arc<[Project]> {
     Arc::from([])
 }
 
-fn read_parked_used_projects(s: &mut App, key: &ServerKey) -> (Arc<[Project]>, Arc<[Project]>) {
+fn read_parked_used_projects(s: &mut App, key: &ServerKey) -> Arc<[Project]> {
     crate::servers::runtime::with_server_no_snap(s, key, |s| {
-        let used: Arc<[Project]> = Arc::from(s.used_projects().into_iter().cloned().collect::<Vec<_>>());
-        let other: Arc<[Project]> = Arc::from(s.other_projects().into_iter().cloned().collect::<Vec<_>>());
-        (used, other)
+        Arc::from(s.used_projects().into_iter().cloned().collect::<Vec<_>>())
     })
-    .unwrap_or_else(|| (empty_projects_arc(), empty_projects_arc()))
+    .unwrap_or_else(empty_projects_arc)
 }
 
 /// Whether any session-search surface in this window is open or active (untracked read for quiet
@@ -249,8 +246,8 @@ impl SwitcherHost for App {
         fn open_inbox_session(&mut self, id: &str, tx: &mut Tx);
     }
 
-    fn listed_projects(&self) -> (Vec<&Project>, Vec<&Project>) {
-        (App::used_projects(self), App::other_projects(self))
+    fn listed_projects(&self) -> Vec<&Project> {
+        App::used_projects(self)
     }
 
     fn sessions_version(&self) -> (u64, u64) {
@@ -307,7 +304,6 @@ impl SwitcherHost for App {
                 indexed: (*s.indexed).clone(),
                 projects: s.projects.to_vec(),
                 used: s.used.to_vec(),
-                other: s.other.to_vec(),
             })
             .collect()
     }
@@ -337,28 +333,27 @@ impl SwitcherHost for App {
                 if entry.home_stamp != home_stamp || entry.base != conn.base {
                     return None;
                 }
-                let used_other = if !include_used_projects {
-                    Some((empty_projects_arc(), empty_projects_arc()))
+                let used = if !include_used_projects {
+                    Some(empty_projects_arc())
                 } else if entry.used_stamp == checkout_home_stamp {
-                    Some((Arc::clone(&entry.used), Arc::clone(&entry.other)))
+                    Some(Arc::clone(&entry.used))
                 } else {
                     None
                 };
-                Some((Arc::clone(&entry.known), Arc::clone(&entry.indexed), Arc::clone(&entry.projects), used_other))
+                Some((Arc::clone(&entry.known), Arc::clone(&entry.indexed), Arc::clone(&entry.projects), used))
             });
-            let (known, indexed, projects, used, other) = if let Some((known, indexed, projects, used_other)) = cached_hit {
-                match used_other {
-                    Some((used, other)) => (known, indexed, projects, used, other),
+            let (known, indexed, projects, used) = if let Some((known, indexed, projects, used)) = cached_hit {
+                match used {
+                    Some(used) => (known, indexed, projects, used),
                     None => {
-                        let (used, other) = read_parked_used_projects(self, &key);
+                        let used = read_parked_used_projects(self, &key);
                         if let Some(cache) = self.kernel.slots.try_untracked(&REMOTE_SEEDS_CACHE)
                             && let Some(entry) = cache.entries.borrow_mut().get_mut(&key)
                         {
                             entry.used_stamp = checkout_home_stamp;
                             entry.used = Arc::clone(&used);
-                            entry.other = Arc::clone(&other);
                         }
-                        (known, indexed, projects, used, other)
+                        (known, indexed, projects, used)
                     }
                 }
             } else {
@@ -383,10 +378,10 @@ impl SwitcherHost for App {
                 else {
                     continue;
                 };
-                let (used, other) = if include_used_projects {
+                let used = if include_used_projects {
                     read_parked_used_projects(self, &key)
                 } else {
-                    (empty_projects_arc(), empty_projects_arc())
+                    empty_projects_arc()
                 };
                 if let Some(cache) = self.kernel.slots.try_untracked(&REMOTE_SEEDS_CACHE) {
                     cache.entries.borrow_mut().insert(
@@ -399,13 +394,12 @@ impl SwitcherHost for App {
                             projects: Arc::clone(&projects),
                             used_stamp: checkout_home_stamp,
                             used: Arc::clone(&used),
-                            other: Arc::clone(&other),
                         },
                     );
                 }
-                (known, indexed, projects, used, other)
+                (known, indexed, projects, used)
             };
-            out.push(SharedRemoteSeed { server: key, tag, conn, known, indexed, projects, used, other });
+            out.push(SharedRemoteSeed { server: key, tag, conn, known, indexed, projects, used });
         }
         out
     }

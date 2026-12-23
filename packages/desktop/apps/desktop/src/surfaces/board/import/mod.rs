@@ -296,7 +296,7 @@ fn imported(state: &mut Import, number: u64, res: Result<(), String>) -> Vec<Eff
 
 /// Whether the board offers the import: the server's flag is on.
 pub fn offered(s: &App) -> bool {
-    !s.projects.is_empty() && crate::session::meta::flags::server_flag_state(s, crate::servers::runtime::active(s), FLAG) == Some(true)
+    !s.used_projects().is_empty() && crate::session::meta::flags::server_flag_state(s, crate::servers::runtime::active(s), FLAG) == Some(true)
 }
 
 pub fn open(s: &mut App, tx: &mut Tx) {

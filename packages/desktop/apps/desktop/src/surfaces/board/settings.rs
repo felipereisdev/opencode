@@ -263,7 +263,7 @@ fn scope_menu(s: &App, p: &Pal, scope: Option<&ProjectScope>) -> El {
                 .align(Align::End)
                 .gap(4.0)
                 .item(Item::new("", t!("board.settings.allProjects")).checked(current.is_empty()));
-            let menu = s.offered_projects().into_iter().fold(all, |menu, project| {
+            let menu = s.used_projects().into_iter().fold(all, |menu, project| {
                 menu.item(Item::new(project.id.clone(), project.name.to_string()).checked(project.id == current))
             });
             popup::open(s, menu, anchor, tx, |s: &mut App, picked, tx| {
