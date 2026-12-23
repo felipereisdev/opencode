@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test"
 import * as Prompts from "../src/task/prompts.js"
 
+const on = (base: string) => ({
+  repositories: [{ name: "repo", directory: "/repo", projectID: "prj" as never, base }],
+})
+
 describe("task prompts", () => {
   test("reads a report's status line", () => {
     expect(Prompts.verdict("```\nSTATUS: REJECTED\nReason: missing test")).toBe("rejected")
@@ -39,7 +43,7 @@ describe("task prompts", () => {
   })
 
   test("the resume message points at the subtask states and the branch's commits", () => {
-    expect(Prompts.resume("Stopped", "main")).toBe(
+    expect(Prompts.resume("Stopped", on("main"))).toBe(
       "Resume: Stopped. Check the subtask states (`board_task_get`) and `git log --oneline main..HEAD` before continuing; never redo a committed subtask.",
     )
     expect(Prompts.approved()).toBe("The person approved the plan. Continue.")
@@ -57,6 +61,7 @@ describe("task prompts", () => {
         id: "tsk_1" as never,
         projectID: "prj" as never,
         directory: "/repo",
+        repositories: [],
         title: "Fix the login button",
         status: "running",
         stages: { plan: "pending", implement: "pending", review: "pending", qa: "pending" },
@@ -106,7 +111,7 @@ describe("task prompts", () => {
     }
     expect(Prompts.orchestratorPrFix(input)).toContain("board-implementer")
     expect(Prompts.orchestratorPrFix(input)).toContain("board-qa")
-    expect(Prompts.prFixResume("server restarted", "dev")).toContain("git log --oneline dev..HEAD")
+    expect(Prompts.prFixResume("server restarted", on("dev"))).toContain("git log --oneline dev..HEAD")
   })
 
   test("brief states the kind on one line when present and omits it when unset", () => {
@@ -114,6 +119,7 @@ describe("task prompts", () => {
       id: "tsk_1" as never,
       projectID: "prj" as never,
       directory: "/repo",
+      repositories: [],
       title: "Fix the login button",
       description: "The submit button ignores Enter.",
       status: "todo" as const,

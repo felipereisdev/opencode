@@ -7,6 +7,7 @@ const baseInfo = {
   id: Task.ID.create(),
   projectID: ProjectID.make("prj_test"),
   directory: "/repo",
+  repositories: [],
   title: "Add task kind",
   status: "todo" as const,
   stages: Task.pendingStages,

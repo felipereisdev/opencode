@@ -1,0 +1,12 @@
+import { sqliteTable, text } from "drizzle-orm/sqlite-core"
+import type { RegisteredProject } from "@opencode/schema/registered-project"
+import { Timestamps } from "../database/schema.sql.js"
+
+export const RegisteredProjectTable = sqliteTable("registered_project", {
+  id: text().$type<RegisteredProject.ID>().primaryKey(),
+  name: text().notNull(),
+  description: text(),
+  repositories: text({ mode: "json" }).$type<ReadonlyArray<RegisteredProject.Repository>>().notNull(),
+  models: text({ mode: "json" }).$type<RegisteredProject.Models>().notNull(),
+  ...Timestamps,
+})

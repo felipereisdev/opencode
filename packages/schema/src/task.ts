@@ -6,6 +6,7 @@ import { ascending } from "./identifier.js"
 import { Model } from "./model.js"
 import { Money } from "./money.js"
 import { ProjectID } from "./project-id.js"
+import { RegisteredProjectID } from "./registered-project-id.js"
 import { DateTimeUtcFromMillis, NonNegativeInt, optional, statics } from "./schema.js"
 import { SessionID } from "./session-id.js"
 import { TokenUsage } from "./token-usage.js"
@@ -156,11 +157,36 @@ export const Usage = Schema.Struct({
 }).annotate({ identifier: "Task.Usage" })
 export interface Usage extends Schema.Schema.Type<typeof Usage> {}
 
+/** One of the project's repositories, as the task works on it: its own worktree, branch and pull request. */
+export const Repository = Schema.Struct({
+  /** Its folder's name, unique in the task. */
+  name: Schema.String,
+  /** The person's checkout. */
+  directory: Schema.String,
+  projectID: ProjectID,
+  /** The branch the task's branch starts from, and the pull request's base. */
+  base: Schema.String.pipe(optional),
+  /** The task's own git worktree. */
+  worktree: Schema.String.pipe(optional),
+  branch: Schema.String.pipe(optional),
+  /** The commit the task's branch started from: whatever follows it is the task's work. */
+  start: Schema.String.pipe(optional),
+  /** Whether the task works in it: what the plan chose, then what really changed. Absent until the plan. */
+  selected: Schema.Boolean.pipe(optional),
+  pullRequest: PullRequest.pipe(optional),
+}).annotate({ identifier: "Task.Repository" })
+export interface Repository extends Schema.Schema.Type<typeof Repository> {}
+
 export const Info = Schema.Struct({
   id: ID,
+  /** The registered project it belongs to. Absent when its repository is in none. */
+  project: RegisteredProjectID.pipe(optional),
+  /** The first repository's project. */
   projectID: ProjectID,
-  /** The project checkout the task was created from. */
+  /** The first repository's checkout. */
   directory: Schema.String,
+  /** Every repository of the project. The agents choose which ones the task changes. */
+  repositories: Schema.Array(Repository),
   title: Schema.String,
   description: Schema.String.pipe(optional),
   kind: Kind.pipe(optional),
@@ -174,12 +200,8 @@ export const Info = Schema.Struct({
   position: NonNegativeInt,
   /** The task's orchestrator Session, which delegates every role to subagents. */
   sessionID: SessionID.pipe(optional),
-  /** The task's own git worktree. */
+  /** The folder the task's Session works in: its repository's worktree, or the folder that holds one for each. */
   worktree: Schema.String.pipe(optional),
-  branch: Schema.String.pipe(optional),
-  /** The branch the task's branch started from, and the pull request's base. */
-  base: Schema.String.pipe(optional),
-  pullRequest: PullRequest.pipe(optional),
   /** The issue the task was imported from. Its text was written outside the board, so agents read it as untrusted. */
   source: Source.pipe(optional),
   error: Schema.String.pipe(optional),
@@ -207,8 +229,9 @@ export const Info = Schema.Struct({
 export interface Info extends Schema.Schema.Type<typeof Info> {}
 
 export const CreateInput = Schema.Struct({
-  directory: Schema.String.check(Schema.isMinLength(1)).annotate({
-    description: "A directory inside the project the task belongs to.",
+  project: RegisteredProjectID.pipe(optional).annotate({ description: "The registered project the task belongs to." }),
+  directory: Schema.String.check(Schema.isMinLength(1)).pipe(optional).annotate({
+    description: "Without `project`, a directory inside one of its repositories.",
   }),
   title: Schema.String.check(Schema.isMinLength(1)),
   description: Schema.String.pipe(optional),
@@ -369,47 +392,13 @@ export const GitHostConnectionID = Schema.String.check(Schema.isStartingWith("gh
 )
 export type GitHostConnectionID = typeof GitHostConnectionID.Type
 
-/** The repository a project's issues are imported from: a saved git host and the path there. */
+/** A repository on a saved git host: where issues are imported from. */
 export const ProjectRepository = Schema.Struct({
   connectionID: GitHostConnectionID,
   /** The repository's path on its host, such as `owner/repo`. */
   project: Schema.String.check(Schema.isMinLength(1)),
 }).annotate({ identifier: "Task.ProjectRepository" })
 export interface ProjectRepository extends Schema.Schema.Type<typeof ProjectRepository> {}
-
-/**
- * A project's own models, each overriding the board's for that role. A field is absent when the project keeps the
- * board's model.
- */
-export const ProjectSettings = Schema.Struct({
-  projectID: ProjectID,
-  orchestratorModel: Model.Ref.pipe(optional),
-  planModel: Model.Ref.pipe(optional),
-  implementModel: Model.Ref.pipe(optional),
-  reviewModel: Model.Ref.pipe(optional),
-  qaModel: Model.Ref.pipe(optional),
-  describeModel: Model.Ref.pipe(optional),
-  wikiModel: Model.Ref.pipe(optional),
-  /** The repository chosen for the project's issues. */
-  repository: ProjectRepository.pipe(optional),
-  /** The repository the project's `origin` remote points at, used when none is chosen. */
-  detected: ProjectRepository.pipe(optional),
-}).annotate({ identifier: "Task.ProjectSettings" })
-export interface ProjectSettings extends Schema.Schema.Type<typeof ProjectSettings> {}
-
-/** Absent keeps a role's override; null clears it, so the role goes back to the board's model. */
-export const ProjectSettingsInput = Schema.Struct({
-  orchestratorModel: Schema.NullOr(Model.Ref).pipe(optional),
-  planModel: Schema.NullOr(Model.Ref).pipe(optional),
-  implementModel: Schema.NullOr(Model.Ref).pipe(optional),
-  reviewModel: Schema.NullOr(Model.Ref).pipe(optional),
-  qaModel: Schema.NullOr(Model.Ref).pipe(optional),
-  describeModel: Schema.NullOr(Model.Ref).pipe(optional),
-  wikiModel: Schema.NullOr(Model.Ref).pipe(optional),
-  /** Checked against its host before saving; `project` may also be the repository's full address. */
-  repository: Schema.NullOr(ProjectRepository).pipe(optional),
-}).annotate({ identifier: "Task.ProjectSettingsInput" })
-export interface ProjectSettingsInput extends Schema.Schema.Type<typeof ProjectSettingsInput> {}
 
 /** A saved GitHub or GitLab host connection for board tasks. The token is never returned. */
 export const GitHostConnection = Schema.Struct({
@@ -462,8 +451,11 @@ export const IssuePage = Schema.Struct({
 export interface IssuePage extends Schema.Schema.Type<typeof IssuePage> {}
 
 export const IssueImportInput = Schema.Struct({
+  project: RegisteredProjectID.pipe(optional).annotate({
+    description: "The registered project the task is created in. Absent finds the one that has the repository.",
+  }),
   directory: Schema.String.check(Schema.isMinLength(1)).annotate({
-    description: "A directory inside the project the issue is imported to.",
+    description: "A directory inside the repository whose issue is imported.",
   }),
   number: NonNegativeInt,
 }).annotate({ identifier: "Task.IssueImportInput" })

@@ -14690,6 +14690,325 @@
         "summary": "Run automation now"
       }
     },
+    "/api/experimental/registered-project": {
+      "get": {
+        "tags": ["experimental"],
+        "operationId": "experimental.registeredProject.list",
+        "parameters": [],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/RegisteredProject.Info"
+                      }
+                    }
+                  },
+                  "required": ["data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "List the registered projects by name. Experimental: may change without compatibility guarantees.",
+        "summary": "List registered projects"
+      },
+      "post": {
+        "tags": ["experimental"],
+        "operationId": "experimental.registeredProject.create",
+        "parameters": [],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/RegisteredProject.Info"
+                    }
+                  },
+                  "required": ["data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "RegisteredProjectNotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegisteredProjectNotFoundErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Register a project with one or more repositories and their base branches. Experimental: may change without compatibility guarantees.",
+        "summary": "Register project",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisteredProject.CreatePayload"
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
+    "/api/experimental/registered-project/inspect": {
+      "get": {
+        "tags": ["experimental"],
+        "operationId": "experimental.registeredProject.inspect",
+        "parameters": [
+          {
+            "name": "directory",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "description": "The folder to register."
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/RegisteredProject.Inspection"
+                    }
+                  },
+                  "required": ["data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "RegisteredProjectNotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegisteredProjectNotFoundErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Read the branches a folder offers as the base of a repository, and the git host repository its origin points at. Experimental: may change without compatibility guarantees.",
+        "summary": "Inspect folder"
+      }
+    },
+    "/api/experimental/registered-project/{registeredProjectID}": {
+      "patch": {
+        "tags": ["experimental"],
+        "operationId": "experimental.registeredProject.update",
+        "parameters": [
+          {
+            "name": "registeredProjectID",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/RegisteredProject.ID"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/RegisteredProject.Info"
+                    }
+                  },
+                  "required": ["data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "RegisteredProjectNotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegisteredProjectNotFoundErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Change a project's name, description, repositories or models. Tasks that have not started follow its repositories. Experimental: may change without compatibility guarantees.",
+        "summary": "Update registered project",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisteredProject.UpdatePayload"
+              }
+            }
+          },
+          "required": true
+        }
+      },
+      "delete": {
+        "tags": ["experimental"],
+        "operationId": "experimental.registeredProject.delete",
+        "parameters": [
+          {
+            "name": "registeredProjectID",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/RegisteredProject.ID"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "204": {
+            "description": "<No Content>"
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "RegisteredProjectNotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegisteredProjectNotFoundErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Remove a project from the register. Its folders, Sessions and tasks stay. Experimental: may change without compatibility guarantees.",
+        "summary": "Remove registered project"
+      }
+    },
     "/api/experimental/task": {
       "post": {
         "tags": ["experimental"],
@@ -14745,7 +15064,7 @@
             }
           }
         },
-        "description": "Create a board task in the project that owns the directory. Experimental: may change without compatibility guarantees.",
+        "description": "Create a board task in a registered project, or in the one that owns the directory. Its agents receive every repository of the project and choose which ones to change. Experimental: may change without compatibility guarantees.",
         "summary": "Create task",
         "requestBody": {
           "content": {
@@ -14762,6 +15081,19 @@
         "tags": ["experimental"],
         "operationId": "experimental.task.list",
         "parameters": [
+          {
+            "name": "project",
+            "in": "query",
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/RegisteredProject.ID"
+                }
+              ]
+            },
+            "required": false,
+            "description": "Only this registered project's tasks."
+          },
           {
             "name": "directory",
             "in": "query",
@@ -15093,7 +15425,7 @@
             }
           }
         },
-        "description": "Queue a task. Orchestrated (the default) gives it its own worktree on a new branch and one Session that runs plan, implement, review and QA. Direct skips those stages: one Session solves what the task asks. A failed task retries the run it already chose. Experimental: may change without compatibility guarantees.",
+        "description": "Queue a task. Orchestrated (the default) gives it its own worktree of each repository on a new branch and one Session that runs plan, implement, review and QA. Direct skips those stages: one Session solves what the task asks. A failed task retries the run it already chose. Experimental: may change without compatibility guarantees.",
         "summary": "Start task",
         "requestBody": {
           "content": {
@@ -15171,7 +15503,7 @@
             }
           }
         },
-        "description": "Approve a task's plan, which queues implementation, or its result, which commits, pushes and opens the pull request. Experimental: may change without compatibility guarantees.",
+        "description": "Approve a task's plan, which queues implementation, or its result, which commits, pushes and opens a pull request in each repository it changed. Experimental: may change without compatibility guarantees.",
         "summary": "Approve task"
       }
     },
@@ -15939,150 +16271,6 @@
         }
       }
     },
-    "/api/experimental/board/project/{projectID}/settings": {
-      "get": {
-        "tags": ["experimental"],
-        "operationId": "experimental.task.projectSettings.get",
-        "parameters": [
-          {
-            "name": "projectID",
-            "in": "path",
-            "schema": {
-              "$ref": "#/components/schemas/Project.ID"
-            },
-            "required": true
-          }
-        ],
-        "security": [],
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/Task.ProjectSettings"
-                    }
-                  },
-                  "required": ["data"],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "InvalidRequestError",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "UnauthorizedError",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "TaskNotFoundError",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TaskNotFoundErrorEncoded"
-                }
-              }
-            }
-          }
-        },
-        "description": "Read a project's own models. A role without one uses the board's model. Experimental: may change without compatibility guarantees.",
-        "summary": "Project board settings"
-      },
-      "patch": {
-        "tags": ["experimental"],
-        "operationId": "experimental.task.projectSettings.update",
-        "parameters": [
-          {
-            "name": "projectID",
-            "in": "path",
-            "schema": {
-              "$ref": "#/components/schemas/Project.ID"
-            },
-            "required": true
-          }
-        ],
-        "security": [],
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/Task.ProjectSettings"
-                    }
-                  },
-                  "required": ["data"],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "InvalidRequestError",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "UnauthorizedError",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "TaskNotFoundError",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TaskNotFoundErrorEncoded"
-                }
-              }
-            }
-          }
-        },
-        "description": "Change a project's own models, which override the board's role by role. Null clears an override. Experimental: may change without compatibility guarantees.",
-        "summary": "Update project board settings",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/Task.ProjectSettingsPayload"
-              }
-            }
-          },
-          "required": true
-        }
-      }
-    },
     "/api/experimental/board/git-host": {
       "get": {
         "tags": ["experimental"],
@@ -16348,6 +16536,19 @@
         "operationId": "experimental.task.issue.list",
         "parameters": [
           {
+            "name": "project",
+            "in": "query",
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/RegisteredProject.ID"
+                }
+              ]
+            },
+            "required": false,
+            "description": "The registered project the issues are imported to. Absent finds the one that has the repository."
+          },
+          {
             "name": "directory",
             "in": "query",
             "schema": {
@@ -16355,7 +16556,7 @@
               "minLength": 1
             },
             "required": true,
-            "description": "A directory inside the project the issues are imported to."
+            "description": "A directory inside the repository whose issues are listed."
           },
           {
             "name": "search",
@@ -16461,7 +16662,7 @@
             }
           }
         },
-        "description": "List the open issues of the project's GitHub or GitLab repository, most recently updated first. The repository is the one chosen in the project's settings, or its origin remote. Experimental: may change without compatibility guarantees.",
+        "description": "List the open issues of the project's GitHub or GitLab repository, most recently updated first. The repository is the one chosen when it was registered, or its origin remote. Experimental: may change without compatibility guarantees.",
         "summary": "List issues to import"
       }
     },
@@ -32013,6 +32214,290 @@
           }
         ]
       },
+      "RegisteredProject.CreatePayload": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "repositories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RegisteredProject.RepositoryInput"
+            },
+            "minItems": 1
+          }
+        },
+        "required": ["repositories"],
+        "additionalProperties": false
+      },
+      "RegisteredProject.ID": {
+        "type": "string",
+        "pattern": "^rpj_"
+      },
+      "RegisteredProject.Info": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/RegisteredProject.ID"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "repositories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RegisteredProject.Repository"
+            }
+          },
+          "models": {
+            "$ref": "#/components/schemas/RegisteredProject.Models"
+          },
+          "time": {
+            "type": "object",
+            "properties": {
+              "created": {
+                "type": "number"
+              },
+              "updated": {
+                "type": "number"
+              }
+            },
+            "required": ["created", "updated"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["id", "name", "repositories", "models", "time"],
+        "additionalProperties": false
+      },
+      "RegisteredProject.Inspection": {
+        "type": "object",
+        "properties": {
+          "directory": {
+            "type": "string"
+          },
+          "projectID": {
+            "$ref": "#/components/schemas/Project.ID"
+          },
+          "name": {
+            "type": "string"
+          },
+          "git": {
+            "type": "boolean"
+          },
+          "branches": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "base": {
+            "type": "string"
+          },
+          "detected": {
+            "$ref": "#/components/schemas/Task.ProjectRepository"
+          }
+        },
+        "required": ["directory", "projectID", "name", "git", "branches"],
+        "additionalProperties": false
+      },
+      "RegisteredProject.Models": {
+        "type": "object",
+        "properties": {
+          "orchestratorModel": {
+            "$ref": "#/components/schemas/Model.Ref"
+          },
+          "planModel": {
+            "$ref": "#/components/schemas/Model.Ref"
+          },
+          "implementModel": {
+            "$ref": "#/components/schemas/Model.Ref"
+          },
+          "reviewModel": {
+            "$ref": "#/components/schemas/Model.Ref"
+          },
+          "qaModel": {
+            "$ref": "#/components/schemas/Model.Ref"
+          },
+          "describeModel": {
+            "$ref": "#/components/schemas/Model.Ref"
+          },
+          "wikiModel": {
+            "$ref": "#/components/schemas/Model.Ref"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RegisteredProject.ModelsInput": {
+        "type": "object",
+        "properties": {
+          "orchestratorModel": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Model.Ref"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "planModel": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Model.Ref"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "implementModel": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Model.Ref"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reviewModel": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Model.Ref"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "qaModel": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Model.Ref"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "describeModel": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Model.Ref"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "wikiModel": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Model.Ref"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "RegisteredProject.Repository": {
+        "type": "object",
+        "properties": {
+          "directory": {
+            "type": "string"
+          },
+          "projectID": {
+            "$ref": "#/components/schemas/Project.ID"
+          },
+          "name": {
+            "type": "string"
+          },
+          "base": {
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/Task.ProjectRepository"
+          }
+        },
+        "required": ["directory", "projectID", "name"],
+        "additionalProperties": false
+      },
+      "RegisteredProject.RepositoryInput": {
+        "type": "object",
+        "properties": {
+          "directory": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A directory inside the checkout."
+          },
+          "base": {
+            "type": "string",
+            "minLength": 1
+          },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Task.ProjectRepository"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["directory"],
+        "additionalProperties": false
+      },
+      "RegisteredProject.UpdatePayload": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": {
+            "type": "string"
+          },
+          "repositories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RegisteredProject.RepositoryInput"
+            },
+            "minItems": 1
+          },
+          "models": {
+            "$ref": "#/components/schemas/RegisteredProject.ModelsInput"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RegisteredProjectNotFoundErrorEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["RegisteredProjectNotFoundError"]
+          },
+          "registeredProjectID": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": ["_tag", "registeredProjectID", "message"],
+        "additionalProperties": false
+      },
       "RelativePath": {
         "type": "string"
       },
@@ -35348,10 +35833,12 @@
       "Task.CreatePayload": {
         "type": "object",
         "properties": {
+          "project": {
+            "$ref": "#/components/schemas/RegisteredProject.ID"
+          },
           "directory": {
             "type": "string",
-            "minLength": 1,
-            "description": "A directory inside the project the task belongs to."
+            "minLength": 1
           },
           "title": {
             "type": "string",
@@ -35376,7 +35863,7 @@
             }
           }
         },
-        "required": ["directory", "title"],
+        "required": ["title"],
         "additionalProperties": false
       },
       "Task.Describe": {
@@ -35482,11 +35969,20 @@
           "id": {
             "$ref": "#/components/schemas/Task.ID"
           },
+          "project": {
+            "$ref": "#/components/schemas/RegisteredProject.ID"
+          },
           "projectID": {
             "$ref": "#/components/schemas/Project.ID"
           },
           "directory": {
             "type": "string"
+          },
+          "repositories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Task.Repository"
+            }
           },
           "title": {
             "type": "string"
@@ -35519,15 +36015,6 @@
           },
           "worktree": {
             "type": "string"
-          },
-          "branch": {
-            "type": "string"
-          },
-          "base": {
-            "type": "string"
-          },
-          "pullRequest": {
-            "$ref": "#/components/schemas/Task.PullRequest"
           },
           "source": {
             "$ref": "#/components/schemas/Task.Source"
@@ -35593,6 +36080,7 @@
           "id",
           "projectID",
           "directory",
+          "repositories",
           "title",
           "status",
           "stages",
@@ -35643,10 +36131,13 @@
       "Task.IssueImportPayload": {
         "type": "object",
         "properties": {
+          "project": {
+            "$ref": "#/components/schemas/RegisteredProject.ID"
+          },
           "directory": {
             "type": "string",
             "minLength": 1,
-            "description": "A directory inside the project the issue is imported to."
+            "description": "A directory inside the repository whose issue is imported."
           },
           "number": {
             "type": "integer",
@@ -35707,129 +36198,6 @@
         "required": ["connectionID", "project"],
         "additionalProperties": false
       },
-      "Task.ProjectSettings": {
-        "type": "object",
-        "properties": {
-          "projectID": {
-            "$ref": "#/components/schemas/Project.ID"
-          },
-          "orchestratorModel": {
-            "$ref": "#/components/schemas/Model.Ref"
-          },
-          "planModel": {
-            "$ref": "#/components/schemas/Model.Ref"
-          },
-          "implementModel": {
-            "$ref": "#/components/schemas/Model.Ref"
-          },
-          "reviewModel": {
-            "$ref": "#/components/schemas/Model.Ref"
-          },
-          "qaModel": {
-            "$ref": "#/components/schemas/Model.Ref"
-          },
-          "describeModel": {
-            "$ref": "#/components/schemas/Model.Ref"
-          },
-          "wikiModel": {
-            "$ref": "#/components/schemas/Model.Ref"
-          },
-          "repository": {
-            "$ref": "#/components/schemas/Task.ProjectRepository"
-          },
-          "detected": {
-            "$ref": "#/components/schemas/Task.ProjectRepository"
-          }
-        },
-        "required": ["projectID"],
-        "additionalProperties": false
-      },
-      "Task.ProjectSettingsPayload": {
-        "type": "object",
-        "properties": {
-          "orchestratorModel": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Model.Ref"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "planModel": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Model.Ref"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "implementModel": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Model.Ref"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "reviewModel": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Model.Ref"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "qaModel": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Model.Ref"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "describeModel": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Model.Ref"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "wikiModel": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Model.Ref"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "repository": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Task.ProjectRepository"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "additionalProperties": false
-      },
       "Task.PullRequest": {
         "type": "object",
         "properties": {
@@ -35873,6 +36241,40 @@
       "Task.PullRequestState": {
         "type": "string",
         "enum": ["open", "merged", "closed"]
+      },
+      "Task.Repository": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "directory": {
+            "type": "string"
+          },
+          "projectID": {
+            "$ref": "#/components/schemas/Project.ID"
+          },
+          "base": {
+            "type": "string"
+          },
+          "worktree": {
+            "type": "string"
+          },
+          "branch": {
+            "type": "string"
+          },
+          "start": {
+            "type": "string"
+          },
+          "selected": {
+            "type": "boolean"
+          },
+          "pullRequest": {
+            "$ref": "#/components/schemas/Task.PullRequest"
+          }
+        },
+        "required": ["name", "directory", "projectID"],
+        "additionalProperties": false
       },
       "Task.Run": {
         "type": "string",

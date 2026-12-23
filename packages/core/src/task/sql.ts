@@ -2,6 +2,7 @@ import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core"
 import type { BlobStore } from "@opencode/schema/blob-store"
 import type { Model } from "@opencode/schema/model"
 import type { ProjectID } from "@opencode/schema/project-id"
+import type { RegisteredProjectID } from "@opencode/schema/registered-project-id"
 import type { Task } from "@opencode/schema/task"
 import { Timestamps } from "../database/schema.sql.js"
 import type { SessionSchema } from "../session/schema.js"
@@ -20,6 +21,21 @@ export interface StoredPullRequest {
   readonly needsAttention?: boolean
 }
 
+/** One of the task's repositories: what `Task.Repository` shows, and what the board keeps to work on it. */
+export interface StoredRepository {
+  readonly name: string
+  readonly directory: string
+  readonly projectID: ProjectID
+  readonly base?: string
+  readonly worktree?: string
+  readonly branch?: string
+  /** The commit the task's branch started from: whatever follows it is the task's work. */
+  readonly start?: string
+  readonly selected?: boolean
+  readonly pullRequest?: StoredPullRequest
+  readonly watch?: TaskPrWatch.State
+}
+
 /** The autopilot's own state for a task: automatic retries spent, plan revisions Jev asked for, and a draft publish. */
 export interface Autopilot {
   readonly retries?: number
@@ -32,8 +48,11 @@ export const TaskTable = sqliteTable(
   "task",
   {
     id: text().$type<Task.ID>().primaryKey(),
+    /** No foreign key: a project taken off the register leaves its tasks. */
+    registered_project_id: text().$type<RegisteredProjectID>(),
+    /** The first repository's project. */
     project_id: text().$type<ProjectID>().notNull(),
-    directory: text().notNull(),
+    repositories: text({ mode: "json" }).$type<ReadonlyArray<StoredRepository>>().notNull().default([]),
     title: text().notNull(),
     description: text(),
     kind: text().$type<Task.Kind>(),
@@ -44,11 +63,8 @@ export const TaskTable = sqliteTable(
     position: integer().notNull().default(0),
     /** No foreign key: deleting the Session keeps the task and its history. */
     session_id: text().$type<SessionSchema.ID>(),
+    /** The Session's folder: the repository's worktree, or the folder that holds one for each repository. */
     worktree: text(),
-    branch: text(),
-    base: text(),
-    pull_request: text({ mode: "json" }).$type<StoredPullRequest>(),
-    pr_watch: text({ mode: "json" }).$type<TaskPrWatch.State>(),
     source: text({ mode: "json" }).$type<Task.Source>(),
     error: text(),
     describe: text({ mode: "json" }).$type<Task.Describe>(),
@@ -65,7 +81,11 @@ export const TaskTable = sqliteTable(
     wiki_session_id: text().$type<SessionSchema.ID>(),
     ...Timestamps,
   },
-  (table) => [index("task_project_idx").on(table.project_id), index("task_status_idx").on(table.status)],
+  (table) => [
+    index("task_project_idx").on(table.project_id),
+    index("task_registered_project_idx").on(table.registered_project_id),
+    index("task_status_idx").on(table.status),
+  ],
 )
 
 export const TaskCommentTable = sqliteTable(

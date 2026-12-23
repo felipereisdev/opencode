@@ -1,4 +1,4 @@
-import { ProjectID } from "@opencode/schema/project-id"
+import { RegisteredProjectID } from "@opencode/schema/registered-project-id"
 import { Task } from "@opencode/schema/task"
 import { Schema } from "effect"
 import { HttpApiEndpoint, HttpApiSchema, OpenApi } from "effect/http-api"
@@ -35,9 +35,6 @@ export type AttachmentPayload = typeof AttachmentPayload.Type
 export const SettingsPayload = Task.SettingsInput.annotate({ identifier: "Task.SettingsPayload" })
 export type SettingsPayload = typeof SettingsPayload.Type
 
-export const ProjectSettingsPayload = Task.ProjectSettingsInput.annotate({ identifier: "Task.ProjectSettingsPayload" })
-export type ProjectSettingsPayload = typeof ProjectSettingsPayload.Type
-
 export const GitHostConnectionCreatePayload = Task.GitHostConnectionCreateInput.annotate({
   identifier: "Task.GitHostConnectionCreatePayload",
 })
@@ -52,8 +49,11 @@ export const IssueImportPayload = Task.IssueImportInput.annotate({ identifier: "
 export type IssueImportPayload = typeof IssueImportPayload.Type
 
 export const IssueListQuery = Schema.Struct({
+  project: RegisteredProjectID.pipe(Schema.optional).annotate({
+    description: "The registered project the issues are imported to. Absent finds the one that has the repository.",
+  }),
   directory: Schema.String.check(Schema.isMinLength(1)).annotate({
-    description: "A directory inside the project the issues are imported to.",
+    description: "A directory inside the repository whose issues are listed.",
   }),
   search: Schema.String.pipe(Schema.optional).annotate({
     description: "Words in the title or description, or an issue number.",
@@ -69,6 +69,7 @@ export const IssueListQuery = Schema.Struct({
 export type IssueListQuery = typeof IssueListQuery.Type
 
 export const ListQuery = Schema.Struct({
+  project: RegisteredProjectID.pipe(Schema.optional).annotate({ description: "Only this registered project's tasks." }),
   directory: Schema.String.pipe(Schema.optional).annotate({
     description: "Only tasks in the project that owns this directory.",
   }),
@@ -81,7 +82,7 @@ export const TaskEndpoints = [
     payload: CreatePayload,
     success,
     error: errors,
-  }).annotateMerge(annotations("create", "Create task", "Create a board task in the project that owns the directory.")),
+  }).annotateMerge(annotations("create", "Create task", "Create a board task in a registered project, or in the one that owns the directory. Its agents receive every repository of the project and choose which ones to change.")),
   HttpApiEndpoint.get("task.list", "/api/experimental/task", {
     query: ListQuery,
     success: Schema.Struct({ data: Schema.Array(Task.Info) }),
@@ -107,7 +108,7 @@ export const TaskEndpoints = [
     annotations(
       "start",
       "Start task",
-      "Queue a task. Orchestrated (the default) gives it its own worktree on a new branch and one Session that runs plan, implement, review and QA. Direct skips those stages: one Session solves what the task asks. A failed task retries the run it already chose.",
+      "Queue a task. Orchestrated (the default) gives it its own worktree of each repository on a new branch and one Session that runs plan, implement, review and QA. Direct skips those stages: one Session solves what the task asks. A failed task retries the run it already chose.",
     ),
   ),
   HttpApiEndpoint.post("task.approve", "/api/experimental/task/:taskID/approve", {
@@ -118,7 +119,7 @@ export const TaskEndpoints = [
     annotations(
       "approve",
       "Approve task",
-      "Approve a task's plan, which queues implementation, or its result, which commits, pushes and opens the pull request.",
+      "Approve a task's plan, which queues implementation, or its result, which commits, pushes and opens a pull request in each repository it changed.",
     ),
   ),
   HttpApiEndpoint.post("task.stop", "/api/experimental/task/:taskID/stop", {
@@ -205,29 +206,6 @@ export const TaskEndpoints = [
       "Change the board's models and Jev autopilot. A new Jev key is tested before it is saved and is never returned.",
     ),
   ),
-  HttpApiEndpoint.get("task.projectSettings.get", "/api/experimental/board/project/:projectID/settings", {
-    params: { projectID: ProjectID },
-    success: Schema.Struct({ data: Task.ProjectSettings }),
-    error: errors,
-  }).annotateMerge(
-    annotations(
-      "projectSettings.get",
-      "Project board settings",
-      "Read a project's own models. A role without one uses the board's model.",
-    ),
-  ),
-  HttpApiEndpoint.patch("task.projectSettings.update", "/api/experimental/board/project/:projectID/settings", {
-    params: { projectID: ProjectID },
-    payload: ProjectSettingsPayload,
-    success: Schema.Struct({ data: Task.ProjectSettings }),
-    error: errors,
-  }).annotateMerge(
-    annotations(
-      "projectSettings.update",
-      "Update project board settings",
-      "Change a project's own models, which override the board's role by role. Null clears an override.",
-    ),
-  ),
   HttpApiEndpoint.get("task.gitHost.list", "/api/experimental/board/git-host", {
     success: Schema.Struct({ data: Schema.Array(Task.GitHostConnection) }),
     error: gitHostErrors,
@@ -272,7 +250,7 @@ export const TaskEndpoints = [
     annotations(
       "issue.list",
       "List issues to import",
-      "List the open issues of the project's GitHub or GitLab repository, most recently updated first. The repository is the one chosen in the project's settings, or its origin remote.",
+      "List the open issues of the project's GitHub or GitLab repository, most recently updated first. The repository is the one chosen when it was registered, or its origin remote.",
     ),
   ),
   HttpApiEndpoint.post("task.issue.import", "/api/experimental/board/issue/import", {

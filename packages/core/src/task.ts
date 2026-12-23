@@ -1,7 +1,8 @@
 export * as Task from "./task.js"
 
 import fs from "fs/promises"
-import { and, asc, count, eq, inArray, isNotNull, sql } from "drizzle-orm"
+import path from "path"
+import { and, asc, count, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm"
 import {
   Clock,
   Context,
@@ -21,6 +22,7 @@ import { ChildProcess } from "effect/process"
 import { Node, makeGlobalNode } from "@opencode/util/effect/app-node"
 import { httpClient } from "@opencode/util/effect/app-node-platform"
 import { LayerNode } from "@opencode/util/effect/layer-node"
+import { Global } from "@opencode/util/global"
 import { AppProcess } from "@opencode/util/process"
 import { Agent } from "@opencode/schema/agent"
 import type { Model } from "@opencode/schema/model"
@@ -50,11 +52,10 @@ import {
   Mode,
   pendingStages,
   ProjectRepository,
-  ProjectSettings,
-  ProjectSettingsInput,
   PullRequest,
   PullRequestChecks,
   PullRequestState,
+  Repository,
   Run,
   Settings,
   SettingsInput,
@@ -77,6 +78,7 @@ import { Job } from "./job.js"
 import { KV } from "./kv.js"
 import { LocationServiceMap } from "./location-service-map.js"
 import { Project } from "./project.js"
+import { RegisteredProject } from "./registered-project.js"
 import { AbsolutePath } from "./schema.js"
 import { Session } from "./session.js"
 import { SessionBackground } from "./session/background.js"
@@ -93,6 +95,7 @@ import type { PullRequestHost } from "./task/pull-request.js"
 import {
   type Autopilot,
   type StoredPullRequest,
+  type StoredRepository,
   TaskAttachmentTable,
   TaskCommentTable,
   TaskTable,
@@ -124,11 +127,10 @@ export {
   Kind,
   Mode,
   ProjectRepository,
-  ProjectSettings,
-  ProjectSettingsInput,
   PullRequest,
   PullRequestChecks,
   PullRequestState,
+  Repository,
   Run,
   Settings,
   SettingsInput,
@@ -165,12 +167,16 @@ export class RepositoryError extends Schema.TaggedError<RepositoryError>()("Task
 }
 
 export interface ListInput {
+  /** Only this registered project's tasks. */
+  readonly project?: RegisteredProject.ID
   /** Only tasks in the project that owns this directory. */
   readonly directory?: string
 }
 
 export interface IssuesInput extends IssueQuery {
-  /** A directory of the project whose origin remote holds the issues. */
+  /** The registered project they are imported to. Absent finds the one that has the repository. */
+  readonly project?: RegisteredProject.ID
+  /** A directory of the repository that holds the issues. */
   readonly directory: string
 }
 
@@ -208,13 +214,8 @@ export interface Interface {
   readonly settings: Effect.Effect<Settings>
   /** Saves board settings. A new Jev key is tested first and rejected if Jev refuses it. */
   readonly configure: (input: SettingsInput) => Effect.Effect<Settings, InvalidError>
-  /** A project's own models, which override the board's role by role, and the repository of its issues. */
-  readonly projectSettings: (projectID: ProjectID) => Effect.Effect<ProjectSettings, InvalidError>
-  /** Saves a project's models and repository; null clears one. A repository the token cannot read is refused. */
-  readonly configureProject: (
-    projectID: ProjectID,
-    input: ProjectSettingsInput,
-  ) => Effect.Effect<ProjectSettings, InvalidError>
+  /** Every role's model for a repository's project: the registered project's own, else the board's. */
+  readonly modelsFor: (projectID: ProjectID) => Effect.Effect<RoleModels>
   /** Runs queued tasks until the server stops. */
   readonly run: Effect.Effect<void>
   /** Polls watched pull requests once, reacting to settled checks, trusted reviews, merges and closures. */
@@ -229,6 +230,8 @@ export interface PlanSubmit {
   readonly plannerSessionID?: SessionSchema.ID
   readonly mode: Mode
   readonly subtasks: ReadonlyArray<{ readonly id: string; readonly title: string }>
+  /** The names of the repositories the plan changes. Only a task with several needs them. */
+  readonly repositories?: ReadonlyArray<string>
 }
 
 /**
@@ -257,7 +260,7 @@ export interface Orchestration {
     sessionID: SessionSchema.ID,
     input: { readonly id: string; readonly state: TaskOrchestration.SubtaskState; readonly note?: string },
   ) => Effect.Effect<Info, InvalidError>
-  /** Commits the worktree as the subtask, with its title as the subject. */
+  /** Commits what changed in each repository as the subtask, with its title as the subject. */
   readonly commitSubtask: (
     sessionID: SessionSchema.ID,
     id: string,
@@ -358,10 +361,49 @@ const mergePullRequest = (
   ...(update.needsAttention !== undefined ? { needsAttention: update.needsAttention } : {}),
 })
 
+const toRepository = (repository: StoredRepository): Repository => ({
+  name: repository.name,
+  directory: repository.directory,
+  projectID: repository.projectID,
+  base: repository.base,
+  worktree: repository.worktree,
+  branch: repository.branch,
+  start: repository.start,
+  selected: repository.selected,
+  pullRequest: toPullRequest(repository.pullRequest ?? null),
+})
+
+/** The repository whose pull request the task is fixing: one at a time, since a fix keeps the task running. */
+const fixingOf = (row: Pick<Row, "repositories"> | undefined) =>
+  row?.repositories.flatMap((repository) =>
+    repository.watch?.phase === "fixing" ? [{ repository, watch: repository.watch }] : [],
+  )[0]
+
+/** Whether every pull request the task owes is open: a publish cut short leaves a changed repository without its own. */
+const delivered = (row: Pick<Row, "repositories"> | undefined) =>
+  row !== undefined &&
+  row.repositories.some((repository) => repository.pullRequest) &&
+  row.repositories.every((repository) => repository.pullRequest || repository.selected !== true)
+
+/** Whether the task's run only fixes a pull request, so whatever stops it leaves the task done. */
+const fixingPr = (row: Pick<Row, "repositories"> | undefined) => fixingOf(row) !== undefined || delivered(row)
+
+const replaceRepository = (
+  repositories: ReadonlyArray<StoredRepository>,
+  directory: string,
+  change: (repository: StoredRepository) => StoredRepository,
+) => repositories.map((repository) => (repository.directory === directory ? change(repository) : repository))
+
+/** Names the repository in a message only when the task has others. */
+const prefix = (task: { readonly repositories: ReadonlyArray<unknown> }, repository: Pick<Repository, "name">) =>
+  task.repositories.length > 1 ? `${repository.name}: ` : ""
+
 const toInfo = (row: Row, counts: Counts = { comments: 0, attachments: 0 }, usage?: Usage): Info => ({
   id: row.id,
+  project: row.registered_project_id ?? undefined,
   projectID: row.project_id,
-  directory: row.directory,
+  directory: row.repositories[0]?.directory ?? "",
+  repositories: row.repositories.map(toRepository),
   title: row.title,
   description: row.description ?? undefined,
   kind: row.kind ?? undefined,
@@ -372,9 +414,6 @@ const toInfo = (row: Row, counts: Counts = { comments: 0, attachments: 0 }, usag
   position: row.position,
   sessionID: row.session_id ?? undefined,
   worktree: row.worktree ?? undefined,
-  branch: row.branch ?? undefined,
-  base: row.base ?? undefined,
-  pullRequest: toPullRequest(row.pull_request),
   source: row.source ?? undefined,
   error: row.error ?? undefined,
   describe: row.describe ?? undefined,
@@ -434,22 +473,8 @@ type StoredSettings = typeof StoredSettings.Type
 const isStoredSettings = Schema.is(StoredSettings)
 const defaultSettings: StoredSettings = { autonomy: "off", autoApprovePlan: false, autoPublish: false }
 
-const projectKey = (projectID: ProjectID) => `board:project:${projectID}`
-const repositoryKey = (projectID: ProjectID) => `board:project-repository:${projectID}`
-const isProjectRepository = Schema.is(ProjectRepository)
-const StoredProjectModels = Schema.Struct({
-  orchestratorModel: Settings.fields.orchestratorModel,
-  planModel: Settings.fields.planModel,
-  implementModel: Settings.fields.implementModel,
-  reviewModel: Settings.fields.reviewModel,
-  qaModel: Settings.fields.qaModel,
-  describeModel: Settings.fields.describeModel,
-  wikiModel: Settings.fields.wikiModel,
-})
-const isStoredProjectModels = Schema.is(StoredProjectModels)
-
 /** The model of each role: the orchestrator, the board's stages, the description writer and the wiki agent. */
-export type RoleModels = typeof StoredProjectModels.Type
+export type RoleModels = RegisteredProject.Models
 
 /** Each role's model is the project's override, else the board's. */
 export const mergeModels = (board: RoleModels, project: RoleModels): RoleModels => ({
@@ -530,7 +555,9 @@ const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
     const db = (yield* Database.Service).db
+    const global = yield* Global.Service
     const projects = yield* Project.Service
+    const registry = yield* RegisteredProject.Service
     const sessions = yield* Session.Service
     const worktrees = yield* Worktree.Service
     const processes = yield* AppProcess.Service
@@ -558,6 +585,13 @@ const layer = Layer.effect(
 
     const row = (id: ID) => db.select().from(TaskTable).where(eq(TaskTable.id, id)).get().pipe(Effect.orDie)
 
+    /** The tasks of a registered project, or of one repository that is in none. */
+    type Scope = Pick<Info, "project" | "projectID">
+    const inScope = (scope: Scope) =>
+      scope.project
+        ? eq(TaskTable.registered_project_id, scope.project)
+        : and(isNull(TaskTable.registered_project_id), eq(TaskTable.project_id, scope.projectID))
+
     const autopilotOf = (id: ID) => Effect.map(row(id), (found): Autopilot => found?.autopilot ?? {})
 
     /**
@@ -565,14 +599,14 @@ const layer = Layer.effect(
      * that already waits for it, so no chain loops.
      */
     const dependencies = Effect.fn("Task.dependencies")(function* (
-      projectID: ProjectID,
+      scope: Scope,
       dependsOn: ReadonlyArray<ID>,
       id?: ID,
     ) {
       const rows = yield* db
         .select({ id: TaskTable.id, depends_on: TaskTable.depends_on })
         .from(TaskTable)
-        .where(eq(TaskTable.project_id, projectID))
+        .where(inScope(scope))
         .all()
         .pipe(Effect.orDie)
       const checked = TaskOrchestration.dependencies(
@@ -607,13 +641,8 @@ const layer = Layer.effect(
       })
 
     /** Aggregated cost and tokens per task across its surviving Sessions (own, side Sessions and subagent trees). */
-    const usages = (filter: { readonly taskID?: ID; readonly projectID?: ProjectID } = {}) => {
-      const where =
-        filter.taskID !== undefined
-          ? sql`WHERE id = ${filter.taskID}`
-          : filter.projectID !== undefined
-            ? sql`WHERE project_id = ${filter.projectID}`
-            : sql.empty()
+    const usages = (filter: { readonly taskID?: ID } = {}) => {
+      const where = filter.taskID !== undefined ? sql`WHERE id = ${filter.taskID}` : sql.empty()
       return db
         .all<UsageRow>(
           sql`WITH RECURSIVE scope(id, session_id, wiki_session_id) AS (
@@ -682,11 +711,12 @@ const layer = Layer.effect(
     })
 
     /** Applies a change to the stored task. Writes are serialized so a run and an API call never interleave. */
-    const patch = (id: ID, change: (task: Info) => Partial<Row> | undefined) =>
+    const patch = (id: ID, change: (task: Info, stored: Row) => Partial<Row> | undefined) =>
       writes.withPermit(
         Effect.gen(function* () {
           const task = yield* get(id)
-          const values = change(task)
+          const stored = yield* row(id)
+          const values = stored && change(task, stored)
           if (!values) return task
           yield* db
             .update(TaskTable)
@@ -761,74 +791,14 @@ const layer = Layer.effect(
       return yield* settings
     })
 
-    const projectModels = (projectID: ProjectID) =>
-      kv.get(projectKey(projectID)).pipe(Effect.map((value): RoleModels => (isStoredProjectModels(value) ? value : {})))
-
     /** Every role's model for a project's tasks, before the stage fallback. */
-    const modelsFor = (projectID: ProjectID) =>
+    const modelsFor = (scope: Scope) =>
       Effect.gen(function* () {
-        return mergeModels(yield* stored, yield* projectModels(projectID))
+        const project = scope.project
+          ? yield* registry.get(scope.project).pipe(Effect.orElseSucceed(() => undefined))
+          : yield* registry.containing(scope.projectID)
+        return mergeModels(yield* stored, project?.models ?? {})
       })
-
-    const knownProject = Effect.fn("Task.knownProject")(function* (projectID: ProjectID) {
-      const found = (yield* projects.list({ archived: true })).find((project) => project.id === projectID)
-      if (!found) return yield* new InvalidError({ reason: `Project not found: ${projectID}` })
-      return found
-    })
-
-    /** The repository chosen for a project's issues, if any. */
-    const chosenRepository = (projectID: ProjectID) =>
-      kv.get(repositoryKey(projectID)).pipe(Effect.map((value) => (isProjectRepository(value) ? value : undefined)))
-
-    const repositories = (projectID: ProjectID, directory: string) =>
-      Effect.gen(function* () {
-        const repository = yield* chosenRepository(projectID)
-        const detected = yield* gitHost.resolve(directory).pipe(
-          Effect.map((target) => ({ connectionID: target.connectionID, project: target.projectPath })),
-          Effect.orElseSucceed(() => undefined),
-        )
-        return { repository, detected }
-      })
-
-    const projectSettings = Effect.fn("Task.projectSettings")(function* (projectID: ProjectID) {
-      const project = yield* knownProject(projectID)
-      return {
-        projectID,
-        ...(yield* projectModels(projectID)),
-        ...(yield* repositories(projectID, project.canonical)),
-      } satisfies ProjectSettings
-    })
-
-    const configureProject = Effect.fn("Task.configureProject")(function* (
-      projectID: ProjectID,
-      input: ProjectSettingsInput,
-    ) {
-      const project = yield* knownProject(projectID)
-      if (input.repository) {
-        const target = yield* gitHost.target(input.repository.connectionID, input.repository.project).pipe(
-          Effect.tap((target) => gitHost.issues(target, {})),
-          Effect.mapError((error) => new InvalidError({ reason: error.message })),
-        )
-        yield* kv.set(repositoryKey(projectID), {
-          connectionID: target.connectionID,
-          project: target.projectPath,
-        } satisfies ProjectRepository)
-      }
-      if (input.repository === null) yield* kv.remove(repositoryKey(projectID))
-      const current = yield* projectModels(projectID)
-      const next: RoleModels = {
-        orchestratorModel:
-          input.orchestratorModel === null ? undefined : (input.orchestratorModel ?? current.orchestratorModel),
-        planModel: input.planModel === null ? undefined : (input.planModel ?? current.planModel),
-        implementModel: input.implementModel === null ? undefined : (input.implementModel ?? current.implementModel),
-        reviewModel: input.reviewModel === null ? undefined : (input.reviewModel ?? current.reviewModel),
-        qaModel: input.qaModel === null ? undefined : (input.qaModel ?? current.qaModel),
-        describeModel: input.describeModel === null ? undefined : (input.describeModel ?? current.describeModel),
-        wikiModel: input.wikiModel === null ? undefined : (input.wikiModel ?? current.wikiModel),
-      }
-      yield* kv.set(projectKey(projectID), next)
-      return { projectID, ...next, ...(yield* repositories(projectID, project.canonical)) } satisfies ProjectSettings
-    })
 
     // Comments and attachments -----------------------------------------------------------------------------
 
@@ -936,8 +906,12 @@ const layer = Layer.effect(
     /** The task with its comments and attachments, as prompts read it. */
     const context = (task: Info) =>
       Effect.gen(function* () {
+        const project = task.project
+          ? yield* registry.get(task.project).pipe(Effect.orElseSucceed(() => undefined))
+          : undefined
         return {
           task,
+          project: project && { name: project.name, description: project.description },
           comments: yield* listComments(task.id).pipe(Effect.orElseSucceed((): Comment[] => [])),
           attachments: yield* listAttachments(task.id).pipe(Effect.orElseSucceed((): Attachment[] => [])),
         } satisfies Prompts.Context
@@ -963,50 +937,97 @@ const layer = Layer.effect(
 
     /** The model a role runs with, from the task, its project's models and the board's (see `roleModel`). */
     const modelFor = (task: Info, role: Role = "plan") =>
-      Effect.map(modelsFor(task.projectID), (models) => roleModel(models, role, task.model))
+      Effect.map(modelsFor(task), (models) => roleModel(models, role, task.model))
 
     // Running ----------------------------------------------------------------------------------------------
 
     /** The model a direct run uses: the task's own, else the implement stage's. */
     const directModel = (task: Info) =>
-      Effect.map(modelsFor(task.projectID), (models) => stageModel(models, "implement", task.model))
+      Effect.map(modelsFor(task), (models) => stageModel(models, "implement", task.model))
 
     /** Whether a dependency's pull request was merged, so its work is on the base branch. Unknown counts as open. */
-    const merged = (dep: Info) =>
-      dep.pullRequest?.state === "merged" ? Effect.succeed(true) : gitHost.merged(dep)
+    const merged = (repository: Repository) =>
+      repository.pullRequest?.state === "merged" ? Effect.succeed(true) : gitHost.merged(repository)
+
+    const exists = (directory: string, ref: string) =>
+      exec(directory, "git", ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]).pipe(
+        Effect.as(true),
+        Effect.orElseSucceed(() => false),
+      )
 
     /**
-     * Where the task's branch starts and which branch its pull request targets. Without dependencies, the project
-     * checkout's HEAD and branch. With dependencies whose pull requests are still open, the first one's branch, with
-     * the others merged in, so the pull request stacks on theirs. With every dependency merged, the base branch as
-     * the remote has it, which holds their work even when the checkout was not pulled.
+     * Where the task's branch starts in a repository and which branch its pull request targets. With dependencies that
+     * changed the repository and whose pull requests are still open, the first one's branch, with the others merged
+     * in, so the pull request stacks on theirs. Otherwise the repository's base branch as the remote has it, which
+     * holds merged work even when the checkout was not pulled, or as the checkout has it without a remote. A task in
+     * no registered project has no base branch chosen: it starts from the checkout's HEAD.
      */
-    const startPoint = Effect.fn("Task.startPoint")(function* (task: Info, base: string) {
+    const startPoint = Effect.fn("Task.startPoint")(function* (task: Info, repository: StoredRepository) {
+      const base =
+        repository.base ?? (yield* exec(repository.directory, "git", ["rev-parse", "--abbrev-ref", "HEAD"]))
       const deps = (yield* Effect.forEach(task.dependsOn, (dep) => get(dep).pipe(Effect.option))).flatMap((dep) =>
-        Option.isSome(dep) && dep.value.branch ? [dep.value] : [],
+        Option.isSome(dep)
+          ? dep.value.repositories.filter(
+              (entry) => entry.directory === repository.directory && entry.branch && entry.selected !== false,
+            )
+          : [],
       )
       const open = yield* Effect.filter(deps, (dep) => Effect.map(merged(dep), (done) => !done))
       const [first, ...rest] = open
-      if (first?.branch) return { from: first.branch, base: first.branch, merge: rest.flatMap((dep) => dep.branch ?? []) }
-      if (deps.length === 0 || base === "HEAD") return { base, merge: [] }
-      const fetched = yield* exec(task.directory, "git", ["fetch", "origin", base]).pipe(Effect.option)
-      return { from: Option.isSome(fetched) ? `origin/${base}` : undefined, base, merge: [] }
+      if (first?.branch)
+        return {
+          from: first.branch,
+          base: first.branch,
+          merge: rest.flatMap((dep) => dep.branch ?? []),
+          note: `starts from ${first.branch}, the branch of a task it depends on; its pull request targets that branch until it merges.`,
+        }
+      if (base === "HEAD" || (deps.length === 0 && !repository.base)) return { base, merge: [] }
+      const remote = `origin/${base}`
+      const fetched = yield* exec(repository.directory, "git", ["fetch", "origin", base]).pipe(Effect.option)
+      const candidates = Option.isSome(fetched) ? [remote, base] : [base, remote]
+      const from = (yield* Effect.filter(candidates, (ref) => exists(repository.directory, ref)))[0]
+      if (!from && repository.base)
+        return yield* new InvalidError({
+          reason: `${repository.name} has no branch ${base}: choose another base branch for it in Projects.`,
+        })
+      return {
+        from,
+        base,
+        merge: [],
+        ...(deps.length && from === remote
+          ? { note: `starts from ${from}: every task this one depends on was merged.` }
+          : {}),
+      }
     })
 
-    /** Creates the task's worktree on a new branch and its Session there, once. */
-    const workspace = Effect.fn("Task.workspace")(function* (
+    /** Creates a repository's worktree on the task's new branch, inside `folder` when the task has several. */
+    const checkout = Effect.fn("Task.checkout")(function* (
       task: Info,
-      agent: Agent.ID,
-      model: Model.Ref | undefined,
+      repository: StoredRepository,
+      branch: string,
+      folder: AbsolutePath | undefined,
     ) {
-      if (task.sessionID && task.worktree) return task
-      const start = yield* startPoint(task, yield* exec(task.directory, "git", ["rev-parse", "--abbrev-ref", "HEAD"]))
-      const base = start.base
-      const branch = branchName(task)
+      const start = yield* startPoint(task, repository)
       const created = yield* worktrees
-        .create({ projectID: task.projectID, from: AbsolutePath.make(task.directory), name: branch.split("/")[1] })
-        .pipe(Effect.mapError((error) => new InvalidError({ reason: `Worktree: ${error.message}` })))
-      yield* exec(created.directory, "git", ["switch", "-c", branch, ...(start.from ? [start.from] : [])])
+        .create({
+          projectID: repository.projectID,
+          from: AbsolutePath.make(repository.directory),
+          directory: folder,
+          name: folder ? repository.name : branch.split("/")[1],
+        })
+        .pipe(
+          Effect.mapError(
+            (error) => new InvalidError({ reason: `${prefix(task, repository)}Worktree: ${error.message}` }),
+          ),
+        )
+      yield* exec(created.directory, "git", ["switch", "-c", branch, ...(start.from ? [start.from] : [])]).pipe(
+        // Without its branch the worktree is of no use, and it would be in the way of the next attempt.
+        Effect.tapError(() =>
+          worktrees
+            .remove({ projectID: repository.projectID, directory: created.directory, force: true })
+            .pipe(Effect.ignore),
+        ),
+      )
       // A conflict between two dependencies is left out rather than stopping the task: the plan sees what is missing.
       for (const other of start.merge)
         yield* exec(created.directory, "git", ["merge", "--no-edit", other]).pipe(
@@ -1014,33 +1035,59 @@ const layer = Layer.effect(
             exec(created.directory, "git", ["merge", "--abort"]).pipe(
               Effect.ignore,
               Effect.andThen(
-                agentNote(task.id, `The branch ${other} conflicts with ${start.from}, so this task starts without it.`),
+                agentNote(
+                  task.id,
+                  `${prefix(task, repository)}the branch ${other} conflicts with ${start.from}, so this task starts without it.`,
+                ),
               ),
             ),
           ),
         )
-      if (start.from)
-        yield* agentNote(
-          task.id,
-          start.from === `origin/${base}`
-            ? `Every task this one depends on was merged: it starts from ${start.from}.`
-            : `This task starts from ${start.from}, the branch of a task it depends on; its pull request targets that branch until it merges.`,
-        )
+      if (start.note) yield* agentNote(task.id, `${prefix(task, repository)}this task ${start.note}`)
+      return {
+        ...repository,
+        worktree: created.directory,
+        branch,
+        base: start.base === "HEAD" ? undefined : start.base,
+        start: yield* exec(created.directory, "git", ["rev-parse", "HEAD"]),
+      } satisfies StoredRepository
+    })
+
+    /**
+     * Creates the task's worktrees on a new branch and its Session, once. With one repository the Session works in its
+     * worktree; with several, in a folder that holds a worktree of each. Each one is saved as it is ready, so an
+     * attempt that failed halfway goes on from there.
+     */
+    const workspace = Effect.fn("Task.workspace")(function* (
+      task: Info,
+      agent: Agent.ID,
+      model: Model.Ref | undefined,
+    ) {
+      if (task.sessionID && task.worktree) return task
+      const branch = branchName(task)
+      const folder =
+        task.repositories.length > 1
+          ? AbsolutePath.make(path.join(global.data, "worktree", "task", branch.split("/")[1] ?? task.id))
+          : undefined
+      for (const repository of (yield* row(task.id))?.repositories ?? []) {
+        if (repository.worktree) continue
+        const ready = yield* checkout(task, repository, branch, folder)
+        yield* patch(task.id, (_, now) => ({
+          repositories: replaceRepository(now.repositories, repository.directory, () => ready),
+        })).pipe(Effect.orDie)
+      }
+      const worktree = folder ?? (yield* row(task.id))?.repositories[0]?.worktree
+      if (!worktree) return yield* new InvalidError({ reason: "The task has no repository" })
       const session = yield* sessions
         .create({
           title: task.title,
           agent,
           model,
           metadata: { task: task.id },
-          location: { directory: AbsolutePath.make(created.directory) },
+          location: { directory: AbsolutePath.make(worktree) },
         })
         .pipe(Effect.mapError((error) => new InvalidError({ reason: `Session: ${error.message}` })))
-      return yield* patch(task.id, () => ({
-        session_id: session.id,
-        worktree: created.directory,
-        branch,
-        base: base === "HEAD" ? undefined : base,
-      })).pipe(Effect.orDie)
+      return yield* patch(task.id, () => ({ session_id: session.id, worktree })).pipe(Effect.orDie)
     })
 
     const turn = (sessionID: SessionSchema.ID, label: string, input: SessionTurn.Input) =>
@@ -1106,23 +1153,42 @@ const layer = Layer.effect(
 
     const jevNote = (id: ID, body: string) => comment(id, { body }, { author: "jev" }).pipe(Effect.ignore)
 
-    /** What changed on the task's branch since its base, committed or not, for Jev. */
-    const diffSummary = (worktree: string, base?: string) =>
+    /** What changed on the task's branches since they started, committed or not, for Jev. */
+    const diffSummary = (task: Info) =>
       Effect.gen(function* () {
-        const numstat = yield* exec(worktree, "git", ["-c", "core.quotepath=off", "diff", "--numstat", base ?? "HEAD"])
-        const untracked = yield* exec(worktree, "git", ["ls-files", "--others", "--exclude-standard"])
-        const changed = numstat
-          .split("\n")
-          .filter(Boolean)
-          .map((line) => line.split("\t"))
-        const added = untracked.split("\n").filter(Boolean)
+        const repositories = (yield* row(task.id))?.repositories ?? []
+        const summaries = yield* Effect.forEach(repositories, (repository) =>
+          Effect.gen(function* () {
+            const worktree = repository.worktree ?? repository.directory
+            const numstat = yield* exec(worktree, "git", [
+              "-c",
+              "core.quotepath=off",
+              "diff",
+              "--numstat",
+              repository.start ?? repository.base ?? "HEAD",
+            ])
+            const untracked = yield* exec(worktree, "git", ["ls-files", "--others", "--exclude-standard"])
+            const changed = numstat
+              .split("\n")
+              .filter(Boolean)
+              .map((line) => line.split("\t"))
+            const added = untracked.split("\n").filter(Boolean)
+            const at = repositories.length > 1 ? `${repository.name}/` : ""
+            return {
+              additions: changed.reduce((sum, [a]) => sum + (Number(a) || 0), 0),
+              deletions: changed.reduce((sum, [, d]) => sum + (Number(d) || 0), 0),
+              paths: [...changed.map((parts) => parts[2] ?? ""), ...added].map((file) => `${at}${file}`),
+            }
+          }).pipe(Effect.orElseSucceed(() => ({ additions: 0, deletions: 0, paths: [] as string[] }))),
+        )
+        const paths = summaries.flatMap((entry) => entry.paths)
         return {
-          files: changed.length + added.length,
-          additions: changed.reduce((sum, [a]) => sum + (Number(a) || 0), 0),
-          deletions: changed.reduce((sum, [, d]) => sum + (Number(d) || 0), 0),
-          paths: [...changed.map((parts) => parts[2] ?? ""), ...added],
+          files: paths.length,
+          additions: summaries.reduce((sum, entry) => sum + entry.additions, 0),
+          deletions: summaries.reduce((sum, entry) => sum + entry.deletions, 0),
+          paths,
         }
-      }).pipe(Effect.orElseSucceed(() => ({ files: 0, additions: 0, deletions: 0, paths: [] as string[] })))
+      })
 
     /**
      * Whether a gate opens without the person. Its switch off, it never does. On, it opens without Jev; with Jev on,
@@ -1139,7 +1205,7 @@ const layer = Layer.effect(
         ? yield* (
             kind === "plan"
               ? Jev.judgePlan(key, level, { task, plan: task.plan ?? "" })
-              : Effect.flatMap(diffSummary(task.worktree ?? task.directory, task.base), (diff) =>
+              : Effect.flatMap(diffSummary(task), (diff) =>
                   Jev.judgePublish(key, { task, qa: task.report ?? "", diff }),
                 )
           ).pipe(
@@ -1171,15 +1237,15 @@ const layer = Layer.effect(
 
     // Pull request watch -----------------------------------------------------------------------------------
 
-    const prWatchEnabled = (task: Info) =>
+    const prWatchEnabled = (directory: string) =>
       Flag.enabled("task_pr_watch").pipe(
-        Effect.provide(locations.get(LocationServiceMap.canonical({ directory: AbsolutePath.make(task.directory) }))),
+        Effect.provide(locations.get(LocationServiceMap.canonical({ directory: AbsolutePath.make(directory) }))),
         Effect.catchCause((cause) =>
-          Effect.logWarning("could not read the task_pr_watch flag", { taskID: task.id, cause }).pipe(Effect.as(false)),
+          Effect.logWarning("could not read the task_pr_watch flag", { directory, cause }).pipe(Effect.as(false)),
         ),
       )
 
-    const initialPullRequest = (task: Info, pr: PullRequest) =>
+    const initialPullRequest = (directory: string, pr: PullRequest) =>
       Effect.gen(function* () {
         const base: StoredPullRequest = {
           url: pr.url,
@@ -1187,13 +1253,13 @@ const layer = Layer.effect(
           ...(pr.draft !== undefined ? { draft: pr.draft } : {}),
           ...(pr.host !== undefined ? { host: pr.host } : {}),
         }
-        const enabled = yield* prWatchEnabled(task)
+        const enabled = yield* prWatchEnabled(directory)
         const reader = enabled ? yield* gitHost.readerFor(pr.url) : undefined
-        if (!reader) return { pull_request: base, pr_watch: null }
+        if (!reader) return { pullRequest: base }
         const now = yield* Clock.currentTimeMillis
         return {
-          pull_request: { ...base, state: "open" as const },
-          pr_watch: TaskPrWatch.initial(now),
+          pullRequest: { ...base, state: "open" as const },
+          watch: TaskPrWatch.initial(now),
         }
       })
 
@@ -1206,55 +1272,70 @@ const layer = Layer.effect(
         : Effect.succeed(false)
 
     const syncBranchForFix = (
-      task: Info,
+      repository: StoredRepository,
     ): Effect.Effect<{ readonly reason: "worktree_gone" | "diverged" | "fix_failed"; readonly detail: string } | undefined> =>
       Effect.gen(function* () {
-        if (!task.worktree || !task.branch || !(yield* worktreeExists(task.worktree))) {
+        if (!repository.worktree || !repository.branch || !(yield* worktreeExists(repository.worktree))) {
           return {
             reason: "worktree_gone" as const,
             detail: "Stopped fixing the pull request because the task's worktree is no longer on disk.",
           }
         }
-        const inTree = yield* exec(task.worktree, "git", ["rev-parse", "--is-inside-work-tree"]).pipe(Effect.option)
+        const inTree = yield* exec(repository.worktree, "git", ["rev-parse", "--is-inside-work-tree"]).pipe(Effect.option)
         if (Option.isNone(inTree)) {
           return {
             reason: "worktree_gone" as const,
             detail: "Stopped fixing the pull request because the task's worktree is no longer a git worktree.",
           }
         }
-        const currentBranch = yield* exec(task.worktree, "git", ["rev-parse", "--abbrev-ref", "HEAD"]).pipe(
+        const currentBranch = yield* exec(repository.worktree, "git", ["rev-parse", "--abbrev-ref", "HEAD"]).pipe(
           Effect.option,
         )
-        if (Option.isNone(currentBranch) || currentBranch.value !== task.branch) {
+        if (Option.isNone(currentBranch) || currentBranch.value !== repository.branch) {
           return {
             reason: "diverged" as const,
-            detail: `Stopped fixing the pull request because the worktree is on \`${Option.getOrElse(currentBranch, () => "unknown")}\` instead of \`${task.branch}\`.`,
+            detail: `Stopped fixing the pull request because the worktree is on \`${Option.getOrElse(currentBranch, () => "unknown")}\` instead of \`${repository.branch}\`.`,
           }
         }
-        const remote = yield* exec(task.worktree, "git", ["remote", "get-url", "origin"]).pipe(Effect.option)
+        const remote = yield* exec(repository.worktree, "git", ["remote", "get-url", "origin"]).pipe(Effect.option)
         if (Option.isNone(remote)) return undefined
-        const remoteRef = `refs/remotes/origin/${task.branch}`
-        const fetched = yield* exec(task.worktree, "git", [
+        const remoteRef = `refs/remotes/origin/${repository.branch}`
+        const fetched = yield* exec(repository.worktree, "git", [
           "fetch",
           "origin",
-          `+refs/heads/${task.branch}:${remoteRef}`,
+          `+refs/heads/${repository.branch}:${remoteRef}`,
         ]).pipe(Effect.result)
         if (Result.isFailure(fetched)) {
           return {
             reason: "fix_failed" as const,
-            detail: `Could not fetch \`origin/${task.branch}\` before fixing the pull request: ${fetched.failure.message}`,
+            detail: `Could not fetch \`origin/${repository.branch}\` before fixing the pull request: ${fetched.failure.message}`,
           }
         }
-        const hasRemote = yield* exec(task.worktree, "git", ["rev-parse", "--verify", remoteRef]).pipe(Effect.option)
+        const hasRemote = yield* exec(repository.worktree, "git", ["rev-parse", "--verify", remoteRef]).pipe(Effect.option)
         if (Option.isNone(hasRemote)) return undefined
-        const ff = yield* exec(task.worktree, "git", ["merge", "--ff-only", remoteRef]).pipe(Effect.option)
+        const ff = yield* exec(repository.worktree, "git", ["merge", "--ff-only", remoteRef]).pipe(Effect.option)
         if (Option.isNone(ff)) {
           return {
             reason: "diverged" as const,
-            detail: `Stopped fixing the pull request because branch \`${task.branch}\` has diverged from \`origin/${task.branch}\` and cannot be fast-forwarded.`,
+            detail: `Stopped fixing the pull request because branch \`${repository.branch}\` has diverged from \`origin/${repository.branch}\` and cannot be fast-forwarded.`,
           }
         }
         return undefined
+      })
+
+    /** The repository with the watch's next state and what its actions change on the pull request. */
+    const watched =
+      (stepped: {
+        readonly state: TaskPrWatch.State | undefined
+        readonly actions: ReadonlyArray<TaskPrWatch.Action>
+      }) =>
+      (repository: StoredRepository): StoredRepository => ({
+        ...repository,
+        watch: stepped.state,
+        pullRequest: stepped.actions.reduce(
+          (pr, action) => (action.type === "update_pr" && pr ? mergePullRequest(pr, action.patch) : pr),
+          repository.pullRequest,
+        ),
       })
 
     const failFix = Effect.fn("Task.failFix")(function* (
@@ -1268,7 +1349,8 @@ const layer = Layer.effect(
           const found = yield* row(id)
           if (!found) return [] as ReadonlyArray<TaskPrWatch.Action>
           const task = toInfo(found, (yield* counts([id]))(id))
-          const currentWatch = found.pr_watch
+          const repository = fixingOf(found)?.repository ?? found.repositories.find((entry) => entry.pullRequest)
+          const currentWatch = repository?.watch
           const stepped =
             currentWatch?.phase === "fixing"
               ? TaskPrWatch.step(currentWatch, { type: "fix_failed", now, reason, detail })
@@ -1284,24 +1366,21 @@ const layer = Layer.effect(
                           errors: 0,
                           nextPollAt: now + TaskPrWatch.POLL_INTERVAL_MS,
                         }
-                    : null,
+                    : undefined,
                   actions: [
                     { type: "update_pr" as const, patch: { needsAttention: true } },
                     { type: "comment" as const, body: detail },
                   ],
                 }
-          let nextPr = found.pull_request
-          for (const action of stepped.actions) {
-            if (action.type === "update_pr" && nextPr) nextPr = mergePullRequest(nextPr, action.patch)
-          }
           yield* db
             .update(TaskTable)
             .set({
               status: "done",
               error: null,
               ...TaskOrchestration.abortPrFix(task),
-              pr_watch: stepped.state,
-              pull_request: nextPr,
+              ...(repository
+                ? { repositories: replaceRepository(found.repositories, repository.directory, watched(stepped)) }
+                : {}),
               time_updated: now,
             })
             .where(eq(TaskTable.id, id))
@@ -1316,11 +1395,11 @@ const layer = Layer.effect(
       return yield* get(id)
     })
 
-    const fetchFailureLogs = (task: Info, trigger: TaskPrWatch.FixTrigger) =>
+    const fetchFailureLogs = (repository: StoredRepository, trigger: TaskPrWatch.FixTrigger) =>
       Effect.gen(function* () {
-        if (trigger.failedChecks.length === 0 || !task.pullRequest)
+        if (trigger.failedChecks.length === 0 || !repository.pullRequest)
           return [] as ReadonlyArray<PullRequestHost.FailureLog>
-        const reader = yield* gitHost.readerFor(task.pullRequest.url)
+        const reader = yield* gitHost.readerFor(repository.pullRequest.url)
         if (!reader) return [] as ReadonlyArray<PullRequestHost.FailureLog>
         const checks: ReadonlyArray<PullRequestHost.CheckRun> = trigger.failedChecks.map((check) => ({
           id: check.id,
@@ -1331,19 +1410,20 @@ const layer = Layer.effect(
         }))
         return yield* reader
           .failureLogs(
-            { url: task.pullRequest.url, directory: task.worktree ?? task.directory, base: task.base },
+            { url: repository.pullRequest.url, directory: repository.worktree ?? repository.directory, base: repository.base },
             checks,
           )
           .pipe(Effect.orElseSucceed((): ReadonlyArray<PullRequestHost.FailureLog> => []))
       })
 
-    const prFixPromptInput = (task: Info, trigger: TaskPrWatch.FixTrigger) =>
+    const prFixPromptInput = (task: Info, repository: StoredRepository, trigger: TaskPrWatch.FixTrigger) =>
       Effect.gen(function* () {
-        const logs = yield* fetchFailureLogs(task, trigger)
+        const logs = yield* fetchFailureLogs(repository, trigger)
         const logByName = new Map(logs.map((entry) => [entry.name, entry.log]))
         return {
-          branch: task.branch,
-          pullRequestUrl: task.pullRequest?.url,
+          repository: task.repositories.length > 1 ? repository.name : undefined,
+          branch: repository.branch,
+          pullRequestUrl: repository.pullRequest?.url,
           failedChecks: trigger.failedChecks.map((check) => ({
             name: check.name,
             log: logByName.get(check.name),
@@ -1356,14 +1436,15 @@ const layer = Layer.effect(
       writes.withPermit(
         Effect.gen(function* () {
           const found = yield* row(id)
-          if (found?.pr_watch?.phase !== "fixing" || found.pr_watch.trigger.prompted) return
+          const fixing = fixingOf(found)
+          if (!found || !fixing || fixing.watch.trigger.prompted) return
           yield* db
             .update(TaskTable)
             .set({
-              pr_watch: {
-                ...found.pr_watch,
-                trigger: { ...found.pr_watch.trigger, prompted: true },
-              },
+              repositories: replaceRepository(found.repositories, fixing.repository.directory, (repository) => ({
+                ...repository,
+                watch: { ...fixing.watch, trigger: { ...fixing.watch.trigger, prompted: true } },
+              })),
               time_updated: yield* Clock.currentTimeMillis,
             })
             .where(eq(TaskTable.id, id))
@@ -1375,7 +1456,10 @@ const layer = Layer.effect(
     /** Commits and pushes a PR fix to the existing branch without force-pushing or creating a new PR. */
     const publishPrFix = Effect.fn("Task.publishPrFix")(function* (id: ID) {
       const task = yield* patch(id, () => ({ status: "publishing" }))
-      if (!task.worktree || !task.branch || !(yield* worktreeExists(task.worktree))) {
+      const found = yield* row(id)
+      const repository = fixingOf(found)?.repository ?? found?.repositories.find((entry) => entry.pullRequest)
+      const worktree = repository?.worktree
+      if (!repository || !worktree || !repository.branch || !(yield* worktreeExists(worktree))) {
         yield* failFix(
           id,
           "worktree_gone",
@@ -1383,7 +1467,7 @@ const layer = Layer.effect(
         )
         return
       }
-      const inTree = yield* exec(task.worktree, "git", ["rev-parse", "--is-inside-work-tree"]).pipe(Effect.option)
+      const inTree = yield* exec(worktree, "git", ["rev-parse", "--is-inside-work-tree"]).pipe(Effect.option)
       if (Option.isNone(inTree)) {
         yield* failFix(
           id,
@@ -1392,66 +1476,66 @@ const layer = Layer.effect(
         )
         return
       }
-      const currentBranch = yield* exec(task.worktree, "git", ["rev-parse", "--abbrev-ref", "HEAD"]).pipe(
+      const currentBranch = yield* exec(worktree, "git", ["rev-parse", "--abbrev-ref", "HEAD"]).pipe(
         Effect.option,
       )
-      if (Option.isNone(currentBranch) || currentBranch.value !== task.branch) {
+      if (Option.isNone(currentBranch) || currentBranch.value !== repository.branch) {
         yield* failFix(
           id,
           "diverged",
-          `Stopped fixing the pull request because the worktree is on \`${Option.getOrElse(currentBranch, () => "unknown")}\` instead of \`${task.branch}\`.`,
+          `Stopped fixing the pull request because the worktree is on \`${Option.getOrElse(currentBranch, () => "unknown")}\` instead of \`${repository.branch}\`.`,
         )
         return
       }
       const committed = yield* Effect.gen(function* () {
-        yield* exec(task.worktree!, "git", ["add", "-A"])
-        const staged = yield* exec(task.worktree!, "git", ["status", "--porcelain"])
-        if (staged) yield* exec(task.worktree!, "git", ["commit", "-m", `${task.title}: fix pull request feedback`])
+        yield* exec(worktree, "git", ["add", "-A"])
+        const staged = yield* exec(worktree, "git", ["status", "--porcelain"])
+        if (staged) yield* exec(worktree, "git", ["commit", "-m", `${task.title}: fix pull request feedback`])
       }).pipe(Effect.result)
       if (Result.isFailure(committed)) {
         yield* failFix(id, "fix_failed", `Could not commit pull request fix: ${committed.failure.message}`)
         return
       }
-      const remote = yield* exec(task.worktree, "git", ["remote", "get-url", "origin"]).pipe(Effect.option)
+      const remote = yield* exec(worktree, "git", ["remote", "get-url", "origin"]).pipe(Effect.option)
       if (Option.isSome(remote)) {
-        const remoteRef = `refs/remotes/origin/${task.branch}`
-        const fetched = yield* exec(task.worktree, "git", [
+        const remoteRef = `refs/remotes/origin/${repository.branch}`
+        const fetched = yield* exec(worktree, "git", [
           "fetch",
           "origin",
-          `+refs/heads/${task.branch}:${remoteRef}`,
+          `+refs/heads/${repository.branch}:${remoteRef}`,
         ]).pipe(Effect.result)
         if (Result.isFailure(fetched)) {
           yield* failFix(
             id,
             "fix_failed",
-            `Could not fetch origin/${task.branch} before pushing pull request fix: ${fetched.failure.message}`,
+            `Could not fetch origin/${repository.branch} before pushing pull request fix: ${fetched.failure.message}`,
           )
           return
         }
-        const hasRemote = yield* exec(task.worktree, "git", ["rev-parse", "--verify", remoteRef]).pipe(Effect.option)
+        const hasRemote = yield* exec(worktree, "git", ["rev-parse", "--verify", remoteRef]).pipe(Effect.option)
         if (Option.isSome(hasRemote)) {
-          const isAncestor = yield* exec(task.worktree, "git", ["merge-base", "--is-ancestor", remoteRef, "HEAD"]).pipe(
+          const isAncestor = yield* exec(worktree, "git", ["merge-base", "--is-ancestor", remoteRef, "HEAD"]).pipe(
             Effect.option,
           )
           if (Option.isNone(isAncestor)) {
-            const ff = yield* exec(task.worktree, "git", ["merge", "--ff-only", remoteRef]).pipe(Effect.option)
+            const ff = yield* exec(worktree, "git", ["merge", "--ff-only", remoteRef]).pipe(Effect.option)
             if (Option.isNone(ff)) {
               yield* failFix(
                 id,
                 "diverged",
-                `Stopped fixing the pull request because branch \`${task.branch}\` has diverged from \`origin/${task.branch}\` and cannot be fast-forwarded.`,
+                `Stopped fixing the pull request because branch \`${repository.branch}\` has diverged from \`origin/${repository.branch}\` and cannot be fast-forwarded.`,
               )
               return
             }
           }
         }
-        const pushed = yield* exec(task.worktree, "git", ["push", "origin", task.branch]).pipe(Effect.result)
+        const pushed = yield* exec(worktree, "git", ["push", "origin", repository.branch]).pipe(Effect.result)
         if (Result.isFailure(pushed)) {
           yield* failFix(id, "fix_failed", `Could not push pull request fix: ${pushed.failure.message}`)
           return
         }
       }
-      const newHeadSha = yield* exec(task.worktree, "git", ["rev-parse", "HEAD"]).pipe(
+      const newHeadSha = yield* exec(worktree, "git", ["rev-parse", "HEAD"]).pipe(
         Effect.option,
         Effect.map(Option.getOrUndefined),
       )
@@ -1460,23 +1544,18 @@ const layer = Layer.effect(
         Effect.gen(function* () {
           const found = yield* row(id)
           if (!found) return
-          const currentWatch = found.pr_watch
+          const currentWatch = found.repositories.find((entry) => entry.directory === repository.directory)?.watch
           const stepped =
             currentWatch?.phase === "fixing"
               ? TaskPrWatch.step(currentWatch, { type: "fix_pushed", now, newHeadSha })
               : { state: currentWatch, actions: [] as ReadonlyArray<TaskPrWatch.Action> }
-          let nextPr = found.pull_request
-          for (const action of stepped.actions) {
-            if (action.type === "update_pr" && nextPr) nextPr = mergePullRequest(nextPr, action.patch)
-          }
           yield* db
             .update(TaskTable)
             .set({
               status: "done",
               stage: null,
               error: null,
-              pr_watch: stepped.state,
-              pull_request: nextPr,
+              repositories: replaceRepository(found.repositories, repository.directory, watched(stepped)),
               time_updated: now,
             })
             .where(eq(TaskTable.id, id))
@@ -1493,10 +1572,9 @@ const layer = Layer.effect(
      */
     const advance = Effect.fn("Task.advance")(function* (id: ID) {
       const current = yield* get(id)
-      const watch = (yield* row(id))?.pr_watch
-      const fixing = watch?.phase === "fixing" ? watch : undefined
+      const fixing = fixingOf(yield* row(id))
       if (fixing) {
-        const aborted = yield* syncBranchForFix(current)
+        const aborted = yield* syncBranchForFix(fixing.repository)
         if (aborted) {
           yield* failFix(id, aborted.reason, aborted.detail)
           return
@@ -1509,7 +1587,7 @@ const layer = Layer.effect(
       reasons.delete(id)
       const fresh =
         (yield* sessions.messages({ sessionID, limit: 1 }).pipe(Effect.orElseSucceed(() => []))).length === 0
-      const prFixInitial = Boolean(fixing && !fixing.trigger.prompted)
+      const prFixInitial = Boolean(fixing && !fixing.watch.trigger.prompted)
       const opening = TaskOrchestration.opening(task, fresh, prFixInitial ? undefined : reason, prFixInitial)
       const sizing = !fixing && opening.kind === "kickoff" ? yield* size(task) : task.sizing
       task = yield* patch(id, (now) => {
@@ -1532,17 +1610,17 @@ const layer = Layer.effect(
           : []
       const text =
         opening.kind === "pr_fix" && fixing
-          ? Prompts.orchestratorPrFix(yield* prFixPromptInput(task, fixing.trigger))
+          ? Prompts.orchestratorPrFix(yield* prFixPromptInput(task, fixing.repository, fixing.watch.trigger))
           : fixing
             ? Prompts.prFixResume(
                 opening.kind === "resume" ? opening.reason : "the pull request fix was queued again",
-                task.base,
+                task,
               )
             : opening.kind === "kickoff"
               ? Prompts.kickoff(ctx, sizing?.mode ?? "decide", builtOn)
               : opening.kind === "approved"
                 ? Prompts.approved()
-                : Prompts.resume(opening.kind === "resume" ? opening.reason : "the task was queued again", task.base)
+                : Prompts.resume(opening.kind === "resume" ? opening.reason : "the task was queued again", task)
       yield* sessions.switchAgent({ sessionID, agent: ORCHESTRATOR }).pipe(Effect.orDie)
       const model = yield* modelFor(task, "orchestrator")
       if (model) yield* sessions.switchModel({ sessionID, model }).pipe(Effect.orDie)
@@ -1573,7 +1651,7 @@ const layer = Layer.effect(
             yield* sessions
               .prompt({
                 sessionID,
-                text: Prompts.nudge(task.base),
+                text: Prompts.nudge(task),
                 metadata: { source: "task", task: { id, role: "orchestrator", opening: "nudge" } },
               })
               .pipe(Effect.mapError((error) => new InvalidError({ reason: `Prompt: ${String(error)}` })))
@@ -1583,65 +1661,107 @@ const layer = Layer.effect(
       }
     })
 
-    /** Commits the worktree, pushes the branch and opens the pull or merge request on its git host. */
+    /** Commits what is left in a repository, and tells whether the task changed it at all. */
+    const settleRepository = Effect.fn("Task.settleRepository")(function* (task: Info, repository: StoredRepository) {
+      const worktree = repository.worktree
+      if (!worktree || !repository.branch) return yield* new InvalidError({ reason: "The task has no worktree" })
+      yield* exec(worktree, "git", ["add", "-A"])
+      // A split task's subtasks are committed already; what is left is what QA fixed.
+      if (yield* exec(worktree, "git", ["status", "--porcelain"]))
+        yield* exec(worktree, "git", [
+          "commit",
+          "-m",
+          task.subtasks.length > 0 ? `${task.title}: fixes from QA` : task.title,
+        ])
+      if (task.repositories.length === 1) return true
+      const since = repository.start ?? repository.base
+      return !since || (yield* exec(worktree, "git", ["rev-list", "--count", `${since}..HEAD`])) !== "0"
+    })
+
+    /** Pushes the branch of each repository the task changed and opens its pull or merge request on its git host. */
     const publish: (id: ID) => Effect.Effect<void, NotFoundError | InvalidError | GitHost.UnconfiguredHostError> =
       Effect.fn("Task.publish")(function* (id: ID) {
-        const existing = yield* get(id)
-        if (existing.pullRequest) return yield* publishPrFix(id)
+        const before = yield* row(id)
+        if (fixingPr(before)) return yield* publishPrFix(id)
         const task = yield* patch(id, () => ({ status: "publishing" }))
-        if (!task.worktree || !task.branch) return yield* new InvalidError({ reason: "The task has no worktree" })
-        const split = task.subtasks.length > 0
         const draft = (yield* autopilotOf(id)).draft === true
-        yield* exec(task.worktree, "git", ["add", "-A"])
-        const staged = yield* exec(task.worktree, "git", ["status", "--porcelain"])
-        // A split task's subtasks are committed already; what is left is what QA fixed.
-        if (staged)
-          yield* exec(task.worktree, "git", ["commit", "-m", split ? `${task.title}: fixes from QA` : task.title])
-        // Without a remote there is nothing to push to: the branch is the result, and tasks that depend on it stack on it.
-        const remote = yield* exec(task.worktree, "git", ["remote", "get-url", "origin"]).pipe(Effect.option)
-        if (Option.isNone(remote)) {
-          yield* patch(id, () => ({ status: "done", error: null, autopilot: null }))
-          return yield* agentNote(
-            id,
-            `The project has no \`origin\` remote, so nothing was pushed: the work is on the branch \`${task.branch}\`.`,
-          )
+        const settled = yield* Effect.forEach(before?.repositories ?? [], (repository) =>
+          Effect.map(settleRepository(task, repository), (changed) => ({ ...repository, selected: changed })),
+        )
+        const changed = settled.filter((repository) => repository.selected)
+        // Trying again changes nothing here, so it does not go through the automatic retries.
+        if (changed.length === 0) return yield* fail(id, "The task changed none of the project's repositories")
+        yield* patch(id, () => ({ repositories: settled }))
+        // Every host is checked before the first push, so a repository without one stops the task before it is half done.
+        const targets = yield* Effect.forEach(changed, (repository) =>
+          Effect.gen(function* () {
+            const worktree = repository.worktree ?? repository.directory
+            // Without a remote there is nothing to push to: the branch is the result, and tasks that depend on it stack on it.
+            const remote = yield* exec(worktree, "git", ["remote", "get-url", "origin"]).pipe(Effect.option)
+            if (Option.isNone(remote)) return { repository, worktree, target: undefined }
+            const target = yield* gitHost
+              .resolve(worktree, remote.value)
+              .pipe(Effect.catchTag("GitHost.Error", (error) => Effect.fail(new InvalidError({ reason: error.message }))))
+            return { repository, worktree, target }
+          }),
+        )
+        // One pull request closes the issue: the one in the issue's repository, else the first.
+        const closing =
+          targets.find(
+            ({ target }) =>
+              target?.host === task.source?.host &&
+              target?.projectPath.toLowerCase() === task.source?.project.toLowerCase(),
+          ) ?? targets.find(({ target }) => target)
+        for (const entry of targets) {
+          const { repository, worktree, target } = entry
+          const branch = repository.branch
+          if (repository.pullRequest || !target || !branch) continue
+          yield* exec(worktree, "git", ["push", "-u", "origin", branch])
+          const opened = (yield* row(id))?.repositories ?? []
+          const others = targets
+            .filter((other) => other !== entry)
+            .map((other) => {
+              const pr = opened.find((item) => item.directory === other.repository.directory)?.pullRequest
+              return `- ${other.repository.name}: ${pr ? pr.url : `branch \`${other.repository.branch}\``}`
+            })
+          const body = [
+            Prompts.withoutWiki(task.report ?? "") || task.title,
+            task.subtasks.length > 0
+              ? [
+                  "## Subtasks",
+                  ...task.subtasks.map(
+                    (sub) => `- ${sub.id} · ${sub.title}${sub.commit ? ` (${sub.commit})` : ""}`,
+                  ),
+                ].join("\n")
+              : "",
+            others.length ? ["## Changes in other repositories", ...others].join("\n") : "",
+            entry === closing ? (TaskIssue.closes(task.source, target) ?? "") : "",
+          ]
+            .filter(Boolean)
+            .join("\n\n")
+          const pullRequest = yield* gitHost
+            .publish(target, { directory: worktree, branch, base: repository.base, title: task.title, body, draft })
+            .pipe(
+              Effect.catchTag("GitHost.Error", (error) =>
+                Effect.fail(new InvalidError({ reason: `${prefix(task, repository)}${error.message}` })),
+              ),
+            )
+          const published = yield* initialPullRequest(repository.directory, pullRequest)
+          // Saved one by one: a retry after a failure opens only the ones still missing.
+          yield* patch(id, (_, now) => ({
+            repositories: replaceRepository(now.repositories, repository.directory, (stored) => ({
+              ...stored,
+              ...published,
+            })),
+          }))
         }
-        const target = yield* gitHost
-          .resolve(task.worktree, remote.value)
-          .pipe(Effect.catchTag("GitHost.Error", (error) => Effect.fail(new InvalidError({ reason: error.message }))))
-        yield* exec(task.worktree, "git", ["push", "-u", "origin", task.branch])
-        const body = [
-          Prompts.withoutWiki(task.report ?? "") || task.title,
-          split
-            ? [
-                "## Subtasks",
-                ...task.subtasks.map(
-                  (entry) => `- ${entry.id} · ${entry.title}${entry.commit ? ` (${entry.commit})` : ""}`,
-                ),
-              ].join("\n")
-            : "",
-          TaskIssue.closes(task.source, target) ?? "",
-        ]
-          .filter(Boolean)
-          .join("\n\n")
-        const pullRequest = yield* gitHost
-          .publish(target, {
-            directory: task.worktree,
-            branch: task.branch,
-            base: task.base,
-            title: task.title,
-            body,
-            draft,
-          })
-          .pipe(Effect.catchTag("GitHost.Error", (error) => Effect.fail(new InvalidError({ reason: error.message }))))
-        const published = yield* initialPullRequest(task, pullRequest)
-        yield* patch(id, () => ({
-          status: "done",
-          error: null,
-          autopilot: null,
-          pull_request: published.pull_request,
-          pr_watch: published.pr_watch,
-        }))
+        yield* patch(id, () => ({ status: "done", error: null, autopilot: null }))
+        for (const { repository, target } of targets)
+          if (!target)
+            yield* agentNote(
+              id,
+              `${prefix(task, repository)}the project has no \`origin\` remote, so nothing was pushed: the work is on the branch \`${repository.branch}\`.`,
+            )
       })
 
     /** Whether a task finished its work and only needs to publish its pull request. */
@@ -1654,10 +1774,9 @@ const layer = Layer.effect(
      */
     const advanceDirect = Effect.fn("Task.advanceDirect")(function* (id: ID) {
       const current = yield* get(id)
-      const watch = (yield* row(id))?.pr_watch
-      const fixing = watch?.phase === "fixing" ? watch : undefined
+      const fixing = fixingOf(yield* row(id))
       if (fixing) {
-        const aborted = yield* syncBranchForFix(current)
+        const aborted = yield* syncBranchForFix(fixing.repository)
         if (aborted) {
           yield* failFix(id, aborted.reason, aborted.detail)
           return
@@ -1675,13 +1794,13 @@ const layer = Layer.effect(
       yield* sessions.switchAgent({ sessionID, agent: DIRECT }).pipe(Effect.orDie)
       const model = yield* directModel(running)
       if (model) yield* sessions.switchModel({ sessionID, model }).pipe(Effect.orDie)
-      const prFixInitial = Boolean(fixing && !fixing.trigger.prompted)
+      const prFixInitial = Boolean(fixing && !fixing.watch.trigger.prompted)
       const files = !fixing && fresh ? yield* promptFiles(ctx.attachments) : []
       const text =
         prFixInitial && fixing
-          ? Prompts.directPrFix(yield* prFixPromptInput(running, fixing.trigger))
+          ? Prompts.directPrFix(yield* prFixPromptInput(running, fixing.repository, fixing.watch.trigger))
           : fixing
-            ? Prompts.prFixResume(reason ?? "the last run stopped", running.base)
+            ? Prompts.prFixResume(reason ?? "the last run stopped", running)
             : fresh
               ? (yield* proactive(running))
                 ? Prompts.reportingToWiki(Prompts.direct(ctx))
@@ -1744,7 +1863,7 @@ const layer = Layer.effect(
     const drive = (id: ID, status: Status) =>
       Effect.gen(function* () {
         const initialRow = yield* row(id)
-        const isPrFix = Boolean(initialRow?.pull_request)
+        const isPrFix = fixingPr(initialRow)
         yield* (status === "publishing"
           ? publish(id)
           : Effect.flatMap(get(id), (task) => (task.run === "direct" ? advanceDirect(id) : advance(id)))
@@ -1753,7 +1872,7 @@ const layer = Layer.effect(
           Effect.catchTag("Task.InvalidError", (error) =>
             Effect.gen(function* () {
               const found = yield* row(id)
-              if (found?.pr_watch?.phase === "fixing" || found?.pull_request) {
+              if (fixingPr(found)) {
                 yield* failFix(id, "fix_failed", error.message).pipe(Effect.ignore)
                 return
               }
@@ -1772,7 +1891,11 @@ const layer = Layer.effect(
     const proactive = (task: Info) =>
       Flag.enabled("wiki_proactive").pipe(
         Effect.provide(
-          locations.get(LocationServiceMap.canonical({ directory: AbsolutePath.make(task.worktree ?? task.directory) })),
+          locations.get(
+            LocationServiceMap.canonical({
+              directory: AbsolutePath.make(task.repositories[0]?.worktree ?? task.directory),
+            }),
+          ),
         ),
         Effect.catchCause((cause) =>
           Effect.logWarning("could not read the wiki flag", { taskID: task.id, cause }).pipe(Effect.as(false)),
@@ -1802,7 +1925,7 @@ const layer = Layer.effect(
             .create({
               title: `Wiki: ${task.title}`,
               agent: WikiAgent.ID,
-              model: wikiModel(yield* modelsFor(task.projectID), task.model),
+              model: wikiModel(yield* modelsFor(task), task.model),
               metadata: { task: id, purpose: "wiki" },
               location: { directory: AbsolutePath.make(task.worktree ?? task.directory) },
             })
@@ -1811,8 +1934,12 @@ const layer = Layer.effect(
           const text = WikiAgent.afterTask({
             context: yield* context(task),
             reports: yield* roleReports(task),
-            pending: yield* wiki.proposals(task.projectID, "pending"),
-            rejected: yield* wiki.proposals(task.projectID, "rejected"),
+            pending: (yield* Effect.forEach(task.repositories, (entry) =>
+              wiki.proposals(entry.projectID, "pending"),
+            )).flat(),
+            rejected: (yield* Effect.forEach(task.repositories, (entry) =>
+              wiki.proposals(entry.projectID, "rejected"),
+            )).flat(),
           })
           return { sessionID: session.id, text }
         }).pipe(Effect.result)
@@ -1882,14 +2009,16 @@ const layer = Layer.effect(
      * Applies what `decide` makes of the task as it is now, under the write lock, so a tool and a hook never
      * interleave. A refusal changes nothing and becomes the tool's error.
      */
-    const apply = (id: ID, decide: (task: Info) => Result.Result<Partial<Row>, string>) =>
+    const apply = (id: ID, decide: (task: Info, stored: Row) => Result.Result<Partial<Row>, string>) =>
       writes
         .withPermit(
           Effect.gen(function* () {
             const task = yield* get(id)
             if (task.status !== "running")
               return yield* new InvalidError({ reason: `The task is ${task.status}, not running: end your turn now.` })
-            const decided = decide(task)
+            const stored = yield* row(id)
+            if (!stored) return yield* new NotFoundError({ taskID: id })
+            const decided = decide(task, stored)
             if (Result.isFailure(decided)) return yield* new InvalidError({ reason: decided.failure })
             yield* db
               .update(TaskTable)
@@ -1915,7 +2044,7 @@ const layer = Layer.effect(
           return yield* new InvalidError({ reason: `${planner.id} is not a subagent of this Session.` })
         plan = yield* lastText(planner.id)
       }
-      const submitted = { plan, mode: input.mode, subtasks: input.subtasks }
+      const submitted = { plan, mode: input.mode, subtasks: input.subtasks, repositories: input.repositories ?? [] }
       // The plan is checked before the gate, so a revision is asked only of a plan the board would accept.
       const checked = TaskOrchestration.submitPlan(task, submitted)
       if (Result.isFailure(checked)) return yield* new InvalidError({ reason: checked.failure })
@@ -1927,7 +2056,12 @@ const layer = Layer.effect(
         )
         return { task, verdict: "revise" as const, detail: verdict.detail }
       }
-      const next = yield* apply(task.id, (now) => TaskOrchestration.submitPlan(now, submitted))
+      const next = yield* apply(task.id, (now, found) =>
+        Result.map(TaskOrchestration.submitPlan(now, submitted), ({ repositories, ...change }) => ({
+          ...change,
+          repositories: found.repositories.map((entry) => ({ ...entry, selected: repositories.includes(entry.name) })),
+        })),
+      )
       if (verdict.decided === "wait")
         return {
           task: yield* patch(task.id, () => ({ status: "awaiting_plan" })).pipe(Effect.orDie),
@@ -1953,13 +2087,20 @@ const layer = Layer.effect(
       const checked = TaskOrchestration.canCommit(task, id)
       if (Result.isFailure(checked)) return yield* new InvalidError({ reason: checked.failure })
       const sub = checked.success
-      const worktree = task.worktree ?? task.directory
-      const from = yield* exec(worktree, "git", ["rev-parse", "HEAD"])
-      yield* exec(worktree, "git", ["add", "-A"])
-      if (yield* exec(worktree, "git", ["status", "--porcelain"]))
-        yield* exec(worktree, "git", ["commit", "-m", sub.title, "-m", `${sub.id} of ${task.title}`])
-      const head = yield* exec(worktree, "git", ["rev-parse", "HEAD"])
-      const commit = head === from ? undefined : yield* exec(worktree, "git", ["rev-parse", "--short", "HEAD"])
+      const commits = yield* Effect.forEach(task.repositories, (repository) =>
+        Effect.gen(function* () {
+          const worktree = repository.worktree ?? repository.directory
+          const from = yield* exec(worktree, "git", ["rev-parse", "HEAD"])
+          yield* exec(worktree, "git", ["add", "-A"])
+          if (yield* exec(worktree, "git", ["status", "--porcelain"]))
+            yield* exec(worktree, "git", ["commit", "-m", sub.title, "-m", `${sub.id} of ${task.title}`])
+          const head = yield* exec(worktree, "git", ["rev-parse", "HEAD"])
+          if (head === from) return []
+          const short = yield* exec(worktree, "git", ["rev-parse", "--short", "HEAD"])
+          return [task.repositories.length > 1 ? `${repository.name} ${short}` : short]
+        }),
+      )
+      const commit = commits.flat().join(", ") || undefined
       const next = yield* apply(task.id, (now) =>
         Result.succeed(TaskOrchestration.afterCommit(now, sub.id, commit) as Partial<Row>),
       )
@@ -1983,7 +2124,8 @@ const layer = Layer.effect(
       const blocked = input.status === "blocked" || Prompts.verdict(input.report) === "blocked"
       const report = Prompts.withoutStatus(input.report)
       if (!report) return yield* new InvalidError({ reason: "The report is empty: pass QA's report unchanged." })
-      if (task.pullRequest) {
+      const open = task.repositories.find((repository) => repository.pullRequest)?.pullRequest
+      if (open) {
         const ready = TaskOrchestration.canFinish(task)
         if (Result.isFailure(ready)) return yield* new InvalidError({ reason: ready.failure })
         if (blocked) {
@@ -1992,12 +2134,12 @@ const layer = Layer.effect(
             "fix_failed",
             `QA reported a blocker while fixing the pull request:\n\n${report}`,
           ).pipe(Effect.mapError((error) => new InvalidError({ reason: error.message })))
-          return { task: updated, publishing: false, blocked: true, draft: Boolean(task.pullRequest.draft) }
+          return { task: updated, publishing: false, blocked: true, draft: Boolean(open.draft) }
         }
         const final = yield* apply(task.id, (now) =>
           Result.succeed({ ...TaskOrchestration.afterFinish(now), status: "publishing" as const }),
         )
-        return { task: final, publishing: true, blocked: false, draft: Boolean(task.pullRequest.draft) }
+        return { task: final, publishing: true, blocked: false, draft: Boolean(open.draft) }
       }
       const next = yield* apply(task.id, (now) => {
         const ready = TaskOrchestration.canFinish(now)
@@ -2017,7 +2159,7 @@ const layer = Layer.effect(
     const giveUp = Effect.fn("Task.giveUp")(function* (sessionID: SessionSchema.ID, reason: string) {
       const task = yield* own(sessionID)
       const why = reason.trim() || "The orchestrator gave up"
-      if (task.pullRequest) {
+      if (fixingPr(yield* row(task.id))) {
         return yield* failFix(task.id, "fix_failed", why).pipe(
           Effect.mapError((error) => new InvalidError({ reason: error.message })),
         )
@@ -2102,13 +2244,13 @@ const layer = Layer.effect(
         deps.length === 0
           ? []
           : (yield* db
-              .select({ id: TaskTable.id, status: TaskTable.status, pull_request: TaskTable.pull_request })
+              .select({ id: TaskTable.id, status: TaskTable.status, repositories: TaskTable.repositories })
               .from(TaskTable)
               .where(inArray(TaskTable.id, deps))
               .all()
               .pipe(Effect.orDie)).map((entry) => [
               entry.id,
-              entry.pull_request !== null ? ("done" as const) : entry.status,
+              delivered(entry) ? ("done" as const) : entry.status,
             ]),
       )
       const now = yield* Clock.currentTimeMillis
@@ -2124,37 +2266,41 @@ const layer = Layer.effect(
 
     const wake = tick.pipe(Effect.ignore)
 
-    const watchTask = Effect.fn("Task.watchTask")(function* (
+    const watchRepository = Effect.fn("Task.watchRepository")(function* (
       entry: Row,
+      repository: StoredRepository,
       options?: { readonly force?: boolean },
     ) {
-      const watch = entry.pr_watch
-      const pr = entry.pull_request
+      const watch = repository.watch
+      const pr = repository.pullRequest
       if (!watch || !pr) return
       if (entry.status !== "done") return
       if (watch.phase !== "watching" && watch.phase !== "stopped") return
       const now = yield* Clock.currentTimeMillis
       if (!options?.force && watch.nextPollAt > now) return
-      const info = toInfo(entry)
-      if (!(yield* prWatchEnabled(info))) return
+      if (!(yield* prWatchEnabled(repository.directory))) return
       const reader = yield* gitHost.readerFor(pr.url)
       if (!reader) return
-      const ref: PullRequestHost.Ref = { url: pr.url, directory: entry.directory, base: entry.base ?? undefined }
+      const ref: PullRequestHost.Ref = { url: pr.url, directory: repository.directory, base: repository.base }
       const readResult = yield* reader.read(ref).pipe(Effect.result)
       const polledAt = yield* Clock.currentTimeMillis
       if (Result.isFailure(readResult)) {
         yield* writes.withPermit(
           Effect.gen(function* () {
             const fresh = yield* row(entry.id)
-            if (!fresh || fresh.status !== "done" || !fresh.pr_watch || fresh.pr_watch.phase !== watch.phase) return
-            const failed = TaskPrWatch.step(fresh.pr_watch, {
+            const current = fresh?.repositories.find((item) => item.directory === repository.directory)?.watch
+            if (!fresh || fresh.status !== "done" || !current || current.phase !== watch.phase) return
+            const failed = TaskPrWatch.step(current, {
               type: "poll_failed",
               now: polledAt,
               error: readResult.failure.message,
             })
             yield* db
               .update(TaskTable)
-              .set({ pr_watch: failed.state, time_updated: polledAt })
+              .set({
+                repositories: replaceRepository(fresh.repositories, repository.directory, watched(failed)),
+                time_updated: polledAt,
+              })
               .where(eq(TaskTable.id, entry.id))
               .run()
               .pipe(Effect.orDie)
@@ -2163,7 +2309,7 @@ const layer = Layer.effect(
         return
       }
       const snapshot = readResult.success
-      const baseBranch = snapshot.baseBranch ?? entry.base ?? undefined
+      const baseBranch = snapshot.baseBranch ?? repository.base
       const hasFailing = snapshot.state === "open" && TaskPrWatch.summarizeChecks(snapshot.checks) === "failing"
       const baseFailingChecks =
         hasFailing && baseBranch
@@ -2172,25 +2318,20 @@ const layer = Layer.effect(
       const result = yield* writes.withPermit(
         Effect.gen(function* () {
           const fresh = yield* row(entry.id)
-          if (!fresh || fresh.status !== "done" || !fresh.pr_watch || !fresh.pull_request) return undefined
-          if (fresh.pr_watch.phase !== "watching" && fresh.pr_watch.phase !== "stopped") return undefined
-          const stepped = TaskPrWatch.step(fresh.pr_watch, {
+          const current = fresh?.repositories.find((item) => item.directory === repository.directory)
+          if (!fresh || fresh.status !== "done" || !current?.watch || !current.pullRequest) return undefined
+          if (current.watch.phase !== "watching" && current.watch.phase !== "stopped") return undefined
+          const stepped = TaskPrWatch.step(current.watch, {
             type: "polled",
             now: polledAt,
             snapshot,
             baseFailingChecks,
           })
-          let nextPr = fresh.pull_request
-          let enqueued = false
-          for (const action of stepped.actions) {
-            if (action.type === "update_pr") nextPr = mergePullRequest(nextPr, action.patch)
-            if (action.type === "enqueue_fix") enqueued = true
-          }
+          const enqueued = stepped.actions.some((action) => action.type === "enqueue_fix")
           yield* db
             .update(TaskTable)
             .set({
-              pr_watch: stepped.state,
-              pull_request: nextPr,
+              repositories: replaceRepository(fresh.repositories, repository.directory, watched(stepped)),
               ...(enqueued ? { status: "queued" as const, error: null } : {}),
               time_updated: polledAt,
             })
@@ -2202,7 +2343,7 @@ const layer = Layer.effect(
       )
       if (!result) return
       for (const action of result.actions) {
-        if (action.type === "comment") yield* agentNote(entry.id, action.body)
+        if (action.type === "comment") yield* agentNote(entry.id, `${prefix(entry, repository)}${action.body}`)
       }
       if (result.enqueued) yield* Effect.forkDetach(wake)
     })
@@ -2211,15 +2352,20 @@ const layer = Layer.effect(
       const rows = yield* db
         .select()
         .from(TaskTable)
-        .where(and(eq(TaskTable.status, "done"), isNotNull(TaskTable.pr_watch)))
+        .where(
+          and(
+            eq(TaskTable.status, "done"),
+            sql`EXISTS (SELECT 1 FROM json_each(${TaskTable.repositories}) WHERE json_extract(value, '$.watch') IS NOT NULL)`,
+          ),
+        )
         .orderBy(asc(TaskTable.time_updated))
         .all()
         .pipe(Effect.orDie)
-      for (const entry of rows) {
-        yield* watchTask(entry, options).pipe(
-          Effect.catchCause((cause) => Effect.logWarning("pull request watch failed", { taskID: entry.id, cause })),
-        )
-      }
+      for (const entry of rows)
+        for (const repository of entry.repositories)
+          yield* watchRepository(entry, repository, options).pipe(
+            Effect.catchCause((cause) => Effect.logWarning("pull request watch failed", { taskID: entry.id, cause })),
+          )
     })
 
     // Describing -------------------------------------------------------------------------------------------
@@ -2228,7 +2374,7 @@ const layer = Layer.effect(
     const writeDescription = (id: ID) =>
       Effect.gen(function* () {
         const task = yield* get(id)
-        const models = yield* modelsFor(task.projectID)
+        const models = yield* modelsFor(task)
         const ctx = yield* context(task)
         const session = yield* sessions
           .create({
@@ -2236,6 +2382,12 @@ const layer = Layer.effect(
             agent: PLAN,
             model: describeModel(models, task.model),
             metadata: { task: task.id, purpose: "describe" },
+            // It reads the person's own folders, and nobody is there to allow the ones beside the Session's.
+            permissions: task.repositories.slice(1).map((repository) => ({
+              action: "external_directory",
+              resource: path.join(repository.directory, "*"),
+              effect: "allow" as const,
+            })),
             location: { directory: AbsolutePath.make(task.directory) },
           })
           .pipe(Effect.mapError((error) => new InvalidError({ reason: `Session: ${error.message}` })))
@@ -2306,33 +2458,68 @@ const layer = Layer.effect(
 
     // Board ------------------------------------------------------------------------------------------------
 
+    /** The registered project that has a repository, or the repository alone. */
+    const scopeOf = (projectID: ProjectID) =>
+      Effect.map(registry.containing(projectID), (project): Scope => ({ project: project?.id, projectID }))
+
+    /** What a new task belongs to and works on: a registered project's repositories, or the directory's alone. */
+    const ownerOf = Effect.fn("Task.ownerOf")(function* (input: Pick<CreateInput, "project" | "directory">) {
+      const found = input.directory ? yield* resolveProject(input.directory) : undefined
+      const project = input.project
+        ? yield* registry
+            .get(input.project)
+            .pipe(Effect.mapError((error) => new InvalidError({ reason: error.message })))
+        : found && (yield* registry.containing(found.id))
+      if (project) {
+        const plain = project.repositories.find((repository) => !repository.base)
+        if (plain) return yield* new InvalidError({ reason: `Tasks need git repositories: ${plain.directory} is not one` })
+        return { project: project.id, repositories: RegisteredProject.taskRepositories(project) }
+      }
+      if (!found) return yield* new InvalidError({ reason: "Name the task's project or a directory in it" })
+      if (!found.vcs) return yield* new InvalidError({ reason: "Tasks need a git repository" })
+      return {
+        project: undefined,
+        repositories: [
+          { name: path.basename(found.directory), directory: found.directory, projectID: found.id },
+        ] satisfies ReadonlyArray<StoredRepository>,
+      }
+    })
+
     const list = Effect.fn("Task.list")(function* (input: ListInput) {
       const project = input.directory ? yield* resolveProject(input.directory) : undefined
+      const scope = input.project ? { project: input.project } : project && (yield* scopeOf(project.id))
       const rows = yield* db
         .select()
         .from(TaskTable)
-        .where(project ? eq(TaskTable.project_id, project.id) : undefined)
+        .where(
+          scope?.project
+            ? eq(TaskTable.registered_project_id, scope.project)
+            : project
+              ? eq(TaskTable.project_id, project.id)
+              : undefined,
+        )
         .orderBy(asc(TaskTable.position), asc(TaskTable.time_created))
         .all()
         .pipe(Effect.orDie)
       if (rows.length === 0) return []
       const of = yield* counts()
-      const spent = yield* usages(project ? { projectID: project.id } : {})
+      const spent = yield* usages()
       return rows.map((entry) => toInfo(entry, of(entry.id), spent.get(entry.id)))
     })
 
     const create = Effect.fn("Task.create")(function* (input: CreateInput) {
-      const project = yield* resolveProject(input.directory)
-      if (!project.vcs) return yield* new InvalidError({ reason: "Tasks need a git repository" })
-      const dependsOn = yield* dependencies(project.id, input.dependsOn ?? [])
+      const { project, repositories } = yield* ownerOf(input)
+      const projectID = repositories[0]!.projectID
+      const dependsOn = yield* dependencies({ project, projectID }, input.dependsOn ?? [])
       const id = ID.create()
       const position = (yield* db.select({ id: TaskTable.id }).from(TaskTable).all().pipe(Effect.orDie)).length
       yield* db
         .insert(TaskTable)
         .values({
           id,
-          project_id: project.id,
-          directory: project.directory,
+          registered_project_id: project ?? null,
+          project_id: projectID,
+          repositories,
           title: input.title.trim(),
           description: input.description?.trim() || null,
           kind: input.kind ?? null,
@@ -2350,10 +2537,17 @@ const layer = Layer.effect(
 
     // Issues -----------------------------------------------------------------------------------------------
 
-    /** The repository a project's issues come from, while importing is on for the project. */
-    const issueSource = (directory: string) =>
+    /** The repository issues come from and the tasks they become, while importing is on for it. */
+    const issueSource = (input: { readonly project?: RegisteredProject.ID; readonly directory: string }) =>
       Effect.gen(function* () {
-        const project = yield* resolveProject(directory)
+        const project = yield* resolveProject(input.directory)
+        const owner = yield* ownerOf(input)
+        const registered = owner.project && (yield* registry.get(owner.project).pipe(Effect.orDie))
+        const chosen = registered
+          ? registered.repositories.find((repository) => repository.projectID === project.id)
+          : undefined
+        if (registered && !chosen)
+          return yield* new InvalidError({ reason: `${input.directory} is not a repository of ${registered.name}` })
         const enabled = yield* Flag.enabled("task_import").pipe(
           Effect.provide(
             locations.get(LocationServiceMap.canonical({ directory: AbsolutePath.make(project.directory) })),
@@ -2364,29 +2558,30 @@ const layer = Layer.effect(
         )
         if (!enabled)
           return yield* new InvalidError({ reason: "Importing issues needs the task_import flag on for this project" })
-        const chosen = yield* chosenRepository(project.id)
         const target = yield* (
-          chosen ? gitHost.target(chosen.connectionID, chosen.project) : gitHost.resolve(project.directory)
+          chosen?.source
+            ? gitHost.target(chosen.source.connectionID, chosen.source.project)
+            : gitHost.resolve(project.directory)
         ).pipe(
           Effect.mapError(
             (error) =>
               new RepositoryError({
                 reason:
                   error._tag === "GitHost.UnconfiguredHostError"
-                    ? `${error.host} is not a saved git host. Add it, or choose this project's repository, in Settings › Board.`
-                    : `${error.message} Choose this project's repository in Settings › Board › Projects.`,
+                    ? `${error.host} is not a saved git host. Add it in Settings › Board, or choose the repository in Projects.`
+                    : `${error.message} Choose the repository in Projects.`,
               }),
           ),
         )
-        return { project, target }
+        return { ...owner, projectID: owner.repositories[0]!.projectID, target }
       })
 
     /** The project's tasks imported from the repository, by issue number. */
-    const importedFrom = (projectID: ProjectID, target: GitHost.Target) =>
+    const importedFrom = (scope: Scope, target: GitHost.Target) =>
       db
         .select({ id: TaskTable.id, source: TaskTable.source })
         .from(TaskTable)
-        .where(and(eq(TaskTable.project_id, projectID), isNotNull(TaskTable.source)))
+        .where(and(inScope(scope), isNotNull(TaskTable.source)))
         .all()
         .pipe(
           Effect.orDie,
@@ -2402,12 +2597,12 @@ const layer = Layer.effect(
           ),
         )
 
-    const issues = Effect.fn("Task.issues")(function* ({ directory, ...query }: IssuesInput) {
-      const { project, target } = yield* issueSource(directory)
+    const issues = Effect.fn("Task.issues")(function* ({ project, directory, ...query }: IssuesInput) {
+      const { target, ...scope } = yield* issueSource({ project, directory })
       const page = yield* gitHost
         .issues(target, query)
         .pipe(Effect.mapError((error) => new InvalidError({ reason: error.message })))
-      const imported = yield* importedFrom(project.id, target)
+      const imported = yield* importedFrom(scope, target)
       return {
         host: target.host,
         project: target.projectPath,
@@ -2439,8 +2634,8 @@ const layer = Layer.effect(
     const importIssue = Effect.fn("Task.importIssue")(function* (input: IssueImportInput) {
       return yield* importing.withPermit(
         Effect.gen(function* () {
-          const { project, target } = yield* issueSource(input.directory)
-          const existing = (yield* importedFrom(project.id, target)).get(input.number)
+          const { target, repositories, ...scope } = yield* issueSource(input)
+          const existing = (yield* importedFrom(scope, target)).get(input.number)
           if (existing) return yield* get(existing).pipe(Effect.orDie)
           const issue = yield* gitHost
             .issue(target, input.number)
@@ -2468,8 +2663,9 @@ const layer = Layer.effect(
                   .insert(TaskTable)
                   .values({
                     id,
-                    project_id: project.id,
-                    directory: project.directory,
+                    registered_project_id: scope.project ?? null,
+                    project_id: scope.projectID,
+                    repositories,
                     title: issue.title.trim() || `#${issue.number}`,
                     description: TaskIssue.rewrite(issue.body, files).trim() || null,
                     kind: TaskIssue.kindOf(issue.labels) ?? null,
@@ -2583,7 +2779,7 @@ const layer = Layer.effect(
       importIssue,
       update: Effect.fn("Task.update")(function* (id: ID, input: UpdateInput) {
         const task = yield* get(id)
-        const dependsOn = input.dependsOn && (yield* dependencies(task.projectID, input.dependsOn, id))
+        const dependsOn = input.dependsOn && (yield* dependencies(task, input.dependsOn, id))
         return yield* patch(id, () => ({
           ...(input.title !== undefined ? { title: input.title.trim() } : {}),
           ...(input.description !== undefined ? { description: input.description.trim() || null } : {}),
@@ -2625,7 +2821,7 @@ const layer = Layer.effect(
         if (task.status !== "running" && task.status !== "queued")
           return yield* new InvalidError({ reason: `Cannot stop a task that is ${task.status}` })
         yield* FiberMap.remove(runs, id)
-        if (task.pullRequest) {
+        if (fixingPr(yield* row(id))) {
           const stopped = yield* failFix(id, "stopped_by_user", "Pull request fix was stopped.")
           if (task.sessionID) yield* stopTree(task.sessionID)
           return stopped
@@ -2663,8 +2859,7 @@ const layer = Layer.effect(
       detach,
       settings,
       configure,
-      projectSettings,
-      configureProject,
+      modelsFor: (projectID) => Effect.flatMap(scopeOf(projectID), modelsFor),
       run,
       watchOnce,
       orchestration: {
@@ -2688,8 +2883,10 @@ export const node: LayerNode.Provider<Service, never, typeof Node.tags.values.gl
   service: Service,
   layer,
   deps: [
+    Global.node,
     Database.node,
     Project.node,
+    RegisteredProject.node,
     Session.node,
     Job.node,
     Worktree.node,

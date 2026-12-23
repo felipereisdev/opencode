@@ -3259,6 +3259,64 @@ declare module "opencode:plugin" {
 
   export type ReferenceUpdated = _Event1<"reference.updated", unknown>
 
+  export type RegisteredProjectID = string
+
+  export type RegisteredProjectInfo = {
+    id: RegisteredProjectID
+    name: string
+    description?: string
+    repositories: RegisteredProjectRepository[]
+    models: RegisteredProjectModels
+    time: {
+      created: number
+      updated: number
+    }
+  }
+
+  export type RegisteredProjectInspection = {
+    directory: string
+    projectID: ProjectID
+    name: string
+    git: boolean
+    branches: string[]
+    base?: string
+    detected?: TaskProjectRepository
+  }
+
+  export type RegisteredProjectModels = {
+    orchestratorModel?: ModelRef
+    planModel?: ModelRef
+    implementModel?: ModelRef
+    reviewModel?: ModelRef
+    qaModel?: ModelRef
+    describeModel?: ModelRef
+    wikiModel?: ModelRef
+  }
+
+  export type RegisteredProjectModelsInput = {
+    orchestratorModel?: ModelRef | null
+    planModel?: ModelRef | null
+    implementModel?: ModelRef | null
+    reviewModel?: ModelRef | null
+    qaModel?: ModelRef | null
+    describeModel?: ModelRef | null
+    wikiModel?: ModelRef | null
+  }
+
+  export type RegisteredProjectRepository = {
+    directory: string
+    projectID: ProjectID
+    name: string
+    base?: string
+    source?: TaskProjectRepository
+  }
+
+  export type RegisteredProjectRepositoryInput = {
+    directory: string
+    base?: string
+    source?: TaskProjectRepository | null
+  }
+
   export type RelativePath = string
 
   export type RpcOutput = {
@@ -4511,8 +4569,10 @@ declare module "opencode:plugin" {
 
   export type TaskInfo = {
     id: TaskID
+    project?: RegisteredProjectID
     projectID: ProjectID
     directory: string
+    repositories: TaskRepository[]
     title: string
     description?: string
     kind?: TaskKind
@@ -4523,9 +4583,6 @@ declare module "opencode:plugin" {
     position: number
     sessionID?: SessionID
     worktree?: string
-    branch?: string
-    base?: string
-    pullRequest?: TaskPullRequest
     source?: TaskSource
     error?: string
     describe?: TaskDescribe
@@ -4571,19 +4628,6 @@ declare module "opencode:plugin" {
     project: string
   }
 
-  export type TaskProjectSettings = {
-    projectID: ProjectID
-    orchestratorModel?: ModelRef
-    planModel?: ModelRef
-    implementModel?: ModelRef
-    reviewModel?: ModelRef
-    qaModel?: ModelRef
-    describeModel?: ModelRef
-    wikiModel?: ModelRef
-    repository?: TaskProjectRepository
-    detected?: TaskProjectRepository
-  }
-
   export type TaskPullRequest = {
     url: string
     number?: number
@@ -4599,6 +4643,18 @@ declare module "opencode:plugin" {
   export type TaskPullRequestChecks = "none" | "pending" | "passing" | "failing"
 
   export type TaskPullRequestState = "open" | "merged" | "closed"
+
+  export type TaskRepository = {
+    name: string
+    directory: string
+    projectID: ProjectID
+    base?: string
+    worktree?: string
+    branch?: string
+    start?: string
+    selected?: boolean
+    pullRequest?: TaskPullRequest
+  }
 
   export type TaskRun = "orchestrated" | "direct"
 
@@ -5752,6 +5808,27 @@ declare module "opencode:plugin" {
           }) => Promise<PushSettings>
         }
       }
+      registeredProject: {
+        create: (input: {
+          name?: string
+          description?: string
+          repositories: RegisteredProjectRepositoryInput[]
+        }) => Promise<RegisteredProjectInfo>
+        delete: (input: {
+          registeredProjectID: string
+        }) => Promise<void>
+        inspect: (input: {
+          directory: string
+        }) => Promise<RegisteredProjectInspection>
+        list: (input?: {}) => Promise<RegisteredProjectInfo[]>
+        update: (input: {
+          registeredProjectID: string
+          name?: string
+          description?: string
+          repositories?: RegisteredProjectRepositoryInput[]
+          models?: RegisteredProjectModelsInput
+        }) => Promise<RegisteredProjectInfo>
+      }
       secret: {
         list: (input?: {
           projectID?: string
@@ -5912,7 +5989,8 @@ declare module "opencode:plugin" {
           }) => Promise<TaskComment>
         }
         create: (input: {
-          directory: string
+          project?: RegisteredProjectID
+          directory?: string
           title: string
           description?: string
           kind?: TaskKind
@@ -5948,10 +6026,12 @@ declare module "opencode:plugin" {
         }
         issue: {
           import: (input: {
+            project?: RegisteredProjectID
             directory: string
             number: number
           }) => Promise<TaskInfo>
           list: (input: {
+            project?: string
             directory: string
             search?: string
             label?: string
@@ -5960,24 +6040,9 @@ declare module "opencode:plugin" {
           }) => Promise<TaskIssuePage>
         }
         list: (input?: {
+          project?: string
           directory?: string
         }) => Promise<TaskInfo[]>
-        projectSettings: {
-          get: (input: {
-            projectID: string
-          }) => Promise<TaskProjectSettings>
-          update: (input: {
-            projectID: string
-            orchestratorModel?: ModelRef | null
-            planModel?: ModelRef | null
-            implementModel?: ModelRef | null
-            reviewModel?: ModelRef | null
-            qaModel?: ModelRef | null
-            describeModel?: ModelRef | null
-            wikiModel?: ModelRef | null
-            repository?: TaskProjectRepository | null
-          }) => Promise<TaskProjectSettings>
-        }
         settings: {
           get: (input?: {}) => Promise<TaskSettings>
           update: (input?: {

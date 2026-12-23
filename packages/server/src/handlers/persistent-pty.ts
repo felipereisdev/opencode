@@ -30,6 +30,7 @@ import { makeArtifact } from "./artifact"
 import { makeBlob } from "./blob"
 import { makeBrowserTunnel } from "./experimental/browser-tunnel"
 import { makeAutomation } from "./automation"
+import { makeRegisteredProject } from "./registered-project"
 import { makeTask } from "./task"
 import { makeWiki } from "./wiki"
 import { makeEnvSecret } from "./env-secret"
@@ -73,6 +74,7 @@ export const PersistentPtyHandler = HttpApiBuilder.group(Api, "server.experiment
     const blob = yield* makeBlob
     const automation = yield* makeAutomation
     const task = yield* makeTask
+    const registeredProject = yield* makeRegisteredProject
     const wiki = yield* makeWiki
     const machine = yield* makeMachine
     const machineLink = yield* makeMachineLink
@@ -170,8 +172,13 @@ export const PersistentPtyHandler = HttpApiBuilder.group(Api, "server.experiment
       )
       .handle("wiki.scan.get", (ctx) => wiki.scan(ctx.params.projectID))
       .handle("wiki.scan.start", (ctx) => wiki.startScan(ctx.params.projectID))
-      .handle("task.projectSettings.get", (ctx) => task.projectSettings(ctx.params.projectID))
-      .handle("task.projectSettings.update", (ctx) => task.configureProject(ctx.params.projectID, ctx.payload))
+      .handle("registeredProject.list", () => registeredProject.list())
+      .handle("registeredProject.create", (ctx) => registeredProject.create(ctx.payload))
+      .handle("registeredProject.inspect", (ctx) => registeredProject.inspect(ctx.query))
+      .handle("registeredProject.update", (ctx) =>
+        registeredProject.update(ctx.params.registeredProjectID, ctx.payload),
+      )
+      .handle("registeredProject.delete", (ctx) => registeredProject.remove(ctx.params.registeredProjectID))
       .handle("task.gitHost.list", () => task.gitHostList())
       .handle("task.gitHost.create", (ctx) => task.gitHostCreate(ctx.payload))
       .handle("task.gitHost.update", (ctx) => task.gitHostUpdate(ctx.params.connectionID, ctx.payload))

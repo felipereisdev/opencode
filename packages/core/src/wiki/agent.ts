@@ -60,16 +60,22 @@ export const afterTask = (input: {
   readonly rejected: ReadonlyArray<Wiki.Proposal>
 }) => {
   const task = input.context.task
-  const base = task.base ?? "<the commit the branch started from>"
+  const [only] = task.repositories
+  const several = task.repositories.length > 1
+  const base = several ? "<base>" : (only?.start ?? only?.base ?? "<the commit the branch started from>")
+  const requests = task.repositories.flatMap((entry) => (entry.pullRequest ? [entry.pullRequest.url] : []))
   return [
     brief(input.context),
     "---",
     `The board task above (${task.id}) has ended. Bring the project's wiki up to date with what it revealed.`,
     task.status === "failed"
       ? `It **failed**: ${task.error ?? "no reason was recorded"}. Its change was not delivered, so never record what it would have added: record only what the run revealed about the project as it is, above all what made it fail, when that would trip another task too.`
-      : `It is **done**${task.pullRequest ? `, in ${task.pullRequest.url}` : ""}. Other tasks build on it from now on, so write as if its change were merged, and look for pages the change made false.`,
+      : `It is **done**${requests.length ? `, in ${requests.join(" and ")}` : ""}. Other tasks build on it from now on, so write as if its change were merged, and look for pages the change made false.`,
     `Most tasks reveal little that lasts: nothing to record is a normal, good result. You may make at most ${WikiRules.PROPOSALS_PER_SESSION} proposals.`,
-    `You are in the task's worktree. See the change with \`git log --oneline ${base}..HEAD\`, \`git diff ${base}...HEAD\` and, for what was left uncommitted, \`git status --short\` and \`git diff HEAD\`.`,
+    several
+      ? "Each repository has a wiki of its own: search returns the pages of all of them, and a proposal names the repository whose wiki it changes."
+      : "",
+    `You are in the task's ${several ? "folder, with a worktree of each repository" : "worktree"}. See the change with \`git log --oneline ${base}..HEAD\`, \`git diff ${base}...HEAD\` and, for what was left uncommitted, \`git status --short\` and \`git diff HEAD\`.`,
     task.plan ? `## Plan\n\n${task.plan}` : "",
     ...input.reports.flatMap((report) =>
       report.text ? [`## Report: ${report.title}\n\n${report.text.slice(-REPORT_MAX)}`] : [],

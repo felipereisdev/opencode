@@ -458,7 +458,17 @@ export type AutomationStatus = "active" | "paused" | "done"
 
 export type AutomationOutcome = "fired" | "late" | "skipped" | "disabled" | "failed" | "expired"
 
+export type RegisteredProjectID = string
+
+export type TaskGitHostConnectionID = string
+
 export type TaskID = string
+
+export type TaskHost = "github" | "gitlab"
+
+export type TaskPullRequestState = "open" | "merged" | "closed"
+
+export type TaskPullRequestChecks = "none" | "pending" | "passing" | "failing"
 
 export type TaskKind = "feature" | "improvement" | "bug"
 
@@ -476,12 +486,6 @@ export type TaskStage = "plan" | "implement" | "review" | "qa"
 
 export type TaskStageState = "pending" | "running" | "succeeded" | "failed"
 
-export type TaskHost = "github" | "gitlab"
-
-export type TaskPullRequestState = "open" | "merged" | "closed"
-
-export type TaskPullRequestChecks = "none" | "pending" | "passing" | "failing"
-
 export type TaskDescribe = { state: "running" | "failed"; error?: string }
 
 export type TaskMode = "direct" | "split"
@@ -497,8 +501,6 @@ export type TaskAuthor = "user" | "agent" | "jev" | "external"
 export type TaskAttachmentID = string
 
 export type TaskAutonomy = "off" | "cautious" | "balanced" | "high"
-
-export type TaskGitHostConnectionID = string
 
 export type WikiSettings = { autoCurate: boolean }
 
@@ -1381,6 +1383,8 @@ export type SpaceEntry = { key: SpaceKey; value: SpaceValue }
 
 export type AutomationTriggerEvery = { type: "every"; every: AutomationDuration; tz?: string }
 
+export type TaskProjectRepository = { connectionID: TaskGitHostConnectionID; project: string }
+
 export type TaskIssue = {
   number: number
   title: string
@@ -1391,9 +1395,16 @@ export type TaskIssue = {
   taskID?: TaskID
 }
 
-export type TaskStages = { plan: TaskStageState; implement: TaskStageState; review: TaskStageState; qa: TaskStageState }
-
 export type TaskSource = { host: TaskHost; project: string; number: number; url: string }
+
+export type TaskGitHostConnection = {
+  id: TaskGitHostConnectionID
+  provider: TaskHost
+  name: string
+  url: string
+  username: string
+  time: { created: number; updated: number }
+}
 
 export type TaskPullRequest = {
   url: string
@@ -1406,6 +1417,8 @@ export type TaskPullRequest = {
   checkedAt?: number
   needsAttention?: boolean
 }
+
+export type TaskStages = { plan: TaskStageState; implement: TaskStageState; review: TaskStageState; qa: TaskStageState }
 
 export type TaskSizing = { mode: TaskMode; by: "jev" | "planner"; detail?: string }
 
@@ -1438,17 +1451,6 @@ export type TaskAttachment = {
   size: number
   author: TaskAuthor
   time: { created: number }
-}
-
-export type TaskProjectRepository = { connectionID: TaskGitHostConnectionID; project: string }
-
-export type TaskGitHostConnection = {
-  id: TaskGitHostConnectionID
-  provider: TaskHost
-  name: string
-  url: string
-  username: string
-  time: { created: number; updated: number }
 }
 
 export type WikiPageSummary = {
@@ -1640,6 +1642,16 @@ export type SessionContextUsageWindow = {
   lastOutput: number
   lastReasoning: number
   model?: ModelRef
+}
+
+export type RegisteredProjectModels = {
+  orchestratorModel?: ModelRef
+  planModel?: ModelRef
+  implementModel?: ModelRef
+  reviewModel?: ModelRef
+  qaModel?: ModelRef
+  describeModel?: ModelRef
+  wikiModel?: ModelRef
 }
 
 export type TaskSettings = {
@@ -3019,6 +3031,24 @@ export type AutomationTrigger =
   | AutomationTriggerCron
   | AutomationTriggerEvent
 
+export type RegisteredProjectRepository = {
+  directory: string
+  projectID: ProjectID
+  name: string
+  base?: string
+  source?: TaskProjectRepository
+}
+
+export type RegisteredProjectInspection = {
+  directory: string
+  projectID: ProjectID
+  name: string
+  git: boolean
+  branches: Array<string>
+  base?: string
+  detected?: TaskProjectRepository
+}
+
 export type TaskIssuePage = {
   host: TaskHost
   project: string
@@ -3027,49 +3057,16 @@ export type TaskIssuePage = {
   more: boolean
 }
 
-export type TaskInfo = {
-  id: TaskID
-  projectID: ProjectID
+export type TaskRepository = {
+  name: string
   directory: string
-  title: string
-  description?: string
-  kind?: TaskKind
-  model?: ModelRef
-  status: TaskStatus
-  stage?: TaskStage
-  stages: TaskStages
-  position: number
-  sessionID?: SessionID
+  projectID: ProjectID
+  base?: string
   worktree?: string
   branch?: string
-  base?: string
+  start?: string
+  selected?: boolean
   pullRequest?: TaskPullRequest
-  source?: TaskSource
-  error?: string
-  describe?: TaskDescribe
-  sizing?: TaskSizing
-  run?: TaskRun
-  plan?: string
-  subtasks: Array<TaskSubtask>
-  report?: string
-  dependsOn: Array<TaskID>
-  comments: number
-  attachments: number
-  usage?: TaskUsage
-  time: { created: number; updated: number }
-}
-
-export type TaskProjectSettings = {
-  projectID: ProjectID
-  orchestratorModel?: ModelRef
-  planModel?: ModelRef
-  implementModel?: ModelRef
-  reviewModel?: ModelRef
-  qaModel?: ModelRef
-  describeModel?: ModelRef
-  wikiModel?: ModelRef
-  repository?: TaskProjectRepository
-  detected?: TaskProjectRepository
 }
 
 export type ArtifactContent = {
@@ -3607,6 +3604,46 @@ export type ExperimentalJobUpdated = {
 export type FormFields1 = [FormField1, ...Array<FormField1>]
 
 export type SpacePage = SpaceSnapshot | SpaceDelta
+
+export type RegisteredProjectInfo = {
+  id: RegisteredProjectID
+  name: string
+  description?: string
+  repositories: Array<RegisteredProjectRepository>
+  models: RegisteredProjectModels
+  time: { created: number; updated: number }
+}
+
+export type TaskInfo = {
+  id: TaskID
+  project?: RegisteredProjectID
+  projectID: ProjectID
+  directory: string
+  repositories: Array<TaskRepository>
+  title: string
+  description?: string
+  kind?: TaskKind
+  model?: ModelRef
+  status: TaskStatus
+  stage?: TaskStage
+  stages: TaskStages
+  position: number
+  sessionID?: SessionID
+  worktree?: string
+  source?: TaskSource
+  error?: string
+  describe?: TaskDescribe
+  sizing?: TaskSizing
+  run?: TaskRun
+  plan?: string
+  subtasks: Array<TaskSubtask>
+  report?: string
+  dependsOn: Array<TaskID>
+  comments: number
+  attachments: number
+  usage?: TaskUsage
+  time: { created: number; updated: number }
+}
 
 export type PushInfo = { settings: PushSettings; devices: Array<PushDevice>; sessions: { [x: string]: PushBell } }
 
@@ -4254,6 +4291,14 @@ export type AutomationNotFoundError = {
 }
 export const isAutomationNotFoundError = (value: unknown): value is AutomationNotFoundError =>
   typeof value === "object" && value !== null && "_tag" in value && value["_tag"] === "AutomationNotFoundError"
+
+export type RegisteredProjectNotFoundError = {
+  readonly _tag: "RegisteredProjectNotFoundError"
+  readonly registeredProjectID: string
+  readonly message: string
+}
+export const isRegisteredProjectNotFoundError = (value: unknown): value is RegisteredProjectNotFoundError =>
+  typeof value === "object" && value !== null && "_tag" in value && value["_tag"] === "RegisteredProjectNotFoundError"
 
 export type TaskNotFoundError = {
   readonly _tag: "TaskNotFoundError"
@@ -5872,8 +5917,61 @@ export type ExperimentalAutomationDeleteInput = { readonly automationID: string 
 
 export type ExperimentalAutomationDeleteOutput = void
 
+export type ExperimentalRegisteredProjectListOutput = { data: Array<RegisteredProjectInfo> }["data"]
+
+export type ExperimentalRegisteredProjectCreateInput = {
+  readonly name?: string | undefined
+  readonly description?: string | undefined
+  readonly repositories: ReadonlyArray<{
+    readonly directory: string
+    readonly base?: string
+    readonly source?: { readonly connectionID: string; readonly project: string } | null
+  }>
+}
+
+export type ExperimentalRegisteredProjectCreateOutput = { data: RegisteredProjectInfo }["data"]
+
+export type ExperimentalRegisteredProjectInspectInput = { readonly directory: string }
+
+export type ExperimentalRegisteredProjectInspectOutput = { data: RegisteredProjectInspection }["data"]
+
+export type ExperimentalRegisteredProjectUpdateInput = {
+  readonly registeredProjectID: string
+  readonly name?: string | undefined
+  readonly description?: string | undefined
+  readonly repositories?:
+    | ReadonlyArray<{
+        readonly directory: string
+        readonly base?: string
+        readonly source?: { readonly connectionID: string; readonly project: string } | null
+      }>
+    | undefined
+  readonly models?:
+    | {
+        readonly orchestratorModel?: {
+          readonly id: string
+          readonly providerID: string
+          readonly variant?: string
+        } | null
+        readonly planModel?: { readonly id: string; readonly providerID: string; readonly variant?: string } | null
+        readonly implementModel?: { readonly id: string; readonly providerID: string; readonly variant?: string } | null
+        readonly reviewModel?: { readonly id: string; readonly providerID: string; readonly variant?: string } | null
+        readonly qaModel?: { readonly id: string; readonly providerID: string; readonly variant?: string } | null
+        readonly describeModel?: { readonly id: string; readonly providerID: string; readonly variant?: string } | null
+        readonly wikiModel?: { readonly id: string; readonly providerID: string; readonly variant?: string } | null
+      }
+    | undefined
+}
+
+export type ExperimentalRegisteredProjectUpdateOutput = { data: RegisteredProjectInfo }["data"]
+
+export type ExperimentalRegisteredProjectDeleteInput = { readonly registeredProjectID: string }
+
+export type ExperimentalRegisteredProjectDeleteOutput = void
+
 export type ExperimentalTaskCreateInput = {
-  readonly directory: string
+  readonly project?: string | undefined
+  readonly directory?: string | undefined
   readonly title: string
   readonly description?: string | undefined
   readonly kind?: ("feature" | "improvement" | "bug") | undefined
@@ -5884,7 +5982,10 @@ export type ExperimentalTaskCreateInput = {
 
 export type ExperimentalTaskCreateOutput = { data: TaskInfo }["data"]
 
-export type ExperimentalTaskListInput = { readonly directory?: string | undefined }
+export type ExperimentalTaskListInput = {
+  readonly project?: string | undefined
+  readonly directory?: string | undefined
+}
 
 export type ExperimentalTaskListOutput = { data: Array<TaskInfo> }["data"]
 
@@ -6000,42 +6101,6 @@ export type ExperimentalTaskSettingsUpdateInput = {
 
 export type ExperimentalTaskSettingsUpdateOutput = { data: TaskSettings }["data"]
 
-export type ExperimentalTaskProjectSettingsGetInput = { readonly projectID: string }
-
-export type ExperimentalTaskProjectSettingsGetOutput = { data: TaskProjectSettings }["data"]
-
-export type ExperimentalTaskProjectSettingsUpdateInput = {
-  readonly projectID: string
-  readonly orchestratorModel?:
-    | { readonly id: string; readonly providerID: string; readonly variant?: string }
-    | null
-    | undefined
-  readonly planModel?:
-    | { readonly id: string; readonly providerID: string; readonly variant?: string }
-    | null
-    | undefined
-  readonly implementModel?:
-    | { readonly id: string; readonly providerID: string; readonly variant?: string }
-    | null
-    | undefined
-  readonly reviewModel?:
-    | { readonly id: string; readonly providerID: string; readonly variant?: string }
-    | null
-    | undefined
-  readonly qaModel?: { readonly id: string; readonly providerID: string; readonly variant?: string } | null | undefined
-  readonly describeModel?:
-    | { readonly id: string; readonly providerID: string; readonly variant?: string }
-    | null
-    | undefined
-  readonly wikiModel?:
-    | { readonly id: string; readonly providerID: string; readonly variant?: string }
-    | null
-    | undefined
-  readonly repository?: { readonly connectionID: string; readonly project: string } | null | undefined
-}
-
-export type ExperimentalTaskProjectSettingsUpdateOutput = { data: TaskProjectSettings }["data"]
-
 export type ExperimentalTaskGitHostListOutput = { data: Array<TaskGitHostConnection> }["data"]
 
 export type ExperimentalTaskGitHostCreateInput = {
@@ -6060,6 +6125,7 @@ export type ExperimentalTaskGitHostDeleteInput = { readonly connectionID: string
 export type ExperimentalTaskGitHostDeleteOutput = void
 
 export type ExperimentalTaskIssueListInput = {
+  readonly project?: string | undefined
   readonly directory: string
   readonly search?: string | undefined
   readonly label?: string | undefined
@@ -6069,7 +6135,11 @@ export type ExperimentalTaskIssueListInput = {
 
 export type ExperimentalTaskIssueListOutput = { data: TaskIssuePage }["data"]
 
-export type ExperimentalTaskIssueImportInput = { readonly directory: string; readonly number: number }
+export type ExperimentalTaskIssueImportInput = {
+  readonly project?: string | undefined
+  readonly directory: string
+  readonly number: number
+}
 
 export type ExperimentalTaskIssueImportOutput = { data: TaskInfo }["data"]
 

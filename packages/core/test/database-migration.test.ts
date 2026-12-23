@@ -31,6 +31,8 @@ import artifactMigration from "@opencode/core/database/migration/20261125001949_
 import artifactProviderMigration from "@opencode/core/database/migration/20261125002931_artifact-provider"
 import automationTimeout from "@opencode/core/database/migration/20261210063519_automation_timeout"
 import sessionAssetMigration from "@opencode/core/database/migration/20261211112203_session_asset"
+import registeredProjectMigration from "@opencode/core/database/migration/20261223234133_registered_project"
+import taskRepositoriesMigration from "@opencode/core/database/migration/20261223234135_task_repositories"
 import { Global } from "@opencode/util/global"
 
 const run = <A, E>(
@@ -841,6 +843,52 @@ describe("DatabaseMigration", () => {
         ])
         expect(yield* db.all(sql`SELECT * FROM session_v2`)).toEqual([{ id: "session" }])
         expect(yield* db.all(sql`SELECT * FROM blob_v2`)).toEqual([{ id: "blob" }])
+      }),
+    )
+  })
+
+  test("moves a task's worktree, branch and pull request to its one repository", async () => {
+    await run(
+      Effect.gen(function* () {
+        const db = yield* makeDb
+        yield* db.run(sql`CREATE TABLE project (id text PRIMARY KEY)`)
+        yield* db.run(sql`INSERT INTO project VALUES ('prj')`)
+        yield* db.run(
+          sql`CREATE TABLE task (id text PRIMARY KEY, project_id text NOT NULL, directory text NOT NULL, worktree text, branch text, base text, pull_request text, pr_watch text)`,
+        )
+        yield* db.run(
+          sql`INSERT INTO task VALUES ('tsk_done', 'prj', '/work/my app', '/trees/a', 'opencode/a', 'main', '{"url":"https://example.test/1","number":1}', '{"phase":"watching","errors":0}')`,
+        )
+        yield* db.run(sql`INSERT INTO task VALUES ('tsk_todo', 'prj', '/work/api', NULL, NULL, NULL, NULL, NULL)`)
+
+        yield* DatabaseMigration.applyOnly(db, [registeredProjectMigration, taskRepositoriesMigration])
+
+        const rows = yield* db.all<{ id: string; worktree: string | null; repositories: string }>(
+          sql`SELECT id, worktree, repositories FROM task ORDER BY id`,
+        )
+        expect(rows.map((row) => ({ ...row, repositories: JSON.parse(row.repositories) }))).toEqual([
+          {
+            id: "tsk_done",
+            worktree: "/trees/a",
+            repositories: [
+              {
+                name: "my app",
+                directory: "/work/my app",
+                projectID: "prj",
+                base: "main",
+                worktree: "/trees/a",
+                branch: "opencode/a",
+                pullRequest: { url: "https://example.test/1", number: 1 },
+                watch: { phase: "watching", errors: 0 },
+              },
+            ],
+          },
+          {
+            id: "tsk_todo",
+            worktree: null,
+            repositories: [{ name: "api", directory: "/work/api", projectID: "prj" }],
+          },
+        ])
       }),
     )
   })

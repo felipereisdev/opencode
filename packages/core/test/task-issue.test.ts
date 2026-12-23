@@ -13,8 +13,7 @@ import { GitHost } from "../src/git-host.js"
 import { GitHubIssue } from "../src/git-host/github-issue.js"
 import { GitLabIssue } from "../src/git-host/gitlab-issue.js"
 import { ModelsDev } from "../src/models-dev.js"
-import { Project } from "../src/project.js"
-import { AbsolutePath } from "../src/schema.js"
+import { RegisteredProject } from "../src/registered-project.js"
 import { Task } from "../src/task.js"
 import { TaskIssue } from "../src/task/issue.js"
 import * as Prompts from "../src/task/prompts.js"
@@ -63,7 +62,7 @@ function fakeHost(routes: (origin: string) => Record<string, (seen: Seen) => Res
   )
 }
 
-const layer = AppNodeBuilder.build(LayerNode.group([Task.node, GitHost.node, Project.node, Blobs.node]), [
+const layer = AppNodeBuilder.build(LayerNode.group([Task.node, GitHost.node, RegisteredProject.node, Blobs.node]), [
   Database.node.replace(Database.configured({ path: ":memory:" })),
   ModelsDev.node.replace(ModelsDev.configured({ fetch: false })),
   Watcher.node.replace(Watcher.configured({ enabled: false })),
@@ -302,25 +301,27 @@ it.live("a project's chosen repository wins over its origin remote", () =>
     yield* Effect.gen(function* () {
       const tasks = yield* Task.Service
       const hosts = yield* GitHost.Service
-      const projects = yield* Project.Service
-      const project = yield* projects.resolve(AbsolutePath.make(directory))
+      const registry = yield* RegisteredProject.Service
       const saved = yield* hosts.connections.create({ provider: "github", name: "Fake", url: host.url, token: TOKEN })
 
-      const detected = { connectionID: saved.id, project: "me/fork" }
-      expect(yield* tasks.projectSettings(project.id)).toMatchObject({ detected })
+      const inspected = yield* registry.inspect(directory)
+      expect(inspected).toMatchObject({ git: true, detected: { connectionID: saved.id, project: "me/fork" } })
+      const project = yield* registry.create({ repositories: [{ directory }] })
       expect((yield* tasks.issues({ directory })).project).toBe("me/fork")
 
       const choose = (repository: string) =>
-        tasks.configureProject(project.id, { repository: { connectionID: saved.id, project: repository } })
+        registry.update(project.id, {
+          repositories: [{ directory, source: { connectionID: saved.id, project: repository } }],
+        })
       const refused = yield* choose("acme/private").pipe(Effect.flip)
       expect(refused.message).toContain("Issues: Read")
       expect((yield* choose("https://elsewhere.example/acme/app").pipe(Effect.flip)).message).toContain("not on Fake")
 
       const chosen = yield* choose(`${host.url}/acme/app/issues/3`)
-      expect(chosen).toMatchObject({ repository: { connectionID: saved.id, project: "acme/app" }, detected })
-      expect((yield* tasks.issues({ directory })).project).toBe("acme/app")
+      expect(chosen.repositories[0]?.source).toEqual({ connectionID: saved.id, project: "acme/app" })
+      expect((yield* tasks.issues({ project: project.id, directory })).project).toBe("acme/app")
 
-      yield* tasks.configureProject(project.id, { repository: null })
+      yield* registry.update(project.id, { repositories: [{ directory, source: null }] })
       expect((yield* tasks.issues({ directory })).project).toBe("me/fork")
     }).pipe(Effect.provide(layer))
   }),

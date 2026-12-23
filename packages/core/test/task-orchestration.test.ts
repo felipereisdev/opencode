@@ -7,6 +7,7 @@ const base: Task.Info = {
   id: Task.ID.make("tsk_test"),
   projectID: "prj_test" as Task.Info["projectID"],
   directory: "/repo",
+  repositories: [{ name: "repo", directory: "/repo", projectID: "prj_test" as Task.Info["projectID"] }],
   title: "Add the status column",
   status: "running",
   stage: "plan",
@@ -40,6 +41,25 @@ const split = (subtasks: Array<Partial<Task.Subtask> & { id: string }>) =>
     plan: "the plan",
     subtasks: subtasks.map((entry) => ({ title: `Title of ${entry.id}`, state: "pending" as const, ...entry })),
   })
+
+describe("a plan's repositories", () => {
+  const several = task({
+    repositories: ["api", "Web"].map((name) => ({ name, directory: `/${name}`, projectID: base.projectID })),
+  })
+  const submit = (repositories?: ReadonlyArray<string>) =>
+    TaskOrchestration.submitPlan(several, { plan: "p", mode: "direct", subtasks: [], repositories })
+
+  test("a task with several must choose, by the names it has", () => {
+    expect(refused(submit())).toContain("api, Web")
+    expect(refused(submit(["docs"]))).toContain('got "docs"')
+    expect(ok(submit(["web/", "web"])).repositories).toEqual(["Web"])
+  })
+
+  test("a task with one always changes it", () => {
+    const one = TaskOrchestration.submitPlan(task(), { plan: "p", mode: "direct", subtasks: [] })
+    expect(ok(one).repositories).toEqual(["repo"])
+  })
+})
 
 describe("task_plan_submit", () => {
   test("stores a split plan with pending subtasks and moves to implement", () => {

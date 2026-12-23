@@ -42,6 +42,7 @@ import type { OpenCodeEvent } from "@opencode/protocol/groups/event"
 import type { Pty } from "@opencode/schema/pty"
 import type { BlobStore } from "@opencode/schema/blob-store"
 import type { Automation } from "@opencode/schema/automation"
+import type { RegisteredProject } from "@opencode/schema/registered-project"
 import type { Task } from "@opencode/schema/task"
 import type { Wiki } from "@opencode/schema/wiki"
 import type { Artifact } from "@opencode/schema/artifact"
@@ -2650,8 +2651,49 @@ export type ExperimentalAutomationDeleteOperation<E = never> = (
   input: ExperimentalAutomationDeleteInput,
 ) => Effect.Effect<ExperimentalAutomationDeleteOutput, E>
 
+export type ExperimentalRegisteredProjectListOutput = ReadonlyArray<RegisteredProject.Info>
+export type ExperimentalRegisteredProjectListOperation<E = never> = () => Effect.Effect<
+  ExperimentalRegisteredProjectListOutput,
+  E
+>
+
+export type ExperimentalRegisteredProjectCreateInput = {
+  readonly name?: string | undefined
+  readonly description?: string | undefined
+  readonly repositories: ReadonlyArray<RegisteredProject.RepositoryInput>
+}
+export type ExperimentalRegisteredProjectCreateOutput = RegisteredProject.Info
+export type ExperimentalRegisteredProjectCreateOperation<E = never> = (
+  input: ExperimentalRegisteredProjectCreateInput,
+) => Effect.Effect<ExperimentalRegisteredProjectCreateOutput, E>
+
+export type ExperimentalRegisteredProjectInspectInput = { readonly directory: string }
+export type ExperimentalRegisteredProjectInspectOutput = RegisteredProject.Inspection
+export type ExperimentalRegisteredProjectInspectOperation<E = never> = (
+  input: ExperimentalRegisteredProjectInspectInput,
+) => Effect.Effect<ExperimentalRegisteredProjectInspectOutput, E>
+
+export type ExperimentalRegisteredProjectUpdateInput = {
+  readonly registeredProjectID: RegisteredProject.ID
+  readonly name?: string | undefined
+  readonly description?: string | undefined
+  readonly repositories?: ReadonlyArray<RegisteredProject.RepositoryInput> | undefined
+  readonly models?: RegisteredProject.ModelsInput | undefined
+}
+export type ExperimentalRegisteredProjectUpdateOutput = RegisteredProject.Info
+export type ExperimentalRegisteredProjectUpdateOperation<E = never> = (
+  input: ExperimentalRegisteredProjectUpdateInput,
+) => Effect.Effect<ExperimentalRegisteredProjectUpdateOutput, E>
+
+export type ExperimentalRegisteredProjectDeleteInput = { readonly registeredProjectID: RegisteredProject.ID }
+export type ExperimentalRegisteredProjectDeleteOutput = void
+export type ExperimentalRegisteredProjectDeleteOperation<E = never> = (
+  input: ExperimentalRegisteredProjectDeleteInput,
+) => Effect.Effect<ExperimentalRegisteredProjectDeleteOutput, E>
+
 export type ExperimentalTaskCreateInput = {
-  readonly directory: string
+  readonly project?: RegisteredProject.ID | undefined
+  readonly directory?: string | undefined
   readonly title: string
   readonly description?: string | undefined
   readonly kind?: Task.Kind | undefined
@@ -2664,7 +2706,10 @@ export type ExperimentalTaskCreateOperation<E = never> = (
   input: ExperimentalTaskCreateInput,
 ) => Effect.Effect<ExperimentalTaskCreateOutput, E>
 
-export type ExperimentalTaskListInput = { readonly directory?: string | undefined }
+export type ExperimentalTaskListInput = {
+  readonly project?: RegisteredProject.ID | undefined
+  readonly directory?: string | undefined
+}
 export type ExperimentalTaskListOutput = ReadonlyArray<Task.Info>
 export type ExperimentalTaskListOperation<E = never> = (
   input?: ExperimentalTaskListInput,
@@ -2795,28 +2840,6 @@ export type ExperimentalTaskSettingsUpdateOperation<E = never> = (
   input?: ExperimentalTaskSettingsUpdateInput,
 ) => Effect.Effect<ExperimentalTaskSettingsUpdateOutput, E>
 
-export type ExperimentalTaskProjectSettingsGetInput = { readonly projectID: Project.ID }
-export type ExperimentalTaskProjectSettingsGetOutput = Task.ProjectSettings
-export type ExperimentalTaskProjectSettingsGetOperation<E = never> = (
-  input: ExperimentalTaskProjectSettingsGetInput,
-) => Effect.Effect<ExperimentalTaskProjectSettingsGetOutput, E>
-
-export type ExperimentalTaskProjectSettingsUpdateInput = {
-  readonly projectID: Project.ID
-  readonly orchestratorModel?: Model.Ref | null | undefined
-  readonly planModel?: Model.Ref | null | undefined
-  readonly implementModel?: Model.Ref | null | undefined
-  readonly reviewModel?: Model.Ref | null | undefined
-  readonly qaModel?: Model.Ref | null | undefined
-  readonly describeModel?: Model.Ref | null | undefined
-  readonly wikiModel?: Model.Ref | null | undefined
-  readonly repository?: Task.ProjectRepository | null | undefined
-}
-export type ExperimentalTaskProjectSettingsUpdateOutput = Task.ProjectSettings
-export type ExperimentalTaskProjectSettingsUpdateOperation<E = never> = (
-  input: ExperimentalTaskProjectSettingsUpdateInput,
-) => Effect.Effect<ExperimentalTaskProjectSettingsUpdateOutput, E>
-
 export type ExperimentalTaskGitHostListOutput = ReadonlyArray<Task.GitHostConnection>
 export type ExperimentalTaskGitHostListOperation<E = never> = () => Effect.Effect<ExperimentalTaskGitHostListOutput, E>
 
@@ -2848,6 +2871,7 @@ export type ExperimentalTaskGitHostDeleteOperation<E = never> = (
 ) => Effect.Effect<ExperimentalTaskGitHostDeleteOutput, E>
 
 export type ExperimentalTaskIssueListInput = {
+  readonly project?: RegisteredProject.ID | undefined
   readonly directory: string
   readonly search?: string | undefined
   readonly label?: string | undefined
@@ -2859,7 +2883,11 @@ export type ExperimentalTaskIssueListOperation<E = never> = (
   input: ExperimentalTaskIssueListInput,
 ) => Effect.Effect<ExperimentalTaskIssueListOutput, E>
 
-export type ExperimentalTaskIssueImportInput = { readonly directory: string; readonly number: number }
+export type ExperimentalTaskIssueImportInput = {
+  readonly project?: RegisteredProject.ID | undefined
+  readonly directory: string
+  readonly number: number
+}
 export type ExperimentalTaskIssueImportOutput = Task.Info
 export type ExperimentalTaskIssueImportOperation<E = never> = (
   input: ExperimentalTaskIssueImportInput,
@@ -3352,6 +3380,13 @@ export interface ExperimentalApi<E = never> {
     readonly run: ExperimentalAutomationRunOperation<E>
     readonly delete: ExperimentalAutomationDeleteOperation<E>
   }
+  readonly registeredProject: {
+    readonly list: ExperimentalRegisteredProjectListOperation<E>
+    readonly create: ExperimentalRegisteredProjectCreateOperation<E>
+    readonly inspect: ExperimentalRegisteredProjectInspectOperation<E>
+    readonly update: ExperimentalRegisteredProjectUpdateOperation<E>
+    readonly delete: ExperimentalRegisteredProjectDeleteOperation<E>
+  }
   readonly task: {
     readonly create: ExperimentalTaskCreateOperation<E>
     readonly list: ExperimentalTaskListOperation<E>
@@ -3376,10 +3411,6 @@ export interface ExperimentalApi<E = never> {
     readonly settings: {
       readonly get: ExperimentalTaskSettingsGetOperation<E>
       readonly update: ExperimentalTaskSettingsUpdateOperation<E>
-    }
-    readonly projectSettings: {
-      readonly get: ExperimentalTaskProjectSettingsGetOperation<E>
-      readonly update: ExperimentalTaskProjectSettingsUpdateOperation<E>
     }
     readonly gitHost: {
       readonly list: ExperimentalTaskGitHostListOperation<E>

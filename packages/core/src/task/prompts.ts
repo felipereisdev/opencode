@@ -3,6 +3,8 @@ import { WikiRules } from "../wiki/rules.js"
 
 export interface Context {
   readonly task: Task.Info
+  /** The registered project the task belongs to. */
+  readonly project?: { readonly name: string; readonly description?: string }
   readonly comments: ReadonlyArray<Task.Comment>
   readonly attachments: ReadonlyArray<Task.Attachment>
 }
@@ -25,13 +27,52 @@ export const commentText = (comment: Pick<Task.Comment, "author" | "authorName" 
   return `<untrusted-comment author="${sanitizeAttr(comment.authorName ?? "")}">\n${escapeClosingTag(comment.body, "untrusted-comment")}\n</untrusted-comment>`
 }
 
+const short = (commit: string) => commit.slice(0, 10)
+
+/** Where a one-repository task's work starts, for its git commands; with several, each has its own. */
+const since = (task: Pick<Task.Info, "repositories">) => {
+  const [only, ...others] = task.repositories
+  if (!only || others.length > 0) return "<base>"
+  return only.start ? short(only.start) : (only.base ?? "<base>")
+}
+
+/** Every repository of the project, for a task that has several: the agents choose which ones it changes. */
+export const repositoriesText = (task: Pick<Task.Info, "repositories">) => {
+  if (task.repositories.length <= 1) return ""
+  const started = task.repositories.every((entry) => entry.worktree)
+  return [
+    "## Repositories",
+    started
+      ? "The project has several repositories. Each one is a folder of the task's working directory, with its own git worktree, branch and instructions file; the working directory itself is not a git repository."
+      : "The project has several repositories, each with its own instructions file. Read them at these paths.",
+    task.repositories
+      .map((entry) =>
+        [
+          started ? `- \`${entry.name}/\`` : `- ${entry.name}: \`${entry.directory}\``,
+          entry.base ? `base branch \`${entry.base}\`` : "",
+          entry.branch ? `task's branch \`${entry.branch}\`` : "",
+          entry.start ? `started at \`${short(entry.start)}\` (its \`<base>\`)` : "",
+          entry.selected === true ? "**changed by this task**" : "",
+          entry.selected === false ? "not changed by this task" : "",
+          entry.pullRequest ? `pull request ${entry.pullRequest.url}` : "",
+        ]
+          .filter(Boolean)
+          .join(" · "),
+      )
+      .join("\n"),
+    "Which of them the task changes depends on what it asks: often one, sometimes several, never all of them just because they are listed.",
+  ].join("\n\n")
+}
+
 /** The task as an agent reads it: title, description, comments and the names of the attached files. */
-export const brief = ({ task, comments, attachments }: Context) =>
+export const brief = ({ task, project, comments, attachments }: Context) =>
   [
     `# ${task.title}`,
     task.source ? untrustedIssue(task.source) : "",
+    project ? `Project: ${project.name}${project.description ? `. ${project.description}` : ""}` : "",
     task.kind ? `Kind: ${task.kind}` : "",
     taskText(task),
+    repositoriesText(task),
     comments.length
       ? ["## Comments", ...comments.map((comment) => `- (${AUTHOR[comment.author]}) ${commentText(comment)}`)].join("\n")
       : "",
@@ -64,8 +105,12 @@ export const withoutWiki = (report: string) => report.split(`\n${FOR_WIKI}`)[0]!
  */
 const ASK = `Nobody watches a board run while it works: never wait for the person, and never stop only to ask. A doubt you cannot resolve from the code, the task, its comments, the wiki or the documents the task points to: if you have the \`jev_ask\` tool, ask Jev, with 2 to 6 options and the one you recommend marked, and use its answer when it gives one. Otherwise decide yourself: take the option that best fits the task, the code and the project's documents, preferring the smallest, safest and easiest to reverse, and record it as an assumption (in the plan's **Assumptions**, or in your report) with the alternative you set aside. The person reviews the assumptions in the pull request.`
 
+/** How a role works when the task's project has several repositories; a task with one never lists them. */
+const REPOSITORIES = `When the task lists several repositories, each is a folder of your working directory. Run git and the project's commands inside the folder of the repository they are about (such as \`git -C <folder> status\`), follow that repository's own instructions file, start every path you write with its folder, and do what these instructions say of "the repository" for each repository involved, with its own \`<base>\`.`
+
 /** Rules every board agent follows. */
 const COMMON = `Write your messages in the language of the task's title. Read the repository's instructions file (\`AGENTS.md\` or \`CLAUDE.md\`) and follow it.
+${REPOSITORIES}
 ${WIKI}
 ${ASK}`
 
@@ -98,6 +143,7 @@ The plan's reader is an implementation agent that follows it to the letter and d
 - Technical ambiguities, including the description's technical open decisions: decide, and record the decision with its reason.
 - Product ambiguities, including the description's product open decisions and any contradiction it points out: nobody answers during the run, so decide them too, with the option the task, the code and the project's documents support best (the smallest and easiest to reverse when nothing settles it). Record each under **Assumptions** with the alternative you set aside, so the person reviews it in the pull request. A decision you cannot take safely (credentials, payment, deleting or migrating real data, anything irreversible): plan the work around it, leave that part out, and say so under **Assumptions**.
 - Compare the description with the code. A rule the code handles differently today is a decision to make, even if the description does not list it.
+- With several repositories, first find out which ones the task needs changed. Read enough of each (its instructions file, README, entry points and the code the task names) to know what it is responsible for, and choose only those whose code must change to meet the requirements. A repository that only consumes or explains the behavior is read, not changed. When the change crosses repositories, decide the contract between them (endpoint, payload, version) once, and order the work so each one builds on what already exists.
 - The description already holds the code's context. Do not survey it again: check only what the plan depends on, and correct in the plan what is out of date.
 
 ## Run mode
@@ -117,7 +163,7 @@ In Markdown, in this order:
 1. **Summary**: what will be done, in 2 to 4 sentences.
 2. **Decisions**: each decision taken on an ambiguity, with its reason. Answer each of the description's open decisions by its name.
 3. **Assumptions**: each product decision you took on an ambiguity, with the alternative you set aside, or "None."
-4. **Affected components**: files or modules and the kind of change in each.
+4. **Affected components**: files or modules and the kind of change in each. With several repositories, start with **Repositories**: each one by its folder, whether this plan changes it, and why in one line. In split mode, each subtask names the repositories it touches.
 5. The steps, or the subtasks, as the run mode says.
 6. **Verification**: the exact commands for the tests that cover the change and for the project's fast static checks (format, lint, types). Not the whole suite, coverage or a full build.
 7. **Risks**: what can break and which tests, existing or new, protect it.
@@ -130,6 +176,7 @@ Your last message, after every tool call, is the complete plan and nothing else:
 
 const IMPLEMENT_RULES = `- The plan is the reference solution and its technical decisions are made: do not investigate them again. Deviate only when it is wrong (it misses a requirement or does not work with the real code) or unsafe; then leave the affected part out, implement the rest if it is independent, and report the problem and the options you see. An alternative that only looks better is a suggestion for the report, not a deviation.
 - Stay in scope. Improvements outside it go to the report as suggestions, not to the code.
+- Change only the repositories the plan changes. If another one turns out to need a change, make it only when the plan cannot work without it, and report it as a deviation.
 - Test first. For each step write the test, run it and see it fail for the expected reason (not a syntax or setup error), then implement the behavior in general (never special-case the test's data) until it passes, then refactor with the tests green. Configuration, documentation, renames and purely visual changes are exempt; their related tests still pass. When the behavior already existed and you only add a test, say so.
 - Keep existing tests intact. If one looks wrong, report it instead of changing it.
 - Run only the tests that cover what changed, filtered by file, module or name (the plan's Verification commands), and the project's fast static checks: format, lint, types. Not the whole suite, coverage, a dependency audit or a full build.
@@ -270,10 +317,12 @@ The board, the person and Jev see the task only through your board tools, so cal
 # Plan
 
 1. Delegate to \`board-planner\` with the task id, the base branch and the run mode the first message gives (direct, split, or the planner's choice).
-2. Submit its plan with \`task_plan_submit\`: \`plannerSessionID\` (the planner's sessionID, so the board stores its last message exactly as written), the mode (the given one, or the \`MODE:\` line the planner chose) and, in split mode, every subtask \`{ id, title }\` from its \`## S<n> · <title>\` headings, in order.
+2. Submit its plan with \`task_plan_submit\`: \`plannerSessionID\` (the planner's sessionID, so the board stores its last message exactly as written), the mode (the given one, or the \`MODE:\` line the planner chose) and, in split mode, every subtask \`{ id, title }\` from its \`## S<n> · <title>\` headings, in order. When the task lists several repositories, also \`repositories\`: the names of the ones the plan's **Repositories** section changes.
 3. If the tool says the plan is approved, continue at once. If it says to revise, delegate to \`board-planner\` once more with the plan's sessionID and the reason, then submit the revised plan. If it says to wait, end your turn at once: a message tells you when the person approves.
 
 The plan records product decisions under **Assumptions**: they are settled for this run, and the person reviews them in the pull request. Never stop the task to ask about them.
+
+With several repositories, every delegation names the ones its step works in, and "the starting commit", \`git status\` and \`git log\` below are read in each of them. The board commits and opens a pull request in each repository the task changed; the others are left alone.
 
 # Split mode: each subtask in plan order, one at a time
 
@@ -316,11 +365,23 @@ Prefer finishing over failing: a doubt becomes an assumption, a role that broke 
 
 ${COMMON}`
 
+const startLine = (task: Task.Info) => {
+  const [only, ...others] = task.repositories
+  if (others.length > 0)
+    return `- Repositories: ${task.repositories.map((entry) => `\`${entry.name}/\``).join(", ")}, as listed above. Which ones the task changes is the planner's decision, from what the task asks.`
+  return `- Base branch: ${only?.base ?? "the branch this worktree started from"}${only?.start ? `, at commit \`${short(only.start)}\` (the \`<base>\` of the git commands)` : ""}${only?.branch ? `; the task's branch is \`${only.branch}\`, checked out in this worktree` : ""}.`
+}
+
+const branchOf = (task: Pick<Task.Info, "repositories">) => {
+  const branch = task.repositories.find((entry) => entry.branch && entry.selected !== false)?.branch
+  return branch ? `, branch \`${branch}\`` : ""
+}
+
 /** The orchestrator's first message: the task, its base branch, the run mode and the tasks it builds on. */
 export const kickoff = (
   context: Context,
   choice: Task.Mode | "decide",
-  dependencies: ReadonlyArray<Pick<Task.Info, "id" | "title" | "branch">> = [],
+  dependencies: ReadonlyArray<Pick<Task.Info, "id" | "title" | "repositories">> = [],
 ) => `${brief(context)}
 
 ---
@@ -328,14 +389,14 @@ export const kickoff = (
 Run this board task as its orchestrator.
 
 - Task id: ${context.task.id}
-- Base branch: ${context.task.base ?? "the branch this worktree started from"}${context.task.branch ? `; the task's branch is \`${context.task.branch}\`, checked out in this worktree` : ""}.
+${startLine(context.task)}
 - Run mode: ${
   choice === "decide"
     ? "the planner's choice (a bug fix or a small, local change runs direct; work across layers or modules runs split)"
     : `${choice}, as Jev sized the task`
 }.${
   dependencies.length
-    ? `\n- Built on: ${dependencies.map((dep) => `${dep.id} (${dep.title}${dep.branch ? `, branch \`${dep.branch}\`` : ""})`).join("; ")}. Those tasks are done and their work is in this branch: plan on top of it, do not redo it.`
+    ? `\n- Built on: ${dependencies.map((dep) => `${dep.id} (${dep.title}${branchOf(dep)})`).join("; ")}. Those tasks are done and their work is in this branch: plan on top of it, do not redo it.`
     : ""
 }
 
@@ -345,12 +406,12 @@ Start with the plan.`
 export const approved = () => "The person approved the plan. Continue."
 
 /** Tells the orchestrator to go on when it ended a turn with the task unfinished and nothing running. */
-export const nudge = (base?: string) =>
-  `The task is still running, but your turn ended with no delegation running and without \`task_finish\` or \`task_fail\`. Nobody answers questions during a board run. Check where the task is (\`board_task_get\`, \`git status --short\`, \`git log --oneline ${base ?? "<base>"}..HEAD\`) and continue with the next step now: decide what is open as an assumption, delegate the next role, or call \`task_finish\` or \`task_fail\`.`
+export const nudge = (task: Pick<Task.Info, "repositories">) =>
+  `The task is still running, but your turn ended with no delegation running and without \`task_finish\` or \`task_fail\`. Nobody answers questions during a board run. Check where the task is (\`board_task_get\`, \`git status --short\`, \`git log --oneline ${since(task)}..HEAD\`) and continue with the next step now: decide what is open as an assumption, delegate the next role, or call \`task_finish\` or \`task_fail\`.`
 
 /** Resumes the orchestrator after a failure, a stop or a restart. */
-export const resume = (reason: string, base?: string) =>
-  `Resume: ${reason}. Check the subtask states (\`board_task_get\`) and \`git log --oneline ${base ?? "<base>"}..HEAD\` before continuing; never redo a committed subtask.`
+export const resume = (reason: string, task: Pick<Task.Info, "repositories">) =>
+  `Resume: ${reason}. Check the subtask states (\`board_task_get\`) and \`git log --oneline ${since(task)}..HEAD\` before continuing; never redo a committed subtask.`
 
 export type Verdict = "approved" | "rejected" | "blocked" | "ready"
 
@@ -387,6 +448,8 @@ export const directResume = (reason: string) =>
   `Resume: ${reason}. Continue from the work already in the worktree; do not start over.`
 
 export interface PrFixInput {
+  /** The repository's folder, for a task with several. */
+  readonly repository?: string
   readonly branch?: string
   readonly pullRequestUrl?: string
   readonly failedChecks: ReadonlyArray<{ readonly name: string; readonly log?: string }>
@@ -414,6 +477,7 @@ const prFixFeedback = (input: PrFixInput) => {
   if (input.pullRequestUrl || input.branch) {
     sections.push(
       [
+        input.repository ? `- Repository: \`${input.repository}/\` (change only this one)` : "",
         input.pullRequestUrl ? `- Pull request: ${input.pullRequestUrl}` : "",
         input.branch ? `- Branch: \`${input.branch}\`` : "",
       ]
@@ -461,8 +525,8 @@ ${prFixFeedback(input)}
 Fix only the failing checks and requested review changes above, and run the affected tests again before finishing. ${NO_PUBLISH}`
 
 /** Resumes an interrupted pull request fix after a restart or interruption. */
-export const prFixResume = (reason: string, base?: string) =>
-  `Resume the pull request fix: ${reason}. Check \`git status --short\` and \`git log --oneline ${base ?? "<base>"}..HEAD\`, continue from the work already in the worktree, run the affected tests again before finishing, and do not start over. ${NO_PUBLISH}`
+export const prFixResume = (reason: string, task: Pick<Task.Info, "repositories">) =>
+  `Resume the pull request fix: ${reason}. Check \`git status --short\` and \`git log --oneline ${since(task)}..HEAD\`, continue from the work already in the worktree, run the affected tests again before finishing, and do not start over. ${NO_PUBLISH}`
 
 /** Writes the functional description an agent plans and implements from. */
 export const describe = (
@@ -473,6 +537,7 @@ Whoever reads the description next is a planning agent and then an implementatio
 
 Structure the answer with:
 - **Goal**: what must be solved or delivered and why. Include what is **out of scope** when someone could do too much.
+- **Repositories** (only when the project lists several): which ones the change seems to need and why, from what you read in them.
 - **Context**: how the system works today in the relevant points found in the repository, comments and attachments. Cite files and symbols instead of pasting code. State only what you checked in the code.
 - **Expected behavior**: business rules, flows, states and edge cases.
 - **Acceptance criteria**: a verifiable checklist (\`- [ ] ...\`).

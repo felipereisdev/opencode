@@ -1892,11 +1892,77 @@ pub fn experimental_automation_delete(input: &ExperimentalAutomationDeleteInput)
     call
 }
 
+/// `GET /api/experimental/registered-project` (`registeredProject.list`)
+pub fn experimental_registered_project_list() -> Call<ExperimentalRegisteredProjectListOutput> {
+    Call::new("GET", "/api/experimental/registered-project".to_owned(), Reply::Data, 200, &[400, 401])
+}
+
+/// `POST /api/experimental/registered-project` (`registeredProject.create`)
+pub fn experimental_registered_project_create(
+    input: &ExperimentalRegisteredProjectCreateInput,
+) -> Call<ExperimentalRegisteredProjectCreateOutput> {
+    let mut call =
+        Call::new("POST", "/api/experimental/registered-project".to_owned(), Reply::Data, 200, &[400, 401, 404]);
+    call.object();
+    if let Some(value) = &input.name {
+        call.field("name", value);
+    }
+    if let Some(value) = &input.description {
+        call.field("description", value);
+    }
+    call.field("repositories", &input.repositories);
+    call
+}
+
+/// `GET /api/experimental/registered-project/inspect` (`registeredProject.inspect`)
+pub fn experimental_registered_project_inspect(
+    input: &ExperimentalRegisteredProjectInspectInput,
+) -> Call<ExperimentalRegisteredProjectInspectOutput> {
+    let mut call =
+        Call::new("GET", "/api/experimental/registered-project/inspect".to_owned(), Reply::Data, 200, &[400, 401, 404]);
+    call.query("directory", &input.directory);
+    call
+}
+
+/// `PATCH /api/experimental/registered-project/:registeredProjectID` (`registeredProject.update`)
+pub fn experimental_registered_project_update(
+    input: &ExperimentalRegisteredProjectUpdateInput,
+) -> Call<ExperimentalRegisteredProjectUpdateOutput> {
+    let mut call = Call::new("PATCH", String::new(), Reply::Data, 200, &[400, 401, 404]);
+    call.path = format!("/api/experimental/registered-project/{}", call.param(&input.registered_project_id));
+    call.object();
+    if let Some(value) = &input.name {
+        call.field("name", value);
+    }
+    if let Some(value) = &input.description {
+        call.field("description", value);
+    }
+    if let Some(value) = &input.repositories {
+        call.field("repositories", value);
+    }
+    if let Some(value) = &input.models {
+        call.field("models", value);
+    }
+    call
+}
+
+/// `DELETE /api/experimental/registered-project/:registeredProjectID` (`registeredProject.delete`)
+pub fn experimental_registered_project_delete(input: &ExperimentalRegisteredProjectDeleteInput) -> Call<()> {
+    let mut call = Call::new("DELETE", String::new(), Reply::Empty, 204, &[400, 401, 404]);
+    call.path = format!("/api/experimental/registered-project/{}", call.param(&input.registered_project_id));
+    call
+}
+
 /// `POST /api/experimental/task` (`task.create`)
 pub fn experimental_task_create(input: &ExperimentalTaskCreateInput) -> Call<ExperimentalTaskCreateOutput> {
     let mut call = Call::new("POST", "/api/experimental/task".to_owned(), Reply::Data, 200, &[400, 401, 404]);
     call.object();
-    call.field("directory", &input.directory);
+    if let Some(value) = &input.project {
+        call.field("project", value);
+    }
+    if let Some(value) = &input.directory {
+        call.field("directory", value);
+    }
     call.field("title", &input.title);
     if let Some(value) = &input.description {
         call.field("description", value);
@@ -1919,6 +1985,9 @@ pub fn experimental_task_create(input: &ExperimentalTaskCreateInput) -> Call<Exp
 /// `GET /api/experimental/task` (`task.list`)
 pub fn experimental_task_list(input: &ExperimentalTaskListInput) -> Call<ExperimentalTaskListOutput> {
     let mut call = Call::new("GET", "/api/experimental/task".to_owned(), Reply::Data, 200, &[400, 401, 404]);
+    if let Some(value) = &input.project {
+        call.query("project", value);
+    }
     if let Some(value) = &input.directory {
         call.query("directory", value);
     }
@@ -2122,49 +2191,6 @@ pub fn experimental_task_settings_update(
     call
 }
 
-/// `GET /api/experimental/board/project/:projectID/settings` (`task.projectSettings.get`)
-pub fn experimental_task_project_settings_get(
-    input: &ExperimentalTaskProjectSettingsGetInput,
-) -> Call<ExperimentalTaskProjectSettingsGetOutput> {
-    let mut call = Call::new("GET", String::new(), Reply::Data, 200, &[400, 401, 404]);
-    call.path = format!("/api/experimental/board/project/{}/settings", call.param(&input.project_id));
-    call
-}
-
-/// `PATCH /api/experimental/board/project/:projectID/settings` (`task.projectSettings.update`)
-pub fn experimental_task_project_settings_update(
-    input: &ExperimentalTaskProjectSettingsUpdateInput,
-) -> Call<ExperimentalTaskProjectSettingsUpdateOutput> {
-    let mut call = Call::new("PATCH", String::new(), Reply::Data, 200, &[400, 401, 404]);
-    call.path = format!("/api/experimental/board/project/{}/settings", call.param(&input.project_id));
-    call.object();
-    if let Some(value) = &input.orchestrator_model {
-        call.field("orchestratorModel", value);
-    }
-    if let Some(value) = &input.plan_model {
-        call.field("planModel", value);
-    }
-    if let Some(value) = &input.implement_model {
-        call.field("implementModel", value);
-    }
-    if let Some(value) = &input.review_model {
-        call.field("reviewModel", value);
-    }
-    if let Some(value) = &input.qa_model {
-        call.field("qaModel", value);
-    }
-    if let Some(value) = &input.describe_model {
-        call.field("describeModel", value);
-    }
-    if let Some(value) = &input.wiki_model {
-        call.field("wikiModel", value);
-    }
-    if let Some(value) = &input.repository {
-        call.field("repository", value);
-    }
-    call
-}
-
 /// `GET /api/experimental/board/git-host` (`task.gitHost.list`)
 pub fn experimental_task_git_host_list() -> Call<ExperimentalTaskGitHostListOutput> {
     Call::new("GET", "/api/experimental/board/git-host".to_owned(), Reply::Data, 200, &[400, 401, 404])
@@ -2209,6 +2235,9 @@ pub fn experimental_task_git_host_delete(input: &ExperimentalTaskGitHostDeleteIn
 /// `GET /api/experimental/board/issue` (`task.issue.list`)
 pub fn experimental_task_issue_list(input: &ExperimentalTaskIssueListInput) -> Call<ExperimentalTaskIssueListOutput> {
     let mut call = Call::new("GET", "/api/experimental/board/issue".to_owned(), Reply::Data, 200, &[400, 401, 409]);
+    if let Some(value) = &input.project {
+        call.query("project", value);
+    }
     call.query("directory", &input.directory);
     if let Some(value) = &input.search {
         call.query("search", value);
@@ -2232,6 +2261,9 @@ pub fn experimental_task_issue_import(
     let mut call =
         Call::new("POST", "/api/experimental/board/issue/import".to_owned(), Reply::Data, 200, &[400, 401, 409]);
     call.object();
+    if let Some(value) = &input.project {
+        call.field("project", value);
+    }
     call.field("directory", &input.directory);
     call.field("number", &input.number);
     call
@@ -4080,8 +4112,40 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
             })
             .cast())
         })()),
+        "experimental.registeredProject.list" => Some((|| Ok(experimental_registered_project_list().cast()))()),
+        "experimental.registeredProject.create" => Some((|| {
+            Ok(experimental_registered_project_create(&ExperimentalRegisteredProjectCreateInput {
+                name: field(input, "name")?,
+                description: field(input, "description")?,
+                repositories: field(input, "repositories")?,
+            })
+            .cast())
+        })()),
+        "experimental.registeredProject.inspect" => Some((|| {
+            Ok(experimental_registered_project_inspect(&ExperimentalRegisteredProjectInspectInput {
+                directory: field(input, "directory")?,
+            })
+            .cast())
+        })()),
+        "experimental.registeredProject.update" => Some((|| {
+            Ok(experimental_registered_project_update(&ExperimentalRegisteredProjectUpdateInput {
+                registered_project_id: field(input, "registeredProjectID")?,
+                name: field(input, "name")?,
+                description: field(input, "description")?,
+                repositories: field(input, "repositories")?,
+                models: field(input, "models")?,
+            })
+            .cast())
+        })()),
+        "experimental.registeredProject.delete" => Some((|| {
+            Ok(experimental_registered_project_delete(&ExperimentalRegisteredProjectDeleteInput {
+                registered_project_id: field(input, "registeredProjectID")?,
+            })
+            .cast())
+        })()),
         "experimental.task.create" => Some((|| {
             Ok(experimental_task_create(&ExperimentalTaskCreateInput {
+                project: field(input, "project")?,
                 directory: field(input, "directory")?,
                 title: field(input, "title")?,
                 description: field(input, "description")?,
@@ -4093,7 +4157,11 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
             .cast())
         })()),
         "experimental.task.list" => Some((|| {
-            Ok(experimental_task_list(&ExperimentalTaskListInput { directory: field(input, "directory")? }).cast())
+            Ok(experimental_task_list(&ExperimentalTaskListInput {
+                project: field(input, "project")?,
+                directory: field(input, "directory")?,
+            })
+            .cast())
         })()),
         "experimental.task.get" => {
             Some((|| Ok(experimental_task_get(&ExperimentalTaskGetInput { task_id: field(input, "taskID")? }).cast()))())
@@ -4197,26 +4265,6 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
             })
             .cast())
         })()),
-        "experimental.task.projectSettings.get" => Some((|| {
-            Ok(experimental_task_project_settings_get(&ExperimentalTaskProjectSettingsGetInput {
-                project_id: field(input, "projectID")?,
-            })
-            .cast())
-        })()),
-        "experimental.task.projectSettings.update" => Some((|| {
-            Ok(experimental_task_project_settings_update(&ExperimentalTaskProjectSettingsUpdateInput {
-                project_id: field(input, "projectID")?,
-                orchestrator_model: field(input, "orchestratorModel")?,
-                plan_model: field(input, "planModel")?,
-                implement_model: field(input, "implementModel")?,
-                review_model: field(input, "reviewModel")?,
-                qa_model: field(input, "qaModel")?,
-                describe_model: field(input, "describeModel")?,
-                wiki_model: field(input, "wikiModel")?,
-                repository: field(input, "repository")?,
-            })
-            .cast())
-        })()),
         "experimental.task.gitHost.list" => Some((|| Ok(experimental_task_git_host_list().cast()))()),
         "experimental.task.gitHost.create" => Some((|| {
             Ok(experimental_task_git_host_create(&ExperimentalTaskGitHostCreateInput {
@@ -4243,6 +4291,7 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
         })()),
         "experimental.task.issue.list" => Some((|| {
             Ok(experimental_task_issue_list(&ExperimentalTaskIssueListInput {
+                project: field(input, "project")?,
                 directory: field(input, "directory")?,
                 search: field(input, "search")?,
                 label: field(input, "label")?,
@@ -4253,6 +4302,7 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
         })()),
         "experimental.task.issue.import" => Some((|| {
             Ok(experimental_task_issue_import(&ExperimentalTaskIssueImportInput {
+                project: field(input, "project")?,
                 directory: field(input, "directory")?,
                 number: field(input, "number")?,
             })

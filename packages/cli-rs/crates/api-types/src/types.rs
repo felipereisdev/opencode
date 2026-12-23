@@ -12443,6 +12443,176 @@ pub struct ExperimentalAutomationDeleteInput {
     pub automation_id: AutomationID,
 }
 
+string_type!(RegisteredProjectID, "`RegisteredProject.ID`");
+
+string_type!(TaskGitHostConnectionID, "`Task.GitHostConnectionID`");
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct TaskProjectRepository {
+    #[serde(rename = "connectionID")]
+    pub connection_id: TaskGitHostConnectionID,
+    pub project: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct RegisteredProjectRepository {
+    pub directory: String,
+    #[serde(rename = "projectID")]
+    pub project_id: ProjectID,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<TaskProjectRepository>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct RegisteredProjectModels {
+    #[serde(rename = "orchestratorModel", default, skip_serializing_if = "Option::is_none")]
+    pub orchestrator_model: Option<ModelRef>,
+    #[serde(rename = "planModel", default, skip_serializing_if = "Option::is_none")]
+    pub plan_model: Option<ModelRef>,
+    #[serde(rename = "implementModel", default, skip_serializing_if = "Option::is_none")]
+    pub implement_model: Option<ModelRef>,
+    #[serde(rename = "reviewModel", default, skip_serializing_if = "Option::is_none")]
+    pub review_model: Option<ModelRef>,
+    #[serde(rename = "qaModel", default, skip_serializing_if = "Option::is_none")]
+    pub qa_model: Option<ModelRef>,
+    #[serde(rename = "describeModel", default, skip_serializing_if = "Option::is_none")]
+    pub describe_model: Option<ModelRef>,
+    #[serde(rename = "wikiModel", default, skip_serializing_if = "Option::is_none")]
+    pub wiki_model: Option<ModelRef>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct RegisteredProjectInfo {
+    pub id: RegisteredProjectID,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    pub repositories: Vec<RegisteredProjectRepository>,
+    pub models: RegisteredProjectModels,
+    pub time: BlobImageTime,
+}
+
+/// Output of `Client::experimental_registered_project_list`.
+pub type ExperimentalRegisteredProjectListOutput = Vec<RegisteredProjectInfo>;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct RegisteredProjectRepositoryInput {
+    pub directory: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<String>,
+    #[serde(default, deserialize_with = "crate::de::double_option", skip_serializing_if = "Option::is_none")]
+    pub source: Option<Option<TaskProjectRepository>>,
+}
+
+/// Input of `Client::experimental_registered_project_create`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalRegisteredProjectCreateInput {
+    pub name: Option<String>,
+    pub description: Option<String>,
+    pub repositories: Vec<RegisteredProjectRepositoryInput>,
+}
+
+/// Output of `Client::experimental_registered_project_create`.
+pub type ExperimentalRegisteredProjectCreateOutput = RegisteredProjectInfo;
+
+/// Input of `Client::experimental_registered_project_inspect`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalRegisteredProjectInspectInput {
+    pub directory: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct RegisteredProjectInspection {
+    pub directory: String,
+    #[serde(rename = "projectID")]
+    pub project_id: ProjectID,
+    pub name: String,
+    pub git: bool,
+    pub branches: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detected: Option<TaskProjectRepository>,
+}
+
+/// Output of `Client::experimental_registered_project_inspect`.
+pub type ExperimentalRegisteredProjectInspectOutput = RegisteredProjectInspection;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct RegisteredProjectModelsInput {
+    #[serde(
+        rename = "orchestratorModel",
+        default,
+        deserialize_with = "crate::de::double_option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub orchestrator_model: Option<Option<ModelRef>>,
+    #[serde(
+        rename = "planModel",
+        default,
+        deserialize_with = "crate::de::double_option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub plan_model: Option<Option<ModelRef>>,
+    #[serde(
+        rename = "implementModel",
+        default,
+        deserialize_with = "crate::de::double_option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub implement_model: Option<Option<ModelRef>>,
+    #[serde(
+        rename = "reviewModel",
+        default,
+        deserialize_with = "crate::de::double_option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub review_model: Option<Option<ModelRef>>,
+    #[serde(
+        rename = "qaModel",
+        default,
+        deserialize_with = "crate::de::double_option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub qa_model: Option<Option<ModelRef>>,
+    #[serde(
+        rename = "describeModel",
+        default,
+        deserialize_with = "crate::de::double_option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub describe_model: Option<Option<ModelRef>>,
+    #[serde(
+        rename = "wikiModel",
+        default,
+        deserialize_with = "crate::de::double_option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub wiki_model: Option<Option<ModelRef>>,
+}
+
+/// Input of `Client::experimental_registered_project_update`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalRegisteredProjectUpdateInput {
+    pub registered_project_id: RegisteredProjectID,
+    pub name: Option<String>,
+    pub description: Option<String>,
+    pub repositories: Option<Vec<RegisteredProjectRepositoryInput>>,
+    pub models: Option<RegisteredProjectModelsInput>,
+}
+
+/// Output of `Client::experimental_registered_project_update`.
+pub type ExperimentalRegisteredProjectUpdateOutput = RegisteredProjectInfo;
+
+/// Input of `Client::experimental_registered_project_delete`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalRegisteredProjectDeleteInput {
+    pub registered_project_id: RegisteredProjectID,
+}
+
 literal_enum! {
 /// `Task.Kind`
 TaskKind {
@@ -12457,55 +12627,14 @@ string_type!(TaskID, "`Task.ID`");
 /// Input of `Client::experimental_task_create`.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ExperimentalTaskCreateInput {
-    pub directory: String,
+    pub project: Option<RegisteredProjectID>,
+    pub directory: Option<String>,
     pub title: String,
     pub description: Option<String>,
     pub kind: Option<TaskKind>,
     pub model: Option<ModelRef>,
     pub describe: Option<bool>,
     pub depends_on: Option<Vec<TaskID>>,
-}
-
-literal_enum! {
-/// `Task.Status`
-TaskStatus {
-    Todo => "todo",
-    Queued => "queued",
-    Running => "running",
-    AwaitingPlan => "awaiting_plan",
-    AwaitingPublish => "awaiting_publish",
-    Publishing => "publishing",
-    Done => "done",
-    Failed => "failed",
-}
-}
-
-literal_enum! {
-/// `Task.Stage`
-TaskStage {
-    Plan => "plan",
-    Implement => "implement",
-    Review => "review",
-    Qa => "qa",
-}
-}
-
-literal_enum! {
-/// `Task.StageState`
-TaskStageState {
-    Pending => "pending",
-    Running => "running",
-    Succeeded => "succeeded",
-    Failed => "failed",
-}
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct TaskStages {
-    pub plan: TaskStageState,
-    pub implement: TaskStageState,
-    pub review: TaskStageState,
-    pub qa: TaskStageState,
 }
 
 literal_enum! {
@@ -12559,6 +12688,68 @@ pub struct TaskPullRequest {
     pub checked_at: Option<f64>,
     #[serde(rename = "needsAttention", default, skip_serializing_if = "Option::is_none")]
     pub needs_attention: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct TaskRepository {
+    pub name: String,
+    pub directory: String,
+    #[serde(rename = "projectID")]
+    pub project_id: ProjectID,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selected: Option<bool>,
+    #[serde(rename = "pullRequest", default, skip_serializing_if = "Option::is_none")]
+    pub pull_request: Option<TaskPullRequest>,
+}
+
+literal_enum! {
+/// `Task.Status`
+TaskStatus {
+    Todo => "todo",
+    Queued => "queued",
+    Running => "running",
+    AwaitingPlan => "awaiting_plan",
+    AwaitingPublish => "awaiting_publish",
+    Publishing => "publishing",
+    Done => "done",
+    Failed => "failed",
+}
+}
+
+literal_enum! {
+/// `Task.Stage`
+TaskStage {
+    Plan => "plan",
+    Implement => "implement",
+    Review => "review",
+    Qa => "qa",
+}
+}
+
+literal_enum! {
+/// `Task.StageState`
+TaskStageState {
+    Pending => "pending",
+    Running => "running",
+    Succeeded => "succeeded",
+    Failed => "failed",
+}
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TaskStages {
+    pub plan: TaskStageState,
+    pub implement: TaskStageState,
+    pub review: TaskStageState,
+    pub qa: TaskStageState,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -12650,9 +12841,12 @@ pub struct TaskUsage {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TaskInfo {
     pub id: TaskID,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<RegisteredProjectID>,
     #[serde(rename = "projectID")]
     pub project_id: ProjectID,
     pub directory: String,
+    pub repositories: Vec<TaskRepository>,
     pub title: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
@@ -12669,12 +12863,6 @@ pub struct TaskInfo {
     pub session_id: Option<SessionID>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktree: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub branch: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub base: Option<String>,
-    #[serde(rename = "pullRequest", default, skip_serializing_if = "Option::is_none")]
-    pub pull_request: Option<TaskPullRequest>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<TaskSource>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -12705,6 +12893,7 @@ pub type ExperimentalTaskCreateOutput = TaskInfo;
 /// Input of `Client::experimental_task_list`.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ExperimentalTaskListInput {
+    pub project: Option<RegisteredProjectID>,
     pub directory: Option<String>,
 }
 
@@ -12942,65 +13131,6 @@ pub struct ExperimentalTaskSettingsUpdateInput {
 /// Output of `Client::experimental_task_settings_update`.
 pub type ExperimentalTaskSettingsUpdateOutput = TaskSettings;
 
-/// Input of `Client::experimental_task_project_settings_get`.
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct ExperimentalTaskProjectSettingsGetInput {
-    pub project_id: ProjectID,
-}
-
-string_type!(TaskGitHostConnectionID, "`Task.GitHostConnectionID`");
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
-pub struct TaskProjectRepository {
-    #[serde(rename = "connectionID")]
-    pub connection_id: TaskGitHostConnectionID,
-    pub project: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
-pub struct TaskProjectSettings {
-    #[serde(rename = "projectID")]
-    pub project_id: ProjectID,
-    #[serde(rename = "orchestratorModel", default, skip_serializing_if = "Option::is_none")]
-    pub orchestrator_model: Option<ModelRef>,
-    #[serde(rename = "planModel", default, skip_serializing_if = "Option::is_none")]
-    pub plan_model: Option<ModelRef>,
-    #[serde(rename = "implementModel", default, skip_serializing_if = "Option::is_none")]
-    pub implement_model: Option<ModelRef>,
-    #[serde(rename = "reviewModel", default, skip_serializing_if = "Option::is_none")]
-    pub review_model: Option<ModelRef>,
-    #[serde(rename = "qaModel", default, skip_serializing_if = "Option::is_none")]
-    pub qa_model: Option<ModelRef>,
-    #[serde(rename = "describeModel", default, skip_serializing_if = "Option::is_none")]
-    pub describe_model: Option<ModelRef>,
-    #[serde(rename = "wikiModel", default, skip_serializing_if = "Option::is_none")]
-    pub wiki_model: Option<ModelRef>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub repository: Option<TaskProjectRepository>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub detected: Option<TaskProjectRepository>,
-}
-
-/// Output of `Client::experimental_task_project_settings_get`.
-pub type ExperimentalTaskProjectSettingsGetOutput = TaskProjectSettings;
-
-/// Input of `Client::experimental_task_project_settings_update`.
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct ExperimentalTaskProjectSettingsUpdateInput {
-    pub project_id: ProjectID,
-    pub orchestrator_model: Option<Option<ModelRef>>,
-    pub plan_model: Option<Option<ModelRef>>,
-    pub implement_model: Option<Option<ModelRef>>,
-    pub review_model: Option<Option<ModelRef>>,
-    pub qa_model: Option<Option<ModelRef>>,
-    pub describe_model: Option<Option<ModelRef>>,
-    pub wiki_model: Option<Option<ModelRef>>,
-    pub repository: Option<Option<TaskProjectRepository>>,
-}
-
-/// Output of `Client::experimental_task_project_settings_update`.
-pub type ExperimentalTaskProjectSettingsUpdateOutput = TaskProjectSettings;
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TaskGitHostConnection {
     pub id: TaskGitHostConnectionID,
@@ -13053,6 +13183,7 @@ ExperimentalTaskIssueListInputAssigned {
 /// Input of `Client::experimental_task_issue_list`.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ExperimentalTaskIssueListInput {
+    pub project: Option<RegisteredProjectID>,
     pub directory: String,
     pub search: Option<String>,
     pub label: Option<String>,
@@ -13088,6 +13219,7 @@ pub type ExperimentalTaskIssueListOutput = TaskIssuePage;
 /// Input of `Client::experimental_task_issue_import`.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ExperimentalTaskIssueImportInput {
+    pub project: Option<RegisteredProjectID>,
     pub directory: String,
     pub number: i64,
 }
@@ -16686,6 +16818,19 @@ pub struct AutomationNotFoundError {
 
 impl crate::TaggedError for AutomationNotFoundError {
     const TAG: &'static str = "AutomationNotFoundError";
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct RegisteredProjectNotFoundError {
+    #[serde(rename = "_tag")]
+    pub tag: String,
+    #[serde(rename = "registeredProjectID")]
+    pub registered_project_id: String,
+    pub message: String,
+}
+
+impl crate::TaggedError for RegisteredProjectNotFoundError {
+    const TAG: &'static str = "RegisteredProjectNotFoundError";
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
