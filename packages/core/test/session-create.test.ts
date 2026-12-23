@@ -555,6 +555,26 @@ describe("Session.create", () => {
     }),
   )
 
+  it.effect("replaces permission rules without changing session recency", () =>
+    Effect.gen(function* () {
+      const session = yield* Session.Service
+      const created = yield* session.create({ location })
+      const permissions = [{ action: "browser", resource: "*", effect: "allow" as const }]
+
+      yield* TestClock.adjust("1 minute")
+      yield* session.setPermissions({ sessionID: created.id, permissions })
+      const granted = yield* session.get(created.id)
+      expect(granted.permissions).toEqual(permissions)
+      expect(granted.time.updated).toEqual(created.time.updated)
+
+      yield* TestClock.adjust("1 minute")
+      yield* session.setPermissions({ sessionID: created.id, permissions: [] })
+      const revoked = yield* session.get(created.id)
+      expect(revoked.permissions).toEqual([])
+      expect(revoked.time.updated).toEqual(created.time.updated)
+    }),
+  )
+
   liveIt.live("inherits location from an existing parent, and refuses once its folder is gone", () =>
     withTmp((directory) =>
       Effect.gen(function* () {
