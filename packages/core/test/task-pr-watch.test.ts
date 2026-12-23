@@ -153,6 +153,7 @@ const makeFakeSessionService = (
       errorMessage?: string
       messages: Array<{ readonly type: "user" | "assistant" | "idle"; readonly text?: string; readonly error?: string }>
       pending?: Promise<void>
+      onInterrupt?: () => void
     }
   >()
   const prompts: Array<{
@@ -239,9 +240,23 @@ const makeFakeSessionService = (
         found.pending = pending
       }),
     wait: (id: SessionSchema.ID) =>
-      Effect.promise(async () => {
+      Effect.callback<void>((resume) => {
         const found = records.get(id)
-        if (found?.pending) await found.pending
+        if (!found?.pending) {
+          resume(Effect.void)
+          return
+        }
+        let done = false
+        const finish = () => {
+          if (done) return
+          done = true
+          resume(Effect.void)
+        }
+        found.onInterrupt = finish
+        void found.pending.finally(finish)
+        return Effect.sync(() => {
+          done = true
+        })
       }),
     active: Effect.sync(() => new Set(activeSet)),
     inbox: () => Effect.succeed([]),
@@ -250,7 +265,12 @@ const makeFakeSessionService = (
     interrupt: (id: SessionSchema.ID) =>
       Effect.sync(() => {
         const found = records.get(id)
-        if (found) found.outcome = "interrupted"
+        if (!found) return
+        found.outcome = "interrupted"
+        found.pending = undefined
+        activeSet.delete(id)
+        found.onInterrupt?.()
+        found.onInterrupt = undefined
       }),
   } as unknown as Session.Interface
 
@@ -736,6 +756,68 @@ describe("task PR watch integration", () => {
           expect(harness.fakeSessions.prompts[1]!.text).toContain('<untrusted-review author="maintainer">')
           expect(harness.fakeSessions.prompts[1]!.text).toContain("Please add null guard")
 
+          // Polling again at the new head commit with the SAME review r2 still CHANGES_REQUESTED must NOT re-trigger.
+          const sha2 = yield* Effect.promise(() => gitOut(published.worktree!, "rev-parse", "HEAD"))
+          yield* Effect.promise(() =>
+            harness.gh.setState({
+              defaultView: {
+                state: "OPEN",
+                isDraft: false,
+                headRefOid: sha2,
+                baseRefName: "main",
+                statusCheckRollup: [],
+                reviews: [
+                  {
+                    id: "r2",
+                    author: { login: "maintainer" },
+                    authorAssociation: "MEMBER",
+                    state: "CHANGES_REQUESTED",
+                    body: "Please add null guard",
+                  },
+                ],
+              },
+            }),
+          )
+          yield* tasks.watchOnce({ force: true })
+          expect(promptCount).toBe(2)
+
+          // A NEW trusted review (r3) on sha2 DOES trigger a second fix round.
+          yield* Effect.promise(() =>
+            harness.gh.setState({
+              defaultView: {
+                state: "OPEN",
+                isDraft: false,
+                headRefOid: sha2,
+                baseRefName: "main",
+                statusCheckRollup: [],
+                reviews: [
+                  {
+                    id: "r2",
+                    author: { login: "maintainer" },
+                    authorAssociation: "MEMBER",
+                    state: "CHANGES_REQUESTED",
+                    body: "Please add null guard",
+                  },
+                  {
+                    id: "r3",
+                    author: { login: "owner" },
+                    authorAssociation: "OWNER",
+                    state: "CHANGES_REQUESTED",
+                    body: "Also handle undefined input",
+                  },
+                ],
+              },
+            }),
+          )
+          yield* tasks.watchOnce({ force: true })
+          yield* Effect.promise(() =>
+            waitFor(async () => {
+              const current = await Effect.runPromise(tasks.get(created.id))
+              return promptCount >= 3 && current.status === "done" ? current : undefined
+            }),
+          )
+          expect(harness.fakeSessions.prompts[2]!.text).toContain("Also handle undefined input")
+
           yield* Fiber.interrupt(runner)
         }).pipe(Effect.provide(harness.layer)),
       )
@@ -782,7 +864,7 @@ describe("task PR watch integration", () => {
                 reviews: [],
               },
               api: {
-                "repos/acme/widget/commits/main/check-runs": {
+                "repos/acme/widget/commits/main/check-runs?filter=latest&per_page=100": {
                   check_runs: [{ name: "nightly-flake", status: "completed", conclusion: "failure" }],
                 },
               },
@@ -918,7 +1000,6 @@ describe("task PR watch integration", () => {
 
           const { taskId, worktree, sha1 } = yield* Effect.gen(function* () {
             const tasks = yield* Task.Service
-            const db = (yield* Database.Service).db
             yield* tasks.configure({ autoPublish: true })
             const created = yield* tasks.create({ directory: repo.source, title: "Restart recovery task" })
             const runner = yield* Effect.forkScoped(tasks.run)
@@ -945,31 +1026,11 @@ describe("task PR watch integration", () => {
                 },
               }),
             )
-            // Persist the exact state right after watchOnce reads & enqueues before a fix runs.
-            const now = Date.now()
-            yield* db
-              .update(TaskTable)
-              .set({
-                status: "queued",
-                pr_watch: {
-                  phase: "fixing",
-                  rounds: 1,
-                  reacted: [`${headSha}:checks`],
-                  notedBaseFailures: [],
-                  errors: 0,
-                  nextPollAt: now + 60_000,
-                  lastHeadSha: headSha,
-                  trigger: {
-                    headSha,
-                    cause: "checks",
-                    failedChecks: [{ id: "99", name: "unit", kind: "check" }],
-                    reviews: [],
-                  },
-                },
-              })
-              .where(eq(TaskTable.id, created.id))
-              .run()
-              .pipe(Effect.orDie)
+            // Instance A reads the failing PR via real watchOnce (persisting phase: "fixing" + status: "queued")
+            // while runner is already stopped, simulating a server crash right between reading and fixing.
+            yield* tasks.watchOnce({ force: true })
+            const queued = yield* tasks.get(created.id)
+            expect(queued.status).toBe("queued")
             return { taskId: created.id, worktree: published.worktree!, sha1: headSha }
           }).pipe(Effect.scoped, Effect.provide(layerA))
 
@@ -1666,6 +1727,71 @@ describe("task PR watch integration", () => {
           expect((yield* tasks.comments(o.id)).some((c) => c.body.includes("Cannot safely fix flaky external test"))).toBe(
             true,
           )
+
+          yield* Fiber.interrupt(runner)
+        }).pipe(Effect.provide(harness.layer)),
+      )
+    }),
+  )
+
+  it.live("16. stopping an active PR fix leaves the task published with comment and needsAttention", () =>
+    Effect.gen(function* () {
+      let promptCount = 0
+      let releaseFix: (() => void) | undefined
+      const fixStarted = new Promise<void>((resolve) => {
+        releaseFix = resolve
+      })
+      const harness = yield* setupHarness({
+        onPrompt: async (event) => {
+          promptCount++
+          if (promptCount === 1) {
+            await fs.writeFile(path.join(event.directory, "stop.txt"), "v1\n")
+            event.setAssistantText("Initial")
+            return
+          }
+          releaseFix?.()
+          await new Promise<void>(() => {})
+        },
+      })
+
+      yield* withFakeGhEnv(harness.gh, () =>
+        Effect.gen(function* () {
+          const tasks = yield* Task.Service
+          harness.bindTasks(tasks)
+          yield* tasks.configure({ autoPublish: true })
+          const created = yield* tasks.create({ directory: harness.repo.source, title: "Stop PR fix test" })
+          const runner = yield* Effect.forkScoped(tasks.run)
+          yield* tasks.start(created.id, { run: "direct" })
+
+          const published = yield* Effect.promise(() =>
+            waitFor(async () => {
+              const current = await Effect.runPromise(tasks.get(created.id))
+              return current.status === "done" && current.pullRequest ? current : undefined
+            }),
+          )
+          const sha1 = yield* Effect.promise(() => gitOut(published.worktree!, "rev-parse", "HEAD"))
+          yield* Effect.promise(() =>
+            harness.gh.setState({
+              defaultView: {
+                state: "OPEN",
+                isDraft: false,
+                headRefOid: sha1,
+                baseRefName: "main",
+                statusCheckRollup: [
+                  { __typename: "CheckRun", databaseId: 44, name: "unit", status: "COMPLETED", conclusion: "FAILURE" },
+                ],
+                reviews: [],
+              },
+            }),
+          )
+          yield* tasks.watchOnce({ force: true })
+          yield* Effect.promise(() => fixStarted)
+
+          const stopped = yield* tasks.stop(created.id)
+          expect(stopped.status).toBe("done")
+          expect(stopped.pullRequest?.url).toBe(published.pullRequest?.url)
+          expect(stopped.pullRequest?.needsAttention).toBe(true)
+          expect((yield* tasks.comments(created.id)).some((c) => c.body.includes("stopped"))).toBe(true)
 
           yield* Fiber.interrupt(runner)
         }).pipe(Effect.provide(harness.layer)),

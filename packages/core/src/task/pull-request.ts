@@ -135,8 +135,20 @@ const GhBaseCheckRuns = Schema.Struct({
   ).pipe(Schema.optionalKey),
 })
 
+const GhBaseStatus = Schema.Struct({
+  statuses: Schema.NullOr(
+    Schema.Array(
+      Schema.Struct({
+        context: Schema.NullOr(Schema.String).pipe(Schema.optionalKey),
+        state: Schema.NullOr(Schema.String).pipe(Schema.optionalKey),
+      }),
+    ),
+  ).pipe(Schema.optionalKey),
+})
+
 const decodePrView = Schema.decodeUnknownOption(Schema.fromJsonString(GhPrView))
 const decodeBaseCheckRuns = Schema.decodeUnknownOption(Schema.fromJsonString(GhBaseCheckRuns))
+const decodeBaseStatus = Schema.decodeUnknownOption(Schema.fromJsonString(GhBaseStatus))
 
 const mapPrState = (state: string): Task.PullRequestState | undefined => {
   const upper = state.toUpperCase()
@@ -223,12 +235,13 @@ const tailUtf8 = (text: string, maxBytes: number): string => {
   return TRUNCATED_PREFIX + buf.subarray(start).toString("utf8")
 }
 
-const logArgsForCheck = (check: CheckRun): ReadonlyArray<string> | undefined => {
+const logArgsForCheck = (check: CheckRun, repoSlug?: string): ReadonlyArray<string> | undefined => {
   if (!check.url) return undefined
+  const repoArgs = repoSlug ? ["--repo", repoSlug] : []
   const job = check.url.match(GITHUB_JOB_URL)
-  if (job) return ["run", "view", "--job", job[2]!, "--log-failed"]
+  if (job) return ["run", "view", "--job", job[2]!, "--log-failed", ...repoArgs]
   const run = check.url.match(GITHUB_RUN_URL)
-  if (run) return ["run", "view", run[1]!, "--log-failed"]
+  if (run) return ["run", "view", run[1]!, "--log-failed", ...repoArgs]
   return undefined
 }
 
@@ -269,11 +282,13 @@ export const githubReader = (exec: Exec): Reader => ({
 
   failureLogs: (ref, checks, maxBytes = DEFAULT_MAX_LOG_BYTES) =>
     Effect.gen(function* () {
+      const parsed = parseGithubPullUrl(ref.url)
+      const repoSlug = parsed ? `${parsed.owner}/${parsed.repo}` : undefined
       const logs: Array<FailureLog> = []
       let remaining = maxBytes
       for (const check of checks) {
         if (check.state !== "failing" || remaining <= 0) continue
-        const args = logArgsForCheck(check)
+        const args = logArgsForCheck(check, repoSlug)
         if (!args) continue
         const output = yield* exec(ref.directory, "gh", args).pipe(Effect.option)
         if (Option.isNone(output) || !output.value) continue
@@ -290,18 +305,35 @@ export const githubReader = (exec: Exec): Reader => ({
     Effect.gen(function* () {
       const parsed = parseGithubPullUrl(ref.url)
       if (!parsed) return new Set<string>()
-      const raw = yield* exec(ref.directory, "gh", [
-        "api",
-        `repos/${parsed.owner}/${parsed.repo}/commits/${encodeURIComponent(baseBranch)}/check-runs`,
-      ]).pipe(Effect.option)
-      if (Option.isNone(raw)) return new Set<string>()
-      const decoded = decodeBaseCheckRuns(raw.value)
-      if (Option.isNone(decoded)) return new Set<string>()
+      const encodedBase = encodeURIComponent(baseBranch)
       const failing = new Set<string>()
-      for (const run of decoded.value.check_runs ?? []) {
-        const name = run.name?.trim()
-        if (!name) continue
-        if (mapCheckRunState(run.status, run.conclusion) === "failing") failing.add(name)
+      const rawRuns = yield* exec(ref.directory, "gh", [
+        "api",
+        `repos/${parsed.owner}/${parsed.repo}/commits/${encodedBase}/check-runs?filter=latest&per_page=100`,
+      ]).pipe(Effect.option)
+      if (Option.isSome(rawRuns)) {
+        const decoded = decodeBaseCheckRuns(rawRuns.value)
+        if (Option.isSome(decoded)) {
+          for (const run of decoded.value.check_runs ?? []) {
+            const name = run.name?.trim()
+            if (!name) continue
+            if (mapCheckRunState(run.status, run.conclusion) === "failing") failing.add(name)
+          }
+        }
+      }
+      const rawStatus = yield* exec(ref.directory, "gh", [
+        "api",
+        `repos/${parsed.owner}/${parsed.repo}/commits/${encodedBase}/status`,
+      ]).pipe(Effect.option)
+      if (Option.isSome(rawStatus)) {
+        const decoded = decodeBaseStatus(rawStatus.value)
+        if (Option.isSome(decoded)) {
+          for (const status of decoded.value.statuses ?? []) {
+            const name = status.context?.trim()
+            if (!name) continue
+            if (mapStatusContextState(status.state) === "failing") failing.add(name)
+          }
+        }
       }
       return failing
     }),

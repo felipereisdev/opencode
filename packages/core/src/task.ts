@@ -1,7 +1,7 @@
 export * as Task from "./task.js"
 
 import fs from "fs/promises"
-import { asc, count, eq, inArray, isNotNull } from "drizzle-orm"
+import { and, asc, count, eq, inArray, isNotNull } from "drizzle-orm"
 import {
   Clock,
   Context,
@@ -1040,7 +1040,7 @@ const layer = Layer.effect(
 
     const syncBranchForFix = (
       task: Info,
-    ): Effect.Effect<{ readonly reason: "worktree_gone" | "diverged"; readonly detail: string } | undefined> =>
+    ): Effect.Effect<{ readonly reason: "worktree_gone" | "diverged" | "fix_failed"; readonly detail: string } | undefined> =>
       Effect.gen(function* () {
         if (!task.worktree || !task.branch || !(yield* worktreeExists(task.worktree))) {
           return {
@@ -1055,11 +1055,29 @@ const layer = Layer.effect(
             detail: "Stopped fixing the pull request because the task's worktree is no longer a git worktree.",
           }
         }
+        const currentBranch = yield* exec(task.worktree, "git", ["rev-parse", "--abbrev-ref", "HEAD"]).pipe(
+          Effect.option,
+        )
+        if (Option.isNone(currentBranch) || currentBranch.value !== task.branch) {
+          return {
+            reason: "diverged" as const,
+            detail: `Stopped fixing the pull request because the worktree is on \`${Option.getOrElse(currentBranch, () => "unknown")}\` instead of \`${task.branch}\`.`,
+          }
+        }
         const remote = yield* exec(task.worktree, "git", ["remote", "get-url", "origin"]).pipe(Effect.option)
         if (Option.isNone(remote)) return undefined
-        const fetched = yield* exec(task.worktree, "git", ["fetch", "origin", task.branch]).pipe(Effect.option)
-        if (Option.isNone(fetched)) return undefined
         const remoteRef = `refs/remotes/origin/${task.branch}`
+        const fetched = yield* exec(task.worktree, "git", [
+          "fetch",
+          "origin",
+          `+refs/heads/${task.branch}:${remoteRef}`,
+        ]).pipe(Effect.result)
+        if (Result.isFailure(fetched)) {
+          return {
+            reason: "fix_failed" as const,
+            detail: `Could not fetch \`origin/${task.branch}\` before fixing the pull request: ${fetched.failure.message}`,
+          }
+        }
         const hasRemote = yield* exec(task.worktree, "git", ["rev-parse", "--verify", remoteRef]).pipe(Effect.option)
         if (Option.isNone(hasRemote)) return undefined
         const ff = yield* exec(task.worktree, "git", ["merge", "--ff-only", remoteRef]).pipe(Effect.option)
@@ -1207,6 +1225,17 @@ const layer = Layer.effect(
         )
         return
       }
+      const currentBranch = yield* exec(task.worktree, "git", ["rev-parse", "--abbrev-ref", "HEAD"]).pipe(
+        Effect.option,
+      )
+      if (Option.isNone(currentBranch) || currentBranch.value !== task.branch) {
+        yield* failFix(
+          id,
+          "diverged",
+          `Stopped fixing the pull request because the worktree is on \`${Option.getOrElse(currentBranch, () => "unknown")}\` instead of \`${task.branch}\`.`,
+        )
+        return
+      }
       const committed = yield* Effect.gen(function* () {
         yield* exec(task.worktree!, "git", ["add", "-A"])
         const staged = yield* exec(task.worktree!, "git", ["status", "--porcelain"])
@@ -1218,7 +1247,12 @@ const layer = Layer.effect(
       }
       const remote = yield* exec(task.worktree, "git", ["remote", "get-url", "origin"]).pipe(Effect.option)
       if (Option.isSome(remote)) {
-        const fetched = yield* exec(task.worktree, "git", ["fetch", "origin", task.branch]).pipe(Effect.result)
+        const remoteRef = `refs/remotes/origin/${task.branch}`
+        const fetched = yield* exec(task.worktree, "git", [
+          "fetch",
+          "origin",
+          `+refs/heads/${task.branch}:${remoteRef}`,
+        ]).pipe(Effect.result)
         if (Result.isFailure(fetched)) {
           yield* failFix(
             id,
@@ -1227,7 +1261,6 @@ const layer = Layer.effect(
           )
           return
         }
-        const remoteRef = `refs/remotes/origin/${task.branch}`
         const hasRemote = yield* exec(task.worktree, "git", ["rev-parse", "--verify", remoteRef]).pipe(Effect.option)
         if (Option.isSome(hasRemote)) {
           const isAncestor = yield* exec(task.worktree, "git", ["merge-base", "--is-ancestor", remoteRef, "HEAD"]).pipe(
@@ -1311,7 +1344,7 @@ const layer = Layer.effect(
         (yield* sessions.messages({ sessionID, limit: 1 }).pipe(Effect.orElseSucceed(() => []))).length === 0
       const prFixInitial = Boolean(fixing && !fixing.trigger.prompted)
       const opening = TaskOrchestration.opening(task, fresh, prFixInitial ? undefined : reason, prFixInitial)
-      const sizing = opening.kind === "kickoff" ? yield* size(task) : task.sizing
+      const sizing = !fixing && opening.kind === "kickoff" ? yield* size(task) : task.sizing
       task = yield* patch(id, (now) => {
         if (fixing) return { status: "running", error: null, ...TaskOrchestration.startPrFix(now) }
         const stage = now.stage ?? "plan"
@@ -1346,7 +1379,7 @@ const layer = Layer.effect(
       yield* sessions.switchAgent({ sessionID, agent: ORCHESTRATOR }).pipe(Effect.orDie)
       const model = yield* modelFor(task, "orchestrator")
       if (model) yield* sessions.switchModel({ sessionID, model }).pipe(Effect.orDie)
-      const files = opening.kind === "kickoff" ? yield* promptFiles(ctx.attachments) : []
+      const files = !fixing && opening.kind === "kickoff" ? yield* promptFiles(ctx.attachments) : []
       yield* sessions
         .prompt({
           sessionID,
@@ -1940,15 +1973,15 @@ const layer = Layer.effect(
       const readResult = yield* reader.read(ref).pipe(Effect.result)
       const polledAt = yield* Clock.currentTimeMillis
       if (Result.isFailure(readResult)) {
-        const failed = TaskPrWatch.step(watch, {
-          type: "poll_failed",
-          now: polledAt,
-          error: readResult.failure.message,
-        })
         yield* writes.withPermit(
           Effect.gen(function* () {
             const fresh = yield* row(entry.id)
             if (!fresh || fresh.status !== "done" || !fresh.pr_watch || fresh.pr_watch.phase !== watch.phase) return
+            const failed = TaskPrWatch.step(fresh.pr_watch, {
+              type: "poll_failed",
+              now: polledAt,
+              error: readResult.failure.message,
+            })
             yield* db
               .update(TaskTable)
               .set({ pr_watch: failed.state, time_updated: polledAt })
@@ -2008,7 +2041,7 @@ const layer = Layer.effect(
       const rows = yield* db
         .select()
         .from(TaskTable)
-        .where(isNotNull(TaskTable.pr_watch))
+        .where(and(eq(TaskTable.status, "done"), isNotNull(TaskTable.pr_watch)))
         .orderBy(asc(TaskTable.time_updated))
         .all()
         .pipe(Effect.orDie)

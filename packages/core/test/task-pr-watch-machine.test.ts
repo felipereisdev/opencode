@@ -67,12 +67,12 @@ describe("TaskPrWatch.trustedChangeRequests", () => {
       review("bob", "approved", { body: "lgtm now" }),
       review("carol", "changes_requested", { body: "rename var" }),
       review("carol", "dismissed", { body: "" }),
-      review("dave", "changes_requested", { body: "old" }),
-      review("dave", "changes_requested", { body: "updated feedback" }),
+      review("dave", "changes_requested", { id: "rev_dave_old", body: "old" }),
+      review("dave", "changes_requested", { id: "rev_dave_new", body: "updated feedback" }),
     ]
     expect(TaskPrWatch.trustedChangeRequests(reviews)).toEqual([
-      { author: "alice", body: "first request" },
-      { author: "dave", body: "updated feedback" },
+      { id: "rev_alice_changes_requested", author: "alice", body: "first request" },
+      { id: "rev_dave_new", author: "dave", body: "updated feedback" },
     ])
   })
 })
@@ -150,10 +150,63 @@ describe("TaskPrWatch.step", () => {
     })
     expect(next.state.phase).toBe("fixing")
     if (next.state.phase === "fixing") {
-      expect(next.state.reacted).toEqual(["sha1:checks", "sha1:changes_requested"])
+      expect(next.state.reacted).toEqual(["sha1:checks", "review:rev_alice_changes_requested"])
       expect(next.state.trigger.cause).toBe("both")
       expect(next.state.trigger.failedChecks.map((entry) => entry.name)).toEqual(["unit"])
-      expect(next.state.trigger.reviews).toEqual([{ author: "alice", body: "Add a test" }])
+      expect(next.state.trigger.reviews).toEqual([
+        { id: "rev_alice_changes_requested", author: "alice", body: "Add a test" },
+      ])
+    }
+  })
+
+  test("does not re-trigger on the same changes_requested review after fix commit, but reacts to a new review", () => {
+    const first = TaskPrWatch.step(TaskPrWatch.initial(0), {
+      type: "polled",
+      now: 60_000,
+      snapshot: snap({
+        headSha: "sha1",
+        reviews: [review("alice", "changes_requested", { id: "r1", body: "Rename helper" })],
+      }),
+      baseFailingChecks: new Set(),
+    })
+    expect(first.state.phase).toBe("fixing")
+    const pushed = TaskPrWatch.step(first.state, {
+      type: "fix_pushed",
+      now: 80_000,
+      newHeadSha: "sha2",
+    })
+    expect(pushed.state.phase).toBe("watching")
+
+    // On GitHub, r1 remains CHANGES_REQUESTED after sha2 is pushed: must NOT re-trigger.
+    const sameReviewNewSha = TaskPrWatch.step(pushed.state, {
+      type: "polled",
+      now: 140_000,
+      snapshot: snap({
+        headSha: "sha2",
+        reviews: [review("alice", "changes_requested", { id: "r1", body: "Rename helper" })],
+      }),
+      baseFailingChecks: new Set(),
+    })
+    expect(sameReviewNewSha.state.phase).toBe("watching")
+    expect(sameReviewNewSha.actions.some((action) => action.type === "enqueue_fix")).toBe(false)
+
+    // A brand-new review (r2) on sha2 DOES trigger a new round.
+    const newReview = TaskPrWatch.step(sameReviewNewSha.state, {
+      type: "polled",
+      now: 200_000,
+      snapshot: snap({
+        headSha: "sha2",
+        reviews: [
+          review("alice", "changes_requested", { id: "r1", body: "Rename helper" }),
+          review("bob", "changes_requested", { id: "r2", body: "Handle empty array" }),
+        ],
+      }),
+      baseFailingChecks: new Set(),
+    })
+    expect(newReview.state.phase).toBe("fixing")
+    if (newReview.state.phase === "fixing") {
+      expect(newReview.state.rounds).toBe(2)
+      expect(newReview.state.trigger.reviews).toEqual([{ id: "r2", author: "bob", body: "Handle empty array" }])
     }
   })
 
@@ -287,6 +340,16 @@ describe("TaskPrWatch.step", () => {
     expect(green.state.phase).toBe("stopped")
     const greenUpdate = green.actions.find((action) => action.type === "update_pr")
     expect(greenUpdate?.type === "update_pr" ? greenUpdate.patch.needsAttention : undefined).toBe(false)
+
+    // While stopped, if only a base-branch check fails, needsAttention also clears.
+    const baseOnly = TaskPrWatch.step(fifth.state, {
+      type: "polled",
+      now: 650_000,
+      snapshot: snap({ headSha: "sha6", checks: [check("flaky-base", "failing")], reviews: [] }),
+      baseFailingChecks: new Set(["flaky-base"]),
+    })
+    const baseUpdate = baseOnly.actions.find((action) => action.type === "update_pr")
+    expect(baseUpdate?.type === "update_pr" ? baseUpdate.patch.needsAttention : undefined).toBe(false)
   })
 
   test("transitions to settled on merged or closed from any active phase", () => {
@@ -591,9 +654,9 @@ describe("PullRequestHost.githubReader", () => {
       ),
     )
     expect(calls).toEqual([
-      ["run", "view", "--job", "101", "--log-failed"],
-      ["run", "view", "--job", "202", "--log-failed"],
-      ["run", "view", "303", "--log-failed"],
+      ["run", "view", "--job", "101", "--log-failed", "--repo", "acme/widget"],
+      ["run", "view", "--job", "202", "--log-failed", "--repo", "acme/widget"],
+      ["run", "view", "303", "--log-failed", "--repo", "acme/widget"],
     ])
     expect(logs.length).toBe(2)
     expect(logs[0]?.name).toBe("job-check")
@@ -625,9 +688,21 @@ describe("PullRequestHost.githubReader", () => {
     expect(cappedLogs[0]!.log.endsWith("END")).toBe(true)
   })
 
-  test("extracts base branch failing check-runs and falls back to empty set on error", async () => {
+  test("extracts base branch failing check-runs (filter=latest) and commit statuses, falling back to empty set on error", async () => {
+    const calls: Array<ReadonlyArray<string>> = []
     const reader = PullRequestHost.githubReader((_cwd, _cmd, args) => {
+      calls.push(args)
       if (args[1]?.includes("fail")) return Effect.fail({ message: "api error" })
+      if (args[1]?.endsWith("/status")) {
+        return Effect.succeed(
+          JSON.stringify({
+            statuses: [
+              { context: "ci/buildkite", state: "error" },
+              { context: "ci/ok", state: "success" },
+            ],
+          }),
+        )
+      }
       return Effect.succeed(
         JSON.stringify({
           check_runs: [
@@ -643,7 +718,11 @@ describe("PullRequestHost.githubReader", () => {
     const failing = await Effect.runPromise(
       reader.baseFailingChecks({ url: "https://github.com/acme/widget/pull/42", directory: "/repo" }, "main"),
     )
-    expect([...failing].sort()).toEqual(["flaky", "timed"])
+    expect(calls).toEqual([
+      ["api", "repos/acme/widget/commits/main/check-runs?filter=latest&per_page=100"],
+      ["api", "repos/acme/widget/commits/main/status"],
+    ])
+    expect([...failing].sort()).toEqual(["ci/buildkite", "flaky", "timed"])
 
     const empty = await Effect.runPromise(
       reader.baseFailingChecks({ url: "https://github.com/acme/widget/pull/42", directory: "/repo" }, "fail/branch"),

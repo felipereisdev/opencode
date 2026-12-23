@@ -252,8 +252,8 @@ export type Opening =
  * feedback, the approval once the person approved the plan, otherwise a resume with the reason the run stopped.
  */
 export const opening = (task: Task.Info, fresh: boolean, reason: string | undefined, prFix = false): Opening => {
-  if (fresh) return { kind: "kickoff" }
   if (prFix && reason === undefined) return { kind: "pr_fix" }
+  if (fresh) return { kind: "kickoff" }
   if (reason === undefined && task.stages.plan === "succeeded" && task.stages.implement === "pending")
     return { kind: "approved" }
   return { kind: "resume", reason: reason ?? "the task was queued again" }

@@ -17,6 +17,7 @@ export interface FailedCheckRef {
 }
 
 export interface ReviewFeedback {
+  readonly id: string
   readonly author: string
   readonly body: string
 }
@@ -104,7 +105,7 @@ export const trustedChangeRequests = (
   }
   return [...decisive.values()]
     .filter((review) => review.state === "changes_requested")
-    .map((review) => ({ author: review.author, body: review.body }))
+    .map((review) => ({ id: review.id, author: review.author, body: review.body }))
 }
 
 export const step = (
@@ -185,7 +186,10 @@ export const step = (
   if (state.phase === "fixing") return { state, actions: [] }
 
   if (state.phase === "stopped") {
-    const clean = (checksStatus === "passing" || checksStatus === "none") && !changesRequested
+    const settled = checksStatus !== "pending"
+    const failing = settled ? event.snapshot.checks.filter((check) => check.state === "failing") : []
+    const actionable = failing.filter((check) => !event.baseFailingChecks.has(check.name))
+    const clean = settled && actionable.length === 0 && !changesRequested
     return {
       state: {
         ...state,
@@ -224,9 +228,11 @@ export const step = (
     newBaseFailures.length > 0 ? [{ type: "comment", body: baseFailureComment(newBaseFailures) }] : []
 
   const checksKey = `${event.snapshot.headSha}:checks`
-  const reviewsKey = `${event.snapshot.headSha}:changes_requested`
   const needChecks = actionable.length > 0 && !state.reacted.includes(checksKey)
-  const needReviews = trustedReviews.length > 0 && !state.reacted.includes(reviewsKey)
+  // Deduplicate reviews by review ID so pushing a fix commit does not re-trigger on the same un-dismissed review,
+  // while a new review submitted on the same commit still triggers a reaction.
+  const unreactedReviews = trustedReviews.filter((review) => !state.reacted.includes(`review:${review.id}`))
+  const needReviews = unreactedReviews.length > 0
 
   if (!needChecks && !needReviews) {
     const clearAttention = actionable.length === 0 && !changesRequested
@@ -299,9 +305,13 @@ export const step = (
           ...(check.kind ? { kind: check.kind } : {}),
         }))
       : [],
-    reviews: needReviews ? trustedReviews : [],
+    reviews: needReviews ? unreactedReviews : [],
   }
-  const reacted = [...state.reacted, ...(needChecks ? [checksKey] : []), ...(needReviews ? [reviewsKey] : [])]
+  const reacted = [
+    ...state.reacted,
+    ...(needChecks ? [checksKey] : []),
+    ...unreactedReviews.map((review) => `review:${review.id}`),
+  ]
 
   return {
     state: {
