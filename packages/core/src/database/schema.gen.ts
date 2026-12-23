@@ -461,6 +461,7 @@ const schema: Omit<DatabaseMigration.Imperative, "id"> = {
           \`branch\` text,
           \`base\` text,
           \`pull_request\` text,
+          \`pr_watch\` text,
           \`error\` text,
           \`describe\` text,
           \`sizing\` text,

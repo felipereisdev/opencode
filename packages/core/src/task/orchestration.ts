@@ -205,6 +205,21 @@ export const afterFinish = (task: Task.Info): Change => ({
   stages: { ...task.stages, qa: "succeeded" },
 })
 
+/** Resumes the task in QA stage to fix pull request feedback on an already-open PR. */
+export const startPrFix = (task: Task.Info): Change => ({
+  stage: "qa",
+  stages: { ...task.stages, qa: "running" },
+})
+
+/** Ends an aborted pull request fix without marking the task's completed stages as failed. */
+export const abortPrFix = (task: Task.Info): Change => ({
+  stage: null,
+  stages: {
+    ...task.stages,
+    qa: task.stages.qa === "running" || task.stages.qa === "failed" ? "succeeded" : task.stages.qa,
+  },
+})
+
 /** The task failed: its running stage and its subtask in progress fail with it. */
 export const failed = (task: Task.Info): Change => ({
   stages: task.stage ? { ...task.stages, [task.stage]: "failed" } : task.stages,
@@ -229,14 +244,16 @@ export const afterTurn = (status: Task.Status): "publish" | "done" | "stopped" =
 export type Opening =
   | { readonly kind: "kickoff" }
   | { readonly kind: "approved" }
+  | { readonly kind: "pr_fix" }
   | { readonly kind: "resume"; readonly reason: string }
 
 /**
- * The message a run opens with: the brief for a Session that has not started, the approval once the person approved
- * the plan, otherwise a resume with the reason the run stopped.
+ * The message a run opens with: the brief for a Session that has not started, a pull request fix when resumed for PR
+ * feedback, the approval once the person approved the plan, otherwise a resume with the reason the run stopped.
  */
-export const opening = (task: Task.Info, fresh: boolean, reason: string | undefined): Opening => {
+export const opening = (task: Task.Info, fresh: boolean, reason: string | undefined, prFix = false): Opening => {
   if (fresh) return { kind: "kickoff" }
+  if (prFix && reason === undefined) return { kind: "pr_fix" }
   if (reason === undefined && task.stages.plan === "succeeded" && task.stages.implement === "pending")
     return { kind: "approved" }
   return { kind: "resume", reason: reason ?? "the task was queued again" }

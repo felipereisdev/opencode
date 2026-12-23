@@ -1,8 +1,8 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "17151b56-573d-48a6-a279-9898769f2fcb",
-  "prevIds": ["ad00c998-91c1-4dc6-a589-1ab4eacb274d"],
+  "id": "f996c915-2f0c-4040-81a8-51cca8e59d29",
+  "prevIds": ["17151b56-573d-48a6-a279-9898769f2fcb"],
   "ddl": [
     {
       "name": "account_state",
@@ -3087,6 +3087,16 @@
       "default": null,
       "generated": null,
       "name": "pull_request",
+      "entityType": "columns",
+      "table": "task"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "pr_watch",
       "entityType": "columns",
       "table": "task"
     },

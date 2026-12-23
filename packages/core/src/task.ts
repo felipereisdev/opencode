@@ -1,5 +1,6 @@
 export * as Task from "./task.js"
 
+import fs from "fs/promises"
 import { asc, count, eq, inArray, isNotNull } from "drizzle-orm"
 import {
   Clock,
@@ -41,6 +42,8 @@ import {
   ProjectSettings,
   ProjectSettingsInput,
   PullRequest,
+  PullRequestChecks,
+  PullRequestState,
   Run,
   Settings,
   SettingsInput,
@@ -69,7 +72,15 @@ import { SessionTurn } from "./session/turn.js"
 import { Jev } from "./task/jev.js"
 import { TaskOrchestration } from "./task/orchestration.js"
 import * as Prompts from "./task/prompts.js"
-import { type Autopilot, TaskAttachmentTable, TaskCommentTable, TaskTable } from "./task/sql.js"
+import { TaskPrWatch } from "./task/pr-watch.js"
+import { PullRequestHost } from "./task/pull-request.js"
+import {
+  type Autopilot,
+  type StoredPullRequest,
+  TaskAttachmentTable,
+  TaskCommentTable,
+  TaskTable,
+} from "./task/sql.js"
 import { Wiki } from "./wiki.js"
 import { WikiAgent } from "./wiki/agent.js"
 import { Worktree } from "./worktree.js"
@@ -90,6 +101,8 @@ export {
   ProjectSettings,
   ProjectSettingsInput,
   PullRequest,
+  PullRequestChecks,
+  PullRequestState,
   Run,
   Settings,
   SettingsInput,
@@ -155,6 +168,8 @@ export interface Interface {
   ) => Effect.Effect<ProjectSettings, InvalidError>
   /** Runs queued tasks until the server stops. */
   readonly run: Effect.Effect<void>
+  /** Polls watched pull requests once, reacting to settled checks, trusted reviews, merges and closures. */
+  readonly watchOnce: (options?: { readonly force?: boolean }) => Effect.Effect<void>
   readonly orchestration: Orchestration
 }
 
@@ -233,6 +248,7 @@ export class Service extends Context.Service<Service, Interface>()("@opencode/Ta
 /** Tasks that run at the same time. Each one holds a Session busy for minutes. */
 const CONCURRENCY = 2
 const POLL = "2 seconds"
+const WATCH_TICK = "10 seconds"
 /**
  * How long a task waits before each automatic retry after a failure nobody chose: a provider error or usage limit, a
  * role that broke off, a push that failed. After the last one it fails and waits for the person.
@@ -251,6 +267,33 @@ type Row = typeof TaskTable.$inferSelect
 
 type Counts = { readonly comments: number; readonly attachments: number }
 
+const toPullRequest = (pr: StoredPullRequest | null): PullRequest | undefined => {
+  if (!pr) return undefined
+  return {
+    url: pr.url,
+    ...(pr.number !== undefined ? { number: pr.number } : {}),
+    ...(pr.draft !== undefined ? { draft: pr.draft } : {}),
+    ...(pr.state !== undefined ? { state: pr.state } : {}),
+    ...(pr.checks !== undefined ? { checks: pr.checks } : {}),
+    ...(pr.changesRequested !== undefined ? { changesRequested: pr.changesRequested } : {}),
+    ...(pr.checkedAt !== undefined ? { checkedAt: DateTime.makeUnsafe(pr.checkedAt) } : {}),
+    ...(pr.needsAttention !== undefined ? { needsAttention: pr.needsAttention } : {}),
+  }
+}
+
+const mergePullRequest = (
+  current: StoredPullRequest,
+  update: TaskPrWatch.PullRequestPatch,
+): StoredPullRequest => ({
+  ...current,
+  ...(update.state !== undefined ? { state: update.state } : {}),
+  ...(update.draft !== undefined ? { draft: update.draft } : {}),
+  ...(update.checks !== undefined ? { checks: update.checks } : {}),
+  ...(update.changesRequested !== undefined ? { changesRequested: update.changesRequested } : {}),
+  ...(update.checkedAt !== undefined ? { checkedAt: update.checkedAt } : {}),
+  ...(update.needsAttention !== undefined ? { needsAttention: update.needsAttention } : {}),
+})
+
 const toInfo = (row: Row, counts: Counts = { comments: 0, attachments: 0 }): Info => ({
   id: row.id,
   projectID: row.project_id,
@@ -266,7 +309,7 @@ const toInfo = (row: Row, counts: Counts = { comments: 0, attachments: 0 }): Inf
   worktree: row.worktree ?? undefined,
   branch: row.branch ?? undefined,
   base: row.base ?? undefined,
-  pullRequest: row.pull_request ?? undefined,
+  pullRequest: toPullRequest(row.pull_request),
   error: row.error ?? undefined,
   describe: row.describe ?? undefined,
   sizing: row.sizing ?? undefined,
@@ -513,7 +556,7 @@ const layer = Layer.effect(
         }),
       )
 
-    const exec = (cwd: string, command: string, args: string[]) =>
+    const exec = (cwd: string, command: string, args: ReadonlyArray<string>) =>
       processes.run(ChildProcess.make(command, args, { cwd, extendEnv: true, stdin: "ignore" })).pipe(
         Effect.mapError((error) => new InvalidError({ reason: `${command} failed to start: ${error.message}` })),
         Effect.flatMap((result) => {
@@ -757,13 +800,14 @@ const layer = Layer.effect(
       Effect.map(modelsFor(task.projectID), (models) => stageModel(models, "implement", task.model))
 
     /** Whether a dependency's pull request was merged, so its work is on the base branch. Unknown counts as open. */
-    const merged = (dep: Info) =>
-      dep.pullRequest
-        ? exec(dep.directory, "gh", ["pr", "view", dep.pullRequest.url, "--json", "state", "--jq", ".state"]).pipe(
-            Effect.map((state) => state === "MERGED"),
-            Effect.orElseSucceed(() => false),
-          )
-        : Effect.succeed(false)
+    const merged = (dep: Info) => {
+      if (dep.pullRequest?.state === "merged") return Effect.succeed(true)
+      if (!dep.pullRequest) return Effect.succeed(false)
+      return exec(dep.directory, "gh", ["pr", "view", dep.pullRequest.url, "--json", "state", "--jq", ".state"]).pipe(
+        Effect.map((state) => state === "MERGED"),
+        Effect.orElseSucceed(() => false),
+      )
+    }
 
     /**
      * Where the task's branch starts and which branch its pull request targets. Without dependencies, the project
@@ -959,6 +1003,289 @@ const layer = Layer.effect(
       return { decided, detail: verdict?.detail ?? "" }
     })
 
+    // Pull request watch -----------------------------------------------------------------------------------
+
+    const prWatchEnabled = (task: Info) =>
+      Flag.enabled("task_pr_watch").pipe(
+        Effect.provide(locations.get(LocationServiceMap.canonical({ directory: AbsolutePath.make(task.directory) }))),
+        Effect.catchCause((cause) =>
+          Effect.logWarning("could not read the task_pr_watch flag", { taskID: task.id, cause }).pipe(Effect.as(false)),
+        ),
+      )
+
+    const initialPullRequest = (task: Info, link: string, number: number, draft: boolean) =>
+      Effect.gen(function* () {
+        const base: StoredPullRequest = {
+          url: link,
+          ...(Number.isFinite(number) ? { number } : {}),
+          ...(draft ? { draft } : {}),
+        }
+        const enabled = yield* prWatchEnabled(task)
+        const reader = enabled ? PullRequestHost.readerFor(link, exec) : undefined
+        if (!reader) return { pull_request: base, pr_watch: null }
+        const now = yield* Clock.currentTimeMillis
+        return {
+          pull_request: { ...base, state: "open" as const },
+          pr_watch: TaskPrWatch.initial(now),
+        }
+      })
+
+    const worktreeExists = (dir: string | undefined) =>
+      dir
+        ? Effect.tryPromise(() => fs.stat(dir)).pipe(
+            Effect.map((stat) => stat.isDirectory()),
+            Effect.orElseSucceed(() => false),
+          )
+        : Effect.succeed(false)
+
+    const syncBranchForFix = (
+      task: Info,
+    ): Effect.Effect<{ readonly reason: "worktree_gone" | "diverged"; readonly detail: string } | undefined> =>
+      Effect.gen(function* () {
+        if (!task.worktree || !task.branch || !(yield* worktreeExists(task.worktree))) {
+          return {
+            reason: "worktree_gone" as const,
+            detail: "Stopped fixing the pull request because the task's worktree is no longer on disk.",
+          }
+        }
+        const inTree = yield* exec(task.worktree, "git", ["rev-parse", "--is-inside-work-tree"]).pipe(Effect.option)
+        if (Option.isNone(inTree)) {
+          return {
+            reason: "worktree_gone" as const,
+            detail: "Stopped fixing the pull request because the task's worktree is no longer a git worktree.",
+          }
+        }
+        const remote = yield* exec(task.worktree, "git", ["remote", "get-url", "origin"]).pipe(Effect.option)
+        if (Option.isNone(remote)) return undefined
+        const fetched = yield* exec(task.worktree, "git", ["fetch", "origin", task.branch]).pipe(Effect.option)
+        if (Option.isNone(fetched)) return undefined
+        const remoteRef = `refs/remotes/origin/${task.branch}`
+        const hasRemote = yield* exec(task.worktree, "git", ["rev-parse", "--verify", remoteRef]).pipe(Effect.option)
+        if (Option.isNone(hasRemote)) return undefined
+        const ff = yield* exec(task.worktree, "git", ["merge", "--ff-only", remoteRef]).pipe(Effect.option)
+        if (Option.isNone(ff)) {
+          return {
+            reason: "diverged" as const,
+            detail: `Stopped fixing the pull request because branch \`${task.branch}\` has diverged from \`origin/${task.branch}\` and cannot be fast-forwarded.`,
+          }
+        }
+        return undefined
+      })
+
+    const failFix = Effect.fn("Task.failFix")(function* (
+      id: ID,
+      reason: Exclude<TaskPrWatch.StopReason, "max_rounds">,
+      detail: string,
+    ) {
+      const now = yield* Clock.currentTimeMillis
+      const actions = yield* writes.withPermit(
+        Effect.gen(function* () {
+          const found = yield* row(id)
+          if (!found) return [] as ReadonlyArray<TaskPrWatch.Action>
+          const task = toInfo(found, (yield* counts([id]))(id))
+          const currentWatch = found.pr_watch
+          const stepped =
+            currentWatch?.phase === "fixing"
+              ? TaskPrWatch.step(currentWatch, { type: "fix_failed", now, reason, detail })
+              : {
+                  state: currentWatch
+                    ? currentWatch.phase === "settled"
+                      ? currentWatch
+                      : {
+                          ...currentWatch,
+                          phase: "stopped" as const,
+                          reason,
+                          attentionCommented: true,
+                          errors: 0,
+                          nextPollAt: now + TaskPrWatch.POLL_INTERVAL_MS,
+                        }
+                    : null,
+                  actions: [
+                    { type: "update_pr" as const, patch: { needsAttention: true } },
+                    { type: "comment" as const, body: detail },
+                  ],
+                }
+          let nextPr = found.pull_request
+          for (const action of stepped.actions) {
+            if (action.type === "update_pr" && nextPr) nextPr = mergePullRequest(nextPr, action.patch)
+          }
+          yield* db
+            .update(TaskTable)
+            .set({
+              status: "done",
+              error: null,
+              ...TaskOrchestration.abortPrFix(task),
+              pr_watch: stepped.state,
+              pull_request: nextPr,
+              time_updated: now,
+            })
+            .where(eq(TaskTable.id, id))
+            .run()
+            .pipe(Effect.orDie)
+          return stepped.actions
+        }),
+      )
+      for (const action of actions) {
+        if (action.type === "comment") yield* agentNote(id, action.body)
+      }
+      return yield* get(id)
+    })
+
+    const fetchFailureLogs = (task: Info, trigger: TaskPrWatch.FixTrigger) =>
+      Effect.gen(function* () {
+        if (trigger.failedChecks.length === 0 || !task.pullRequest)
+          return [] as ReadonlyArray<PullRequestHost.FailureLog>
+        const reader = PullRequestHost.readerFor(task.pullRequest.url, exec)
+        if (!reader) return [] as ReadonlyArray<PullRequestHost.FailureLog>
+        const checks: ReadonlyArray<PullRequestHost.CheckRun> = trigger.failedChecks.map((check) => ({
+          id: check.id,
+          name: check.name,
+          state: "failing" as const,
+          ...(check.url ? { url: check.url } : {}),
+          ...(check.kind ? { kind: check.kind } : {}),
+        }))
+        return yield* reader
+          .failureLogs(
+            { url: task.pullRequest.url, directory: task.worktree ?? task.directory, base: task.base },
+            checks,
+          )
+          .pipe(Effect.orElseSucceed((): ReadonlyArray<PullRequestHost.FailureLog> => []))
+      })
+
+    const prFixPromptInput = (task: Info, trigger: TaskPrWatch.FixTrigger) =>
+      Effect.gen(function* () {
+        const logs = yield* fetchFailureLogs(task, trigger)
+        const logByName = new Map(logs.map((entry) => [entry.name, entry.log]))
+        return {
+          branch: task.branch,
+          pullRequestUrl: task.pullRequest?.url,
+          failedChecks: trigger.failedChecks.map((check) => ({
+            name: check.name,
+            log: logByName.get(check.name),
+          })),
+          reviews: trigger.reviews,
+        } satisfies Prompts.PrFixInput
+      })
+
+    const markPrFixPrompted = (id: ID) =>
+      writes.withPermit(
+        Effect.gen(function* () {
+          const found = yield* row(id)
+          if (found?.pr_watch?.phase !== "fixing" || found.pr_watch.trigger.prompted) return
+          yield* db
+            .update(TaskTable)
+            .set({
+              pr_watch: {
+                ...found.pr_watch,
+                trigger: { ...found.pr_watch.trigger, prompted: true },
+              },
+              time_updated: yield* Clock.currentTimeMillis,
+            })
+            .where(eq(TaskTable.id, id))
+            .run()
+            .pipe(Effect.orDie)
+        }),
+      )
+
+    /** Commits and pushes a PR fix to the existing branch without force-pushing or creating a new PR. */
+    const publishPrFix = Effect.fn("Task.publishPrFix")(function* (id: ID) {
+      const task = yield* patch(id, () => ({ status: "publishing" }))
+      if (!task.worktree || !task.branch || !(yield* worktreeExists(task.worktree))) {
+        yield* failFix(
+          id,
+          "worktree_gone",
+          "Stopped fixing the pull request because the task's worktree is no longer on disk.",
+        )
+        return
+      }
+      const inTree = yield* exec(task.worktree, "git", ["rev-parse", "--is-inside-work-tree"]).pipe(Effect.option)
+      if (Option.isNone(inTree)) {
+        yield* failFix(
+          id,
+          "worktree_gone",
+          "Stopped fixing the pull request because the task's worktree is no longer a git worktree.",
+        )
+        return
+      }
+      const committed = yield* Effect.gen(function* () {
+        yield* exec(task.worktree!, "git", ["add", "-A"])
+        const staged = yield* exec(task.worktree!, "git", ["status", "--porcelain"])
+        if (staged) yield* exec(task.worktree!, "git", ["commit", "-m", `${task.title}: fix pull request feedback`])
+      }).pipe(Effect.result)
+      if (Result.isFailure(committed)) {
+        yield* failFix(id, "fix_failed", `Could not commit pull request fix: ${committed.failure.message}`)
+        return
+      }
+      const remote = yield* exec(task.worktree, "git", ["remote", "get-url", "origin"]).pipe(Effect.option)
+      if (Option.isSome(remote)) {
+        const fetched = yield* exec(task.worktree, "git", ["fetch", "origin", task.branch]).pipe(Effect.result)
+        if (Result.isFailure(fetched)) {
+          yield* failFix(
+            id,
+            "fix_failed",
+            `Could not fetch origin/${task.branch} before pushing pull request fix: ${fetched.failure.message}`,
+          )
+          return
+        }
+        const remoteRef = `refs/remotes/origin/${task.branch}`
+        const hasRemote = yield* exec(task.worktree, "git", ["rev-parse", "--verify", remoteRef]).pipe(Effect.option)
+        if (Option.isSome(hasRemote)) {
+          const isAncestor = yield* exec(task.worktree, "git", ["merge-base", "--is-ancestor", remoteRef, "HEAD"]).pipe(
+            Effect.option,
+          )
+          if (Option.isNone(isAncestor)) {
+            const ff = yield* exec(task.worktree, "git", ["merge", "--ff-only", remoteRef]).pipe(Effect.option)
+            if (Option.isNone(ff)) {
+              yield* failFix(
+                id,
+                "diverged",
+                `Stopped fixing the pull request because branch \`${task.branch}\` has diverged from \`origin/${task.branch}\` and cannot be fast-forwarded.`,
+              )
+              return
+            }
+          }
+        }
+        const pushed = yield* exec(task.worktree, "git", ["push", "origin", task.branch]).pipe(Effect.result)
+        if (Result.isFailure(pushed)) {
+          yield* failFix(id, "fix_failed", `Could not push pull request fix: ${pushed.failure.message}`)
+          return
+        }
+      }
+      const newHeadSha = yield* exec(task.worktree, "git", ["rev-parse", "HEAD"]).pipe(
+        Effect.option,
+        Effect.map(Option.getOrUndefined),
+      )
+      const now = yield* Clock.currentTimeMillis
+      yield* writes.withPermit(
+        Effect.gen(function* () {
+          const found = yield* row(id)
+          if (!found) return
+          const currentWatch = found.pr_watch
+          const stepped =
+            currentWatch?.phase === "fixing"
+              ? TaskPrWatch.step(currentWatch, { type: "fix_pushed", now, newHeadSha })
+              : { state: currentWatch, actions: [] as ReadonlyArray<TaskPrWatch.Action> }
+          let nextPr = found.pull_request
+          for (const action of stepped.actions) {
+            if (action.type === "update_pr" && nextPr) nextPr = mergePullRequest(nextPr, action.patch)
+          }
+          yield* db
+            .update(TaskTable)
+            .set({
+              status: "done",
+              stage: null,
+              error: null,
+              pr_watch: stepped.state,
+              pull_request: nextPr,
+              time_updated: now,
+            })
+            .where(eq(TaskTable.id, id))
+            .run()
+            .pipe(Effect.orDie)
+        }),
+      )
+    })
+
     /**
      * Opens or resumes the task's orchestrator Session with the message its state calls for, waits until the Session
      * has nothing more coming, then follows the status its tools left: waiting for the person, publishing, failed, or
@@ -966,6 +1293,15 @@ const layer = Layer.effect(
      */
     const advance = Effect.fn("Task.advance")(function* (id: ID) {
       const current = yield* get(id)
+      const watch = (yield* row(id))?.pr_watch
+      const fixing = watch?.phase === "fixing" ? watch : undefined
+      if (fixing) {
+        const aborted = yield* syncBranchForFix(current)
+        if (aborted) {
+          yield* failFix(id, aborted.reason, aborted.detail)
+          return
+        }
+      }
       let task = yield* workspace(current, ORCHESTRATOR, yield* modelFor(current, "orchestrator"))
       const sessionID = task.sessionID
       if (!sessionID) return
@@ -973,9 +1309,11 @@ const layer = Layer.effect(
       reasons.delete(id)
       const fresh =
         (yield* sessions.messages({ sessionID, limit: 1 }).pipe(Effect.orElseSucceed(() => []))).length === 0
-      const opening = TaskOrchestration.opening(task, fresh, reason)
+      const prFixInitial = Boolean(fixing && !fixing.trigger.prompted)
+      const opening = TaskOrchestration.opening(task, fresh, prFixInitial ? undefined : reason, prFixInitial)
       const sizing = opening.kind === "kickoff" ? yield* size(task) : task.sizing
       task = yield* patch(id, (now) => {
+        if (fixing) return { status: "running", error: null, ...TaskOrchestration.startPrFix(now) }
         const stage = now.stage ?? "plan"
         return {
           status: "running",
@@ -993,11 +1331,18 @@ const layer = Layer.effect(
             )
           : []
       const text =
-        opening.kind === "kickoff"
-          ? Prompts.kickoff(ctx, sizing?.mode ?? "decide", builtOn)
-          : opening.kind === "approved"
-            ? Prompts.approved()
-            : Prompts.resume(opening.reason, task.base)
+        opening.kind === "pr_fix" && fixing
+          ? Prompts.orchestratorPrFix(yield* prFixPromptInput(task, fixing.trigger))
+          : fixing
+            ? Prompts.prFixResume(
+                opening.kind === "resume" ? opening.reason : "the pull request fix was queued again",
+                task.base,
+              )
+            : opening.kind === "kickoff"
+              ? Prompts.kickoff(ctx, sizing?.mode ?? "decide", builtOn)
+              : opening.kind === "approved"
+                ? Prompts.approved()
+                : Prompts.resume(opening.kind === "resume" ? opening.reason : "the task was queued again", task.base)
       yield* sessions.switchAgent({ sessionID, agent: ORCHESTRATOR }).pipe(Effect.orDie)
       const model = yield* modelFor(task, "orchestrator")
       if (model) yield* sessions.switchModel({ sessionID, model }).pipe(Effect.orDie)
@@ -1010,6 +1355,7 @@ const layer = Layer.effect(
           metadata: { source: "task", task: { id, role: "orchestrator", opening: opening.kind } },
         })
         .pipe(Effect.mapError((error) => new InvalidError({ reason: `Prompt: ${String(error)}` })))
+      if (prFixInitial) yield* markPrFixPrompted(id)
       yield* settle(sessionID)
       // A turn that ends with the task unfinished is told to go on, a few times, before the run counts as failed.
       for (let nudges = 0; ; nudges++) {
@@ -1041,6 +1387,8 @@ const layer = Layer.effect(
     const publish: (id: ID) => Effect.Effect<void, NotFoundError | InvalidError> = Effect.fn("Task.publish")(function* (
       id: ID,
     ) {
+      const existing = yield* get(id)
+      if (existing.pullRequest) return yield* publishPrFix(id)
       const task = yield* patch(id, () => ({ status: "publishing" }))
       if (!task.worktree || !task.branch) return yield* new InvalidError({ reason: "The task has no worktree" })
       const split = task.subtasks.length > 0
@@ -1084,11 +1432,13 @@ const layer = Layer.effect(
       ])
       const link = url.split("\n").findLast((line) => line.startsWith("http")) ?? url
       const number = Number(link.match(/\/(\d+)$/)?.[1])
+      const published = yield* initialPullRequest(task, link, number, draft)
       yield* patch(id, () => ({
         status: "done",
         error: null,
         autopilot: null,
-        pull_request: { url: link, ...(Number.isFinite(number) ? { number } : {}), ...(draft ? { draft } : {}) },
+        pull_request: published.pull_request,
+        pr_watch: published.pr_watch,
       }))
     })
 
@@ -1102,6 +1452,15 @@ const layer = Layer.effect(
      */
     const advanceDirect = Effect.fn("Task.advanceDirect")(function* (id: ID) {
       const current = yield* get(id)
+      const watch = (yield* row(id))?.pr_watch
+      const fixing = watch?.phase === "fixing" ? watch : undefined
+      if (fixing) {
+        const aborted = yield* syncBranchForFix(current)
+        if (aborted) {
+          yield* failFix(id, aborted.reason, aborted.detail)
+          return
+        }
+      }
       const task = yield* workspace(current, DIRECT, yield* directModel(current))
       const sessionID = task.sessionID
       if (!sessionID) return
@@ -1114,22 +1473,38 @@ const layer = Layer.effect(
       yield* sessions.switchAgent({ sessionID, agent: DIRECT }).pipe(Effect.orDie)
       const model = yield* directModel(running)
       if (model) yield* sessions.switchModel({ sessionID, model }).pipe(Effect.orDie)
-      const files = fresh ? yield* promptFiles(ctx.attachments) : []
+      const prFixInitial = Boolean(fixing && !fixing.trigger.prompted)
+      const files = !fixing && fresh ? yield* promptFiles(ctx.attachments) : []
+      const text =
+        prFixInitial && fixing
+          ? Prompts.directPrFix(yield* prFixPromptInput(running, fixing.trigger))
+          : fixing
+            ? Prompts.prFixResume(reason ?? "the last run stopped", running.base)
+            : fresh
+              ? (yield* proactive(running))
+                ? Prompts.reportingToWiki(Prompts.direct(ctx))
+                : Prompts.direct(ctx)
+              : Prompts.directResume(reason ?? "the last run stopped")
       yield* sessions
         .prompt({
           sessionID,
-          text: fresh
-            ? (yield* proactive(running))
-              ? Prompts.reportingToWiki(Prompts.direct(ctx))
-              : Prompts.direct(ctx)
-            : Prompts.directResume(reason ?? "the last run stopped"),
+          text,
           files: files.length ? files : undefined,
-          metadata: { source: "task", task: { id, role: "direct", opening: fresh ? "kickoff" : "resume" } },
+          metadata: {
+            source: "task",
+            task: {
+              id,
+              role: "direct",
+              opening: prFixInitial ? "pr_fix" : fixing ? "pr_fix_resume" : fresh ? "kickoff" : "resume",
+            },
+          },
         })
         .pipe(Effect.mapError((error) => new InvalidError({ reason: `Prompt: ${String(error)}` })))
+      if (prFixInitial) yield* markPrFixPrompted(id)
       yield* settle(sessionID)
       const ended = yield* outcome(sessionID)
       if (ended) return yield* new InvalidError({ reason: `The direct run ${ended}` })
+      if (fixing) return yield* publishPrFix(id)
       const report = yield* lastText(sessionID)
       const next = yield* patch(id, () => ({ report: report || null }))
       const verdict = (yield* gate(next, "publish", false)).decided
@@ -1165,16 +1540,28 @@ const layer = Layer.effect(
     })
 
     const drive = (id: ID, status: Status) =>
-      (status === "publishing"
-        ? publish(id)
-        : Effect.flatMap(get(id), (task) => (task.run === "direct" ? advanceDirect(id) : advance(id)))
-      ).pipe(
-        Effect.catchTag("Task.InvalidError", (error) => retryOrFail(id, error.message)),
-        // Every way a task ends passes here, except the person's stop, which interrupts it.
-        Effect.andThen(get(id)),
-        Effect.flatMap((task) => (task.status === "done" || task.status === "failed" ? record(task) : Effect.void)),
-        Effect.catchTag("Task.NotFoundError", () => Effect.void),
-      )
+      Effect.gen(function* () {
+        const initialRow = yield* row(id)
+        const isPrFix = Boolean(initialRow?.pull_request)
+        yield* (status === "publishing"
+          ? publish(id)
+          : Effect.flatMap(get(id), (task) => (task.run === "direct" ? advanceDirect(id) : advance(id)))
+        ).pipe(
+          Effect.catchTag("Task.InvalidError", (error) =>
+            Effect.gen(function* () {
+              const found = yield* row(id)
+              if (found?.pr_watch?.phase === "fixing" || found?.pull_request) {
+                yield* failFix(id, "fix_failed", error.message).pipe(Effect.ignore)
+                return
+              }
+              yield* retryOrFail(id, error.message)
+            }),
+          ),
+        )
+        if (isPrFix) return
+        const task = yield* get(id)
+        if (task.status === "done" || task.status === "failed") yield* record(task)
+      }).pipe(Effect.catchTag("Task.NotFoundError", () => Effect.void))
 
     // Wiki -------------------------------------------------------------------------------------------------
 
@@ -1393,6 +1780,22 @@ const layer = Layer.effect(
       const blocked = input.status === "blocked" || Prompts.verdict(input.report) === "blocked"
       const report = Prompts.withoutStatus(input.report)
       if (!report) return yield* new InvalidError({ reason: "The report is empty: pass QA's report unchanged." })
+      if (task.pullRequest) {
+        const ready = TaskOrchestration.canFinish(task)
+        if (Result.isFailure(ready)) return yield* new InvalidError({ reason: ready.failure })
+        if (blocked) {
+          const updated = yield* failFix(
+            task.id,
+            "fix_failed",
+            `QA reported a blocker while fixing the pull request:\n\n${report}`,
+          ).pipe(Effect.mapError((error) => new InvalidError({ reason: error.message })))
+          return { task: updated, publishing: false, blocked: true, draft: Boolean(task.pullRequest.draft) }
+        }
+        const final = yield* apply(task.id, (now) =>
+          Result.succeed({ ...TaskOrchestration.afterFinish(now), status: "publishing" as const }),
+        )
+        return { task: final, publishing: true, blocked: false, draft: Boolean(task.pullRequest.draft) }
+      }
       const next = yield* apply(task.id, (now) => {
         const ready = TaskOrchestration.canFinish(now)
         if (Result.isFailure(ready)) return Result.fail(ready.failure)
@@ -1411,6 +1814,11 @@ const layer = Layer.effect(
     const giveUp = Effect.fn("Task.giveUp")(function* (sessionID: SessionSchema.ID, reason: string) {
       const task = yield* own(sessionID)
       const why = reason.trim() || "The orchestrator gave up"
+      if (task.pullRequest) {
+        return yield* failFix(task.id, "fix_failed", why).pipe(
+          Effect.mapError((error) => new InvalidError({ reason: error.message })),
+        )
+      }
       return yield* apply(task.id, (now) =>
         Result.succeed({ status: "failed" as const, error: why, ...TaskOrchestration.failed(now) }),
       )
@@ -1486,16 +1894,19 @@ const layer = Layer.effect(
         .all()
         .pipe(Effect.orDie)
       const deps = [...new Set(rows.flatMap((entry) => entry.depends_on ?? []))]
-      // A dependency deleted since counts as done: it is no longer waited for.
+      // A dependency deleted since or already published with a pull request counts as done: it is no longer waited for.
       const states = new Map(
         deps.length === 0
           ? []
           : (yield* db
-              .select({ id: TaskTable.id, status: TaskTable.status })
+              .select({ id: TaskTable.id, status: TaskTable.status, pull_request: TaskTable.pull_request })
               .from(TaskTable)
               .where(inArray(TaskTable.id, deps))
               .all()
-              .pipe(Effect.orDie)).map((entry) => [entry.id, entry.status]),
+              .pipe(Effect.orDie)).map((entry) => [
+              entry.id,
+              entry.pull_request !== null ? ("done" as const) : entry.status,
+            ]),
       )
       const now = yield* Clock.currentTimeMillis
       for (const { id, status, depends_on } of rows) {
@@ -1509,6 +1920,104 @@ const layer = Layer.effect(
     })
 
     const wake = tick.pipe(Effect.ignore)
+
+    const watchTask = Effect.fn("Task.watchTask")(function* (
+      entry: Row,
+      options?: { readonly force?: boolean },
+    ) {
+      const watch = entry.pr_watch
+      const pr = entry.pull_request
+      if (!watch || !pr) return
+      if (entry.status !== "done") return
+      if (watch.phase !== "watching" && watch.phase !== "stopped") return
+      const now = yield* Clock.currentTimeMillis
+      if (!options?.force && watch.nextPollAt > now) return
+      const info = toInfo(entry)
+      if (!(yield* prWatchEnabled(info))) return
+      const reader = PullRequestHost.readerFor(pr.url, exec)
+      if (!reader) return
+      const ref: PullRequestHost.Ref = { url: pr.url, directory: entry.directory, base: entry.base ?? undefined }
+      const readResult = yield* reader.read(ref).pipe(Effect.result)
+      const polledAt = yield* Clock.currentTimeMillis
+      if (Result.isFailure(readResult)) {
+        const failed = TaskPrWatch.step(watch, {
+          type: "poll_failed",
+          now: polledAt,
+          error: readResult.failure.message,
+        })
+        yield* writes.withPermit(
+          Effect.gen(function* () {
+            const fresh = yield* row(entry.id)
+            if (!fresh || fresh.status !== "done" || !fresh.pr_watch || fresh.pr_watch.phase !== watch.phase) return
+            yield* db
+              .update(TaskTable)
+              .set({ pr_watch: failed.state, time_updated: polledAt })
+              .where(eq(TaskTable.id, entry.id))
+              .run()
+              .pipe(Effect.orDie)
+          }),
+        )
+        return
+      }
+      const snapshot = readResult.success
+      const baseBranch = snapshot.baseBranch ?? entry.base ?? undefined
+      const hasFailing = snapshot.state === "open" && TaskPrWatch.summarizeChecks(snapshot.checks) === "failing"
+      const baseFailingChecks =
+        hasFailing && baseBranch
+          ? yield* reader.baseFailingChecks(ref, baseBranch).pipe(Effect.orElseSucceed(() => new Set<string>()))
+          : new Set<string>()
+      const result = yield* writes.withPermit(
+        Effect.gen(function* () {
+          const fresh = yield* row(entry.id)
+          if (!fresh || fresh.status !== "done" || !fresh.pr_watch || !fresh.pull_request) return undefined
+          if (fresh.pr_watch.phase !== "watching" && fresh.pr_watch.phase !== "stopped") return undefined
+          const stepped = TaskPrWatch.step(fresh.pr_watch, {
+            type: "polled",
+            now: polledAt,
+            snapshot,
+            baseFailingChecks,
+          })
+          let nextPr = fresh.pull_request
+          let enqueued = false
+          for (const action of stepped.actions) {
+            if (action.type === "update_pr") nextPr = mergePullRequest(nextPr, action.patch)
+            if (action.type === "enqueue_fix") enqueued = true
+          }
+          yield* db
+            .update(TaskTable)
+            .set({
+              pr_watch: stepped.state,
+              pull_request: nextPr,
+              ...(enqueued ? { status: "queued" as const, error: null } : {}),
+              time_updated: polledAt,
+            })
+            .where(eq(TaskTable.id, entry.id))
+            .run()
+            .pipe(Effect.orDie)
+          return { actions: stepped.actions, enqueued }
+        }),
+      )
+      if (!result) return
+      for (const action of result.actions) {
+        if (action.type === "comment") yield* agentNote(entry.id, action.body)
+      }
+      if (result.enqueued) yield* Effect.forkDetach(wake)
+    })
+
+    const watchOnce = Effect.fn("Task.watchOnce")(function* (options?: { readonly force?: boolean }) {
+      const rows = yield* db
+        .select()
+        .from(TaskTable)
+        .where(isNotNull(TaskTable.pr_watch))
+        .orderBy(asc(TaskTable.time_updated))
+        .all()
+        .pipe(Effect.orDie)
+      for (const entry of rows) {
+        yield* watchTask(entry, options).pipe(
+          Effect.catchCause((cause) => Effect.logWarning("pull request watch failed", { taskID: entry.id, cause })),
+        )
+      }
+    })
 
     // Describing -------------------------------------------------------------------------------------------
 
@@ -1583,7 +2092,13 @@ const layer = Layer.effect(
         .pipe(Effect.orDie)
       for (const entry of reading)
         if (entry.session) yield* FiberMap.run(recording, entry.id, recordKnowledge(entry.id, entry.session))
-      yield* Effect.forever(wake.pipe(Effect.andThen(Effect.sleep(POLL))))
+      const watchLoop = Effect.forever(watchOnce().pipe(Effect.ignore, Effect.andThen(Effect.sleep(WATCH_TICK))))
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* Effect.forkScoped(watchLoop)
+          yield* Effect.forever(wake.pipe(Effect.andThen(Effect.sleep(POLL))))
+        }),
+      )
     })
 
     // Board ------------------------------------------------------------------------------------------------
@@ -1727,6 +2242,11 @@ const layer = Layer.effect(
         if (task.status !== "running" && task.status !== "queued")
           return yield* new InvalidError({ reason: `Cannot stop a task that is ${task.status}` })
         yield* FiberMap.remove(runs, id)
+        if (task.pullRequest) {
+          const stopped = yield* failFix(id, "stopped_by_user", "Pull request fix was stopped.")
+          if (task.sessionID) yield* stopTree(task.sessionID)
+          return stopped
+        }
         // Failed first, so a tool call still in flight is refused; then the Session and every subagent under it stop.
         const stopped = yield* patch(id, (now) => ({
           status: "failed",
@@ -1763,6 +2283,7 @@ const layer = Layer.effect(
       projectSettings,
       configureProject,
       run,
+      watchOnce,
       orchestration: {
         bySession,
         modelFor,
