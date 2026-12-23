@@ -300,8 +300,8 @@ pub enum Write {
     Shell { session: String, id: Option<String>, command: String },
     /// Renames a session (`PATCH /api/session/:id`, as Desktop's `session.update`).
     Rename { session: String, title: String },
-    /// Deletes a session and its subagents (`DELETE /api/session/:id`).
-    Delete(String),
+    /// Deletes a session and its subagents (`DELETE /api/session/:id`). Quitting waits for it.
+    Delete(super::SessionDelete),
     /// Archives a session (`PATCH /api/session/:id` with `{ archived: true }`).
     Archive(String),
     /// Brings an archived session back (`PATCH /api/session/:id` with `{ archived: false }`).
@@ -383,7 +383,7 @@ impl Write {
             Self::Tracked { write, .. } => write.lane(),
             #[cfg(not(target_arch = "wasm32"))]
             Self::Gated { write, .. } => write.lane(),
-            Self::Delete(session) => WriteLane::Delete(session.bytes().fold(0, u8::wrapping_add) % DELETE_LANES),
+            Self::Delete(delete) => WriteLane::Delete(delete.session().bytes().fold(0, u8::wrapping_add) % DELETE_LANES),
             _ => WriteLane::Session(self.session().map(str::to_owned)),
         }
     }
@@ -401,9 +401,10 @@ impl Write {
             | Self::Compact { session, .. }
             | Self::RevertStage { session, .. } | Self::SendFromRevert { session, .. }
             | Self::Fork { session, .. } | Self::StartInNewWorktree { session, .. }
-            | Self::Interrupt(session) | Self::Delete(session) | Self::Archive(session)
+            | Self::Interrupt(session) | Self::Archive(session)
             | Self::Unarchive(session) | Self::RevertClear(session)
             | Self::RevertCommit(session) => Some(session),
+            Self::Delete(delete) => Some(delete.session()),
             Self::Tracked { write, .. } => write.session(),
             #[cfg(not(target_arch = "wasm32"))]
             Self::Gated { write, .. } => write.session(),

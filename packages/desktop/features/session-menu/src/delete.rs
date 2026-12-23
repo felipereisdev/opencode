@@ -2,14 +2,15 @@
 //! 423-524`) stays, since once the server has deleted a session its copy is gone for good. Beyond
 //! Desktop, which sends the delete at once and waits with both buttons off, Delete in the dialog
 //! closes it and takes the session and its subagents off the list at once, and a toast offers it
-//! back for its 8 s: only when the toast goes is the delete sent (at once when the app quits).
+//! back for its 8 s: only when the toast goes is the delete sent (at once when the app quits,
+//! which then waits for the answers: `wait_for_deletes`).
 //! Undo puts the sessions back, nothing sent. Once sent, the server decides: they go with their
 //! tabs when it has deleted them, and come back with Desktop's failure toast if it refuses or
 //! hasn't answered in 15 s. Killed before the toast goes, nothing was sent: the session is still
 //! there next launch. The session is on its own server, whichever one the window works against
 //! (`ProjectSessionRow`'s `ctx()`).
 
-use opencode_kit::client::Write;
+use opencode_kit::client::{SessionDelete, Write};
 use opencode_kit::model::SessionInfo;
 use opencode_kit::servers::ServerKey;
 use rune::Tx;
@@ -298,7 +299,7 @@ pub fn send_deletes(host: &mut dyn SessionMenuHost, batch: Vec<(ServerKey, Strin
     for (server, session, hidden) in batch {
         sent_event(host, SentEvent::Sent { server: server.clone(), session: session.clone(), hidden, now }, "", tx);
         // A story's write goes nowhere and a build that can't write sends none: each answers at once.
-        let sent = on_server(host, &server, |h| h.write_server(Write::Delete(session.clone()))).unwrap_or(false);
+        let sent = on_server(host, &server, |h| h.write_server(Write::Delete(SessionDelete::new(session.clone())))).unwrap_or(false);
         if stage || !sent {
             immediate.push((server, session, sent));
         }
