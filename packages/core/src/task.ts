@@ -1668,7 +1668,6 @@ const layer = Layer.effect(
     })
 
     const drive = (id: ID, status: Status) =>
-    const drive = (id: ID, status: Status) =>
       Effect.gen(function* () {
         const initialRow = yield* row(id)
         const isPrFix = Boolean(initialRow?.pull_request)

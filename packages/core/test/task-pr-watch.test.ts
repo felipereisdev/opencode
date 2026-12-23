@@ -8,6 +8,8 @@ import { Effect, Fiber, Layer } from "effect"
 import { AppNodeBuilder } from "@opencode/core/effect/app-node-builder"
 import { Database } from "@opencode/core/database/database"
 import { Flag } from "@opencode/core/flag"
+import { GitHost } from "@opencode/core/git-host"
+import { GitHub } from "@opencode/core/git-host/github"
 import { Job } from "@opencode/core/job"
 import { LocationServiceMap } from "@opencode/core/location-service-map"
 import { Session } from "@opencode/core/session"
@@ -19,6 +21,7 @@ import { Worktree } from "@opencode/core/worktree"
 import { AbsolutePath } from "@opencode/core/schema"
 import { LayerNode } from "@opencode/util/effect/layer-node"
 import { Global } from "@opencode/util/global"
+import { AppProcess } from "@opencode/util/process"
 import { withEnv } from "./fixture/env"
 import { git, gitRemote } from "./fixture/git"
 import { tmpdirScoped } from "./fixture/tmpdir"
@@ -353,6 +356,29 @@ const setupFakeGh = async (root: string, initial: FakeGhState = {}) => {
   return { binDir, statePath, logPath, setState, readCalls, clearCalls }
 }
 
+const makeTestGitHostLayer = () =>
+  Layer.effect(
+    GitHost.Service,
+    Effect.gen(function* () {
+      const processes = yield* AppProcess.Service
+      return GitHost.Service.of({
+        resolve: () => Effect.succeed({ host: "github" as const, hostname: "github.com" }),
+        publish: (_target, input) =>
+          GitHub.publish(processes, input).pipe(
+            Effect.mapError((error) => new GitHost.Error({ reason: error.message })),
+          ),
+        merged: (dep) =>
+          dep.pullRequest ? GitHub.merged(processes, dep.directory, dep.pullRequest.url) : Effect.succeed(false),
+        gitlab: {
+          list: Effect.succeed([]),
+          create: () => Effect.fail(new GitHost.Error({ reason: "not implemented in test" })),
+          update: () => Effect.fail(new GitHost.Error({ reason: "not implemented in test" })),
+          remove: () => Effect.void,
+        },
+      })
+    }),
+  )
+
 const buildTaskLayer = (options: {
   readonly globalRoot: string
   readonly flagOverrides: string
@@ -365,22 +391,13 @@ const buildTaskLayer = (options: {
     ...(options.dbPath
       ? [Database.node.replace(Database.layer({ path: options.dbPath }).pipe(Layer.provide(globalLayer)))]
       : []),
+    GitHost.node.replace(makeTestGitHostLayer().pipe(Layer.provide(AppNodeBuilder.build(AppProcess.node)))),
     Session.node.replace(Layer.succeed(Session.Service, options.sessionService)),
     Job.node.replace(Layer.succeed(Job.Service, makeFakeJobs())),
     Wiki.node.replace(Layer.succeed(Wiki.Service, makeFakeWiki())),
     Worktree.node.replace(Layer.succeed(Worktree.Service, makeTestWorktrees(path.join(options.globalRoot, "worktrees")))),
     LocationServiceMap.node.replace(Layer.succeed(LocationServiceMap.Service, makeFlagLocationMap(options.flagOverrides))),
   ])
-}
-
-const gitRemoteAsGithub = async (repoRoot: string) => {
-  const repo = await gitRemote(repoRoot)
-  await git(repo.source, "remote", "set-url", "origin", "https://github.com/acme/widget.git")
-  await fs.appendFile(
-    path.join(repo.source, ".git", "config"),
-    `\n[url "${repo.remote}"]\n\tinsteadOf = https://github.com/acme/widget.git\n`,
-  )
-  return repo
 }
 
 const setupHarness = (options: {
@@ -394,7 +411,7 @@ const setupHarness = (options: {
     const repoRoot = path.join(tmp.path, "git")
     yield* Effect.promise(() => fs.mkdir(globalRoot, { recursive: true }))
     yield* Effect.promise(() => fs.mkdir(repoRoot, { recursive: true }))
-    const repo = yield* Effect.promise(() => gitRemoteAsGithub(repoRoot))
+    const repo = yield* Effect.promise(() => gitRemote(repoRoot))
     const gh = yield* Effect.promise(() => setupFakeGh(tmp.path, options.ghState))
     let tasksRef: Task.Interface | undefined
     const fakeSessions = makeFakeSessionService((event) => options.onPrompt(event, () => tasksRef!))
@@ -988,7 +1005,7 @@ describe("task PR watch integration", () => {
       const repoRoot = path.join(tmp.path, "git")
       yield* Effect.promise(() => fs.mkdir(globalRoot, { recursive: true }))
       yield* Effect.promise(() => fs.mkdir(repoRoot, { recursive: true }))
-      const repo = yield* Effect.promise(() => gitRemoteAsGithub(repoRoot))
+      const repo = yield* Effect.promise(() => gitRemote(repoRoot))
       const gh = yield* Effect.promise(() => setupFakeGh(tmp.path))
 
       yield* withFakeGhEnv(gh, () =>
