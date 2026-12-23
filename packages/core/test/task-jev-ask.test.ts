@@ -71,12 +71,12 @@ describe("jev_ask", () => {
       })
   })
 
-  test("the tool's text says the answer or sends the agent to the person", () => {
+  test("the tool's text says the answer, or has the agent decide as an assumption", () => {
     expect(BoardOrchestratorTools.askText({ answered: true, label: "New migration", confidence: 0.934 })).toBe(
       "Jev answered: New migration (93%)",
     )
     expect(BoardOrchestratorTools.askText({ answered: false, detail: "not confident enough" })).toBe(
-      "Jev is not sure (not confident enough): ask the person with the `question` tool",
+      "Jev is not sure (not confident enough). Nobody else answers during a board run: decide yourself with the option you recommend and record it as an assumption.",
     )
   })
 })

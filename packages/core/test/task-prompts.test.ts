@@ -10,16 +10,26 @@ describe("task prompts", () => {
     expect(Prompts.withoutStatus("STATUS: READY\n\n**Summary**: ok")).toBe("**Summary**: ok")
   })
 
-  test("every board agent keeps the wiki rule and asks Jev before the person", () => {
-    for (const text of [Prompts.ORCHESTRATOR, Prompts.PLANNER, Prompts.IMPLEMENTER, Prompts.REVIEWER, Prompts.QA, Prompts.DIRECT]) {
+  test("every board agent keeps the wiki rule, asks Jev, and decides as an assumption instead of waiting", () => {
+    for (const text of [
+      Prompts.ORCHESTRATOR,
+      Prompts.PLANNER,
+      Prompts.IMPLEMENTER,
+      Prompts.REVIEWER,
+      Prompts.QA,
+      Prompts.DIRECT,
+    ]) {
       expect(text).toContain("wiki_search")
       expect(text).toContain("jev_ask")
-      expect(text).toContain("`question` tool")
+      expect(text).toContain("never wait for the person")
+      expect(text).toContain("record it as an assumption")
+      expect(text).not.toContain("`question` tool")
     }
   })
 
   test("the roles carry today's stage rules", () => {
-    expect(Prompts.PLANNER).toContain("Questions for the person")
+    expect(Prompts.PLANNER).toContain("**Assumptions**")
+    expect(Prompts.PLANNER).not.toContain("Questions for the person")
     expect(Prompts.PLANNER).toContain("MODE: direct")
     expect(Prompts.IMPLEMENTER).toContain("Test first")
     expect(Prompts.REVIEWER).toContain("STATUS: APPROVED | REJECTED | BLOCKED")
@@ -46,6 +56,7 @@ describe("task prompts", () => {
         stages: { plan: "pending", implement: "pending", review: "pending", qa: "pending" },
         position: 0,
         subtasks: [],
+        dependsOn: [],
         comments: 0,
         attachments: 0,
         time: { created: 0 as never, updated: 0 as never },

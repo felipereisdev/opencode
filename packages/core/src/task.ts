@@ -1,7 +1,20 @@
 export * as Task from "./task.js"
 
 import { asc, count, eq, inArray } from "drizzle-orm"
-import { Clock, Context, DateTime, Effect, FiberMap, Layer, Option, Result, Schema, Semaphore, Stream } from "effect"
+import {
+  Clock,
+  Context,
+  DateTime,
+  Duration,
+  Effect,
+  FiberMap,
+  Layer,
+  Option,
+  Result,
+  Schema,
+  Semaphore,
+  Stream,
+} from "effect"
 import { HttpClient } from "effect/http"
 import { ChildProcess } from "effect/process"
 import { Node, makeGlobalNode } from "@opencode/util/effect/app-node"
@@ -54,7 +67,7 @@ import { SessionStopTree } from "./session/stop-tree.js"
 import { Jev } from "./task/jev.js"
 import { TaskOrchestration } from "./task/orchestration.js"
 import * as Prompts from "./task/prompts.js"
-import { TaskAttachmentTable, TaskCommentTable, TaskTable } from "./task/sql.js"
+import { type Autopilot, TaskAttachmentTable, TaskCommentTable, TaskTable } from "./task/sql.js"
 import { Worktree } from "./worktree.js"
 
 export {
@@ -106,9 +119,12 @@ export interface Interface {
   readonly list: (input: ListInput) => Effect.Effect<ReadonlyArray<Info>, InvalidError>
   readonly get: (id: ID) => Effect.Effect<Info, NotFoundError>
   readonly create: (input: CreateInput) => Effect.Effect<Info, InvalidError>
-  readonly update: (id: ID, input: UpdateInput) => Effect.Effect<Info, NotFoundError>
+  readonly update: (id: ID, input: UpdateInput) => Effect.Effect<Info, NotFoundError | InvalidError>
   readonly remove: (id: ID) => Effect.Effect<void, NotFoundError | InvalidError>
-  /** Queues a task that has not started, or retries a failed one. `run` chooses orchestrated or direct on the first start. */
+  /**
+   * Queues a task that has not started, or retries a failed one. `run` chooses orchestrated or direct on the first
+   * start. Dependencies that have not started or failed are queued with it, so the whole chain runs.
+   */
   readonly start: (id: ID, input?: StartInput) => Effect.Effect<Info, NotFoundError | InvalidError>
   /** Approves the plan, which queues the remaining stages, or the result, which publishes the pull request. */
   readonly approve: (id: ID) => Effect.Effect<Info, NotFoundError | InvalidError>
@@ -148,6 +164,14 @@ export interface PlanSubmit {
 }
 
 /**
+ * The plan gate's answer: go on, wait for the person, or (Jev doubting it under autopilot) revise the plan once with the
+ * planner and submit it again.
+ */
+export type PlanVerdict =
+  | { readonly task: Info; readonly verdict: "approved" | "wait" }
+  | { readonly task: Info; readonly verdict: "revise"; readonly detail: string }
+
+/**
  * What a task's orchestrator Session does to its task, through its board tools. Each operation acts only on the
  * running task whose orchestrator Session `sessionID` is, and fails with the reason the orchestrator reads otherwise.
  */
@@ -160,7 +184,7 @@ export interface Orchestration {
   readonly submitPlan: (
     sessionID: SessionSchema.ID,
     input: PlanSubmit,
-  ) => Effect.Effect<{ readonly task: Info; readonly approved: boolean }, InvalidError>
+  ) => Effect.Effect<PlanVerdict, InvalidError>
   readonly updateSubtask: (
     sessionID: SessionSchema.ID,
     input: { readonly id: string; readonly state: TaskOrchestration.SubtaskState; readonly note?: string },
@@ -178,7 +202,10 @@ export interface Orchestration {
   readonly finish: (
     sessionID: SessionSchema.ID,
     input: { readonly status: "ready" | "blocked"; readonly report: string },
-  ) => Effect.Effect<{ readonly task: Info; readonly publishing: boolean; readonly blocked: boolean }, InvalidError>
+  ) => Effect.Effect<
+    { readonly task: Info; readonly publishing: boolean; readonly blocked: boolean; readonly draft: boolean },
+    InvalidError
+  >
   readonly fail: (sessionID: SessionSchema.ID, reason: string) => Effect.Effect<Info, InvalidError>
   /** Whether Jev is enabled: a key is saved and the board's autonomy is not "off". */
   readonly jevEnabled: Effect.Effect<boolean>
@@ -202,6 +229,15 @@ export class Service extends Context.Service<Service, Interface>()("@opencode/Ta
 /** Tasks that run at the same time. Each one holds a Session busy for minutes. */
 const CONCURRENCY = 2
 const POLL = "2 seconds"
+/**
+ * How long a task waits before each automatic retry after a failure nobody chose: a provider error or usage limit, a
+ * role that broke off, a push that failed. After the last one it fails and waits for the person.
+ */
+const RETRY_DELAYS = [Duration.minutes(2), Duration.minutes(10), Duration.minutes(30)]
+/** Times one run tells the orchestrator to go on when it ends a turn with the task still running. */
+const NUDGES = 2
+/** Plans Jev doubts that go back to the planner before autopilot lets the plan through anyway. */
+const REVISIONS = 1
 
 const PLAN = Agent.ID.make("plan")
 /** How long the orchestrator's Session must stay quiet between checks before the run reads the task. */
@@ -234,6 +270,7 @@ const toInfo = (row: Row, counts: Counts = { comments: 0, attachments: 0 }): Inf
   plan: row.plan ?? undefined,
   subtasks: row.subtasks ?? [],
   report: row.report ?? undefined,
+  dependsOn: row.depends_on ?? [],
   comments: counts.comments,
   attachments: counts.attachments,
   time: { created: DateTime.makeUnsafe(row.time_created), updated: DateTime.makeUnsafe(row.time_updated) },
@@ -384,8 +421,36 @@ const layer = Layer.effect(
     const { stopTree } = SessionStopTree.make(sessions, jobs)
     /** Why a failed task was started again, for the orchestrator's resume message. Lost on restart, which says so. */
     const reasons = new Map<ID, string>()
+    /** When a task waiting for an automatic retry may run again. Lost on restart, which only retries it sooner. */
+    const notBefore = new Map<ID, number>()
 
     const row = (id: ID) => db.select().from(TaskTable).where(eq(TaskTable.id, id)).get().pipe(Effect.orDie)
+
+    const autopilotOf = (id: ID) => Effect.map(row(id), (found): Autopilot => found?.autopilot ?? {})
+
+    /**
+     * The tasks this one may wait for, without duplicates: tasks of the same project, never itself, and never one
+     * that already waits for it, so no chain loops.
+     */
+    const dependencies = Effect.fn("Task.dependencies")(function* (
+      projectID: ProjectID,
+      dependsOn: ReadonlyArray<ID>,
+      id?: ID,
+    ) {
+      const rows = yield* db
+        .select({ id: TaskTable.id, depends_on: TaskTable.depends_on })
+        .from(TaskTable)
+        .where(eq(TaskTable.project_id, projectID))
+        .all()
+        .pipe(Effect.orDie)
+      const checked = TaskOrchestration.dependencies(
+        new Map(rows.map((entry) => [entry.id, entry.depends_on ?? []])),
+        dependsOn,
+        id,
+      )
+      if (Result.isFailure(checked)) return yield* new InvalidError({ reason: checked.failure })
+      return checked.success
+    })
 
     /** Comment and attachment counts per task, for the given tasks or all of them. */
     const counts = (ids?: ReadonlyArray<ID>) =>
@@ -687,6 +752,33 @@ const layer = Layer.effect(
     const directModel = (task: Info) =>
       Effect.map(modelsFor(task.projectID), (models) => stageModel(models, "implement", task.model))
 
+    /** Whether a dependency's pull request was merged, so its work is on the base branch. Unknown counts as open. */
+    const merged = (dep: Info) =>
+      dep.pullRequest
+        ? exec(dep.directory, "gh", ["pr", "view", dep.pullRequest.url, "--json", "state", "--jq", ".state"]).pipe(
+            Effect.map((state) => state === "MERGED"),
+            Effect.orElseSucceed(() => false),
+          )
+        : Effect.succeed(false)
+
+    /**
+     * Where the task's branch starts and which branch its pull request targets. Without dependencies, the project
+     * checkout's HEAD and branch. With dependencies whose pull requests are still open, the first one's branch, with
+     * the others merged in, so the pull request stacks on theirs. With every dependency merged, the base branch as
+     * the remote has it, which holds their work even when the checkout was not pulled.
+     */
+    const startPoint = Effect.fn("Task.startPoint")(function* (task: Info, base: string) {
+      const deps = (yield* Effect.forEach(task.dependsOn, (dep) => get(dep).pipe(Effect.option))).flatMap((dep) =>
+        Option.isSome(dep) && dep.value.branch ? [dep.value] : [],
+      )
+      const open = yield* Effect.filter(deps, (dep) => Effect.map(merged(dep), (done) => !done))
+      const [first, ...rest] = open
+      if (first?.branch) return { from: first.branch, base: first.branch, merge: rest.flatMap((dep) => dep.branch ?? []) }
+      if (deps.length === 0 || base === "HEAD") return { base, merge: [] }
+      const fetched = yield* exec(task.directory, "git", ["fetch", "origin", base]).pipe(Effect.option)
+      return { from: Option.isSome(fetched) ? `origin/${base}` : undefined, base, merge: [] }
+    })
+
     /** Creates the task's worktree on a new branch and its Session there, once. */
     const workspace = Effect.fn("Task.workspace")(function* (
       task: Info,
@@ -694,12 +786,32 @@ const layer = Layer.effect(
       model: Model.Ref | undefined,
     ) {
       if (task.sessionID && task.worktree) return task
-      const base = yield* exec(task.directory, "git", ["rev-parse", "--abbrev-ref", "HEAD"])
+      const start = yield* startPoint(task, yield* exec(task.directory, "git", ["rev-parse", "--abbrev-ref", "HEAD"]))
+      const base = start.base
       const branch = branchName(task)
       const created = yield* worktrees
         .create({ projectID: task.projectID, from: AbsolutePath.make(task.directory), name: branch.split("/")[1] })
         .pipe(Effect.mapError((error) => new InvalidError({ reason: `Worktree: ${error.message}` })))
-      yield* exec(created.directory, "git", ["switch", "-c", branch])
+      yield* exec(created.directory, "git", ["switch", "-c", branch, ...(start.from ? [start.from] : [])])
+      // A conflict between two dependencies is left out rather than stopping the task: the plan sees what is missing.
+      for (const other of start.merge)
+        yield* exec(created.directory, "git", ["merge", "--no-edit", other]).pipe(
+          Effect.catchTag("Task.InvalidError", () =>
+            exec(created.directory, "git", ["merge", "--abort"]).pipe(
+              Effect.ignore,
+              Effect.andThen(
+                agentNote(task.id, `The branch ${other} conflicts with ${start.from}, so this task starts without it.`),
+              ),
+            ),
+          ),
+        )
+      if (start.from)
+        yield* agentNote(
+          task.id,
+          start.from === `origin/${base}`
+            ? `Every task this one depends on was merged: it starts from ${start.from}.`
+            : `This task starts from ${start.from}, the branch of a task it depends on; its pull request targets that branch until it merges.`,
+        )
       const session = yield* sessions
         .create({
           title: task.title,
@@ -839,42 +951,51 @@ const layer = Layer.effect(
       }).pipe(Effect.orElseSucceed(() => ({ files: 0, additions: 0, deletions: 0, paths: [] as string[] })))
 
     /**
-     * Asks Jev whether the gate can open without the person, when the settings allow it. Every answer Jev gives
-     * is kept as a comment; on any doubt or error the task waits for the person as before. The plan gate reads the
-     * stored plan, the publish gate QA's stored report; a blocked QA never publishes on its own.
+     * Whether a gate opens without the person. Its switch off, it never does. On, it opens without Jev; with Jev on,
+     * Jev judges first and every verdict is kept as a comment, but a doubt never leaves the task waiting: a plan goes
+     * back to the planner (`revise`, up to `REVISIONS` times) and then through, and a pull request opens as a draft.
+     * A pull request QA reported blocked opens as a draft without asking Jev.
      */
-    const gate = (task: Info, kind: "plan" | "publish", blocked = false) =>
-      Effect.gen(function* () {
-        const current = yield* stored
-        const level = current.autonomy
-        if (level === "off") return false
-        if (kind === "plan" && !current.autoApprovePlan) return false
-        if (kind === "publish" && (!current.autoPublish || level === "cautious")) return false
-        const key = yield* jevEnabled
-        if (!key) return false
-        if (kind === "publish" && blocked) {
-          yield* jevNote(task.id, "QA reported a blocker, so publishing the pull request is left to you.")
-          return false
-        }
-        const verdict = yield* (
-          kind === "plan"
-            ? Jev.judgePlan(key, level, { task, plan: task.plan ?? "" })
-            : Effect.flatMap(diffSummary(task.worktree ?? task.directory, task.base), (diff) =>
-                Jev.judgePublish(key, { task, qa: task.report ?? "", diff }),
-              )
-        ).pipe(
-          Effect.provideService(HttpClient.HttpClient, http),
-          Effect.catchTag("Task.JevError", (error) =>
-            Effect.succeed({ approve: false, detail: error.message } as const),
-          ),
-        )
-        const what = kind === "plan" ? "the plan" : "publishing the pull request"
-        yield* jevNote(
-          task.id,
-          verdict.approve ? `Jev approved ${what} (${verdict.detail}).` : `Jev left ${what} to you: ${verdict.detail}.`,
-        )
-        return verdict.approve
+    const gate = Effect.fn("Task.gate")(function* (task: Info, kind: "plan" | "publish", blocked = false) {
+      const current = yield* stored
+      const auto = kind === "plan" ? current.autoApprovePlan : current.autoPublish
+      const key = auto && !blocked ? yield* jevEnabled : undefined
+      const level = current.autonomy === "off" ? "high" : current.autonomy
+      const verdict = key
+        ? yield* (
+            kind === "plan"
+              ? Jev.judgePlan(key, level, { task, plan: task.plan ?? "" })
+              : Effect.flatMap(diffSummary(task.worktree ?? task.directory, task.base), (diff) =>
+                  Jev.judgePublish(key, { task, qa: task.report ?? "", diff }),
+                )
+          ).pipe(
+            Effect.provideService(HttpClient.HttpClient, http),
+            Effect.catchTag("Task.JevError", (error) =>
+              Effect.succeed({ approve: false, detail: error.message } as const),
+            ),
+          )
+        : undefined
+      const revisions = (yield* autopilotOf(task.id)).revisions ?? 0
+      const decided = TaskOrchestration.gate({
+        kind,
+        auto,
+        blocked,
+        jev: verdict?.approve,
+        revisions,
+        limit: REVISIONS,
       })
+      const what = kind === "plan" ? "the plan" : "publishing the pull request"
+      if (blocked && decided === "draft")
+        yield* agentNote(task.id, "QA reported a blocker, so the pull request opens as a draft.")
+      else if (verdict?.approve) yield* jevNote(task.id, `Jev approved ${what} (${verdict.detail}).`)
+      else if (verdict && decided === "draft")
+        yield* jevNote(task.id, `Jev doubted publishing (${verdict.detail}), so the pull request opens as a draft.`)
+      else if (verdict && decided === "revise")
+        yield* jevNote(task.id, `Jev doubted the plan (${verdict.detail}): it goes back to the planner once.`)
+      else if (verdict && decided === "approve")
+        yield* jevNote(task.id, `Jev still doubts the revised plan (${verdict.detail}); autopilot goes ahead with it.`)
+      return { decided, detail: verdict?.detail ?? "" }
+    })
 
     /**
      * Opens or resumes the task's orchestrator Session with the message its state calls for, waits until the Session
@@ -903,9 +1024,15 @@ const layer = Layer.effect(
         }
       })
       const ctx = yield* context(task)
+      const builtOn =
+        opening.kind === "kickoff"
+          ? (yield* Effect.forEach(task.dependsOn, (dep) => get(dep).pipe(Effect.option))).flatMap((dep) =>
+              Option.isSome(dep) ? [dep.value] : [],
+            )
+          : []
       const text =
         opening.kind === "kickoff"
-          ? Prompts.kickoff(ctx, sizing?.mode ?? "decide")
+          ? Prompts.kickoff(ctx, sizing?.mode ?? "decide", builtOn)
           : opening.kind === "approved"
             ? Prompts.approved()
             : Prompts.resume(opening.reason, task.base)
@@ -922,17 +1049,28 @@ const layer = Layer.effect(
         })
         .pipe(Effect.mapError((error) => new InvalidError({ reason: `Prompt: ${String(error)}` })))
       yield* settle(sessionID)
-      switch (TaskOrchestration.afterTurn((yield* get(id)).status)) {
-        case "publish":
-          return yield* publish(id)
-        case "done":
-          return
-        case "stopped": {
-          const ended = yield* outcome(sessionID)
-          return yield* fail(
-            id,
-            `The orchestrator stopped before finishing the task${ended ? ` (its Session ${ended})` : ""}`,
-          )
+      // A turn that ends with the task unfinished is told to go on, a few times, before the run counts as failed.
+      for (let nudges = 0; ; nudges++) {
+        switch (TaskOrchestration.afterTurn((yield* get(id)).status)) {
+          case "publish":
+            return yield* publish(id)
+          case "done":
+            return
+          case "stopped": {
+            const ended = yield* outcome(sessionID)
+            if (ended || nudges >= NUDGES)
+              return yield* new InvalidError({
+                reason: `The orchestrator stopped before finishing the task${ended ? ` (its Session ${ended})` : ""}`,
+              })
+            yield* sessions
+              .prompt({
+                sessionID,
+                text: Prompts.nudge(task.base),
+                metadata: { source: "task", task: { id, role: "orchestrator", opening: "nudge" } },
+              })
+              .pipe(Effect.mapError((error) => new InvalidError({ reason: `Prompt: ${String(error)}` })))
+            yield* settle(sessionID)
+          }
         }
       }
     })
@@ -944,11 +1082,18 @@ const layer = Layer.effect(
       const task = yield* patch(id, () => ({ status: "publishing" }))
       if (!task.worktree || !task.branch) return yield* new InvalidError({ reason: "The task has no worktree" })
       const split = task.subtasks.length > 0
+      const draft = (yield* autopilotOf(id)).draft === true
       yield* exec(task.worktree, "git", ["add", "-A"])
       const staged = yield* exec(task.worktree, "git", ["status", "--porcelain"])
       // A split task's subtasks are committed already; what is left is what QA fixed.
       if (staged)
         yield* exec(task.worktree, "git", ["commit", "-m", split ? `${task.title}: fixes from QA` : task.title])
+      // Without a remote there is nothing to push to: the branch is the result, and tasks that depend on it stack on it.
+      const remote = yield* exec(task.worktree, "git", ["remote", "get-url", "origin"]).pipe(Effect.option)
+      if (Option.isNone(remote)) {
+        yield* patch(id, () => ({ status: "done", error: null, autopilot: null }))
+        return yield* agentNote(id, `The project has no \`origin\` remote, so nothing was pushed: the work is on the branch \`${task.branch}\`.`)
+      }
       yield* exec(task.worktree, "git", ["push", "-u", "origin", task.branch])
       const body = [
         task.report || task.title,
@@ -973,15 +1118,21 @@ const layer = Layer.effect(
         "--head",
         task.branch,
         ...(task.base ? ["--base", task.base] : []),
+        ...(draft ? ["--draft"] : []),
       ])
       const link = url.split("\n").findLast((line) => line.startsWith("http")) ?? url
       const number = Number(link.match(/\/(\d+)$/)?.[1])
       yield* patch(id, () => ({
         status: "done",
         error: null,
-        pull_request: { url: link, ...(Number.isFinite(number) ? { number } : {}) },
+        autopilot: null,
+        pull_request: { url: link, ...(Number.isFinite(number) ? { number } : {}), ...(draft ? { draft } : {}) },
       }))
     })
+
+    /** Whether a task finished its work and only needs to publish its pull request. */
+    const readyToPublish = (now: Info) =>
+      now.stage === undefined && (now.stages.qa === "succeeded" || (now.run === "direct" && Boolean(now.report)))
 
     /**
      * Direct mode: one Session solves the task, with no plan, review or QA. When it finishes, the board asks to
@@ -1012,11 +1163,39 @@ const layer = Layer.effect(
         .pipe(Effect.mapError((error) => new InvalidError({ reason: `Prompt: ${String(error)}` })))
       yield* settle(sessionID)
       const ended = yield* outcome(sessionID)
-      if (ended) return yield* fail(id, `The direct run ${ended}`)
+      if (ended) return yield* new InvalidError({ reason: `The direct run ${ended}` })
       const report = yield* lastText(sessionID)
       const next = yield* patch(id, () => ({ report: report || null }))
-      const publishing = yield* gate(next, "publish", false)
-      yield* patch(id, () => ({ status: publishing ? "publishing" : "awaiting_publish" })).pipe(Effect.orDie)
+      const verdict = (yield* gate(next, "publish", false)).decided
+      const publishing = verdict !== "wait"
+      const autopilot = yield* autopilotOf(id)
+      yield* patch(id, () => ({
+        status: publishing ? "publishing" : "awaiting_publish",
+        autopilot: { ...autopilot, draft: verdict === "draft" },
+      })).pipe(Effect.orDie)
+    })
+
+    /**
+     * A run failed without anyone choosing it (a provider error or usage limit, a role that broke off, a push that
+     * failed): the task goes back to the queue to resume after a delay, while its automatic retries last; then it
+     * fails and waits for the person. The orchestrator's own `task_fail` and the person's stop never come here.
+     */
+    const retryOrFail = Effect.fn("Task.retryOrFail")(function* (id: ID, reason: string) {
+      const autopilot = yield* autopilotOf(id)
+      const retries = autopilot.retries ?? 0
+      const delay = RETRY_DELAYS[retries]
+      if (!delay) return yield* fail(id, `${reason} (after ${retries} automatic retries)`)
+      reasons.set(id, reason)
+      notBefore.set(id, (yield* Clock.currentTimeMillis) + Duration.toMillis(delay))
+      yield* patch(id, (now) => ({
+        status: readyToPublish(now) ? "publishing" : "queued",
+        error: reason,
+        autopilot: { ...autopilot, retries: retries + 1 },
+      })).pipe(Effect.ignore)
+      yield* agentNote(
+        id,
+        `${reason}. The board tries again in ${Duration.toMinutes(delay)} minutes (automatic retry ${retries + 1} of ${RETRY_DELAYS.length}).`,
+      )
     })
 
     const drive = (id: ID, status: Status) =>
@@ -1024,7 +1203,7 @@ const layer = Layer.effect(
         ? publish(id)
         : Effect.flatMap(get(id), (task) => (task.run === "direct" ? advanceDirect(id) : advance(id)))
       ).pipe(
-        Effect.catchTag("Task.InvalidError", (error) => fail(id, error.message)),
+        Effect.catchTag("Task.InvalidError", (error) => retryOrFail(id, error.message)),
         Effect.catchTag("Task.NotFoundError", () => Effect.void),
       )
 
@@ -1092,9 +1271,19 @@ const layer = Layer.effect(
           return yield* new InvalidError({ reason: `${planner.id} is not a subagent of this Session.` })
         plan = yield* lastText(planner.id)
       }
-      const next = yield* apply(task.id, (now) =>
-        TaskOrchestration.submitPlan(now, { plan, mode: input.mode, subtasks: input.subtasks }),
-      )
+      const submitted = { plan, mode: input.mode, subtasks: input.subtasks }
+      // The plan is checked before the gate, so a revision is asked only of a plan the board would accept.
+      const checked = TaskOrchestration.submitPlan(task, submitted)
+      if (Result.isFailure(checked)) return yield* new InvalidError({ reason: checked.failure })
+      const verdict = yield* gate({ ...task, plan: checked.success.plan }, "plan")
+      if (verdict.decided === "revise") {
+        const autopilot = yield* autopilotOf(task.id)
+        yield* patch(task.id, () => ({ autopilot: { ...autopilot, revisions: (autopilot.revisions ?? 0) + 1 } })).pipe(
+          Effect.orDie,
+        )
+        return { task, verdict: "revise" as const, detail: verdict.detail }
+      }
+      const next = yield* apply(task.id, (now) => TaskOrchestration.submitPlan(now, submitted))
       if (next.sizing?.by === "planner")
         yield* agentNote(
           task.id,
@@ -1103,8 +1292,13 @@ const layer = Layer.effect(
             : "The planner chose to run the task directly, with one implementation and one commit.",
           sessionID,
         )
-      if (yield* gate(next, "plan")) return { task: next, approved: true }
-      return { task: yield* patch(task.id, () => ({ status: "awaiting_plan" })).pipe(Effect.orDie), approved: false }
+      if (verdict.decided === "wait")
+        return {
+          task: yield* patch(task.id, () => ({ status: "awaiting_plan" })).pipe(Effect.orDie),
+          verdict: "wait" as const,
+        }
+      if (!(yield* jevEnabled)) yield* agentNote(task.id, "The plan went ahead on its own: the board approves plans automatically.", sessionID)
+      return { task: next, verdict: "approved" as const }
     })
 
     const updateSubtask = Effect.fn("Task.updateSubtask")(function* (
@@ -1159,11 +1353,14 @@ const layer = Layer.effect(
         if (Result.isFailure(ready)) return Result.fail(ready.failure)
         return Result.succeed({ ...TaskOrchestration.afterFinish(now), report })
       })
-      const publishing = yield* gate(next, "publish", blocked)
-      const final = yield* patch(task.id, () => ({ status: publishing ? "publishing" : "awaiting_publish" })).pipe(
-        Effect.orDie,
-      )
-      return { task: final, publishing, blocked }
+      const verdict = (yield* gate(next, "publish", blocked)).decided
+      const publishing = verdict !== "wait"
+      const autopilot = yield* autopilotOf(task.id)
+      const final = yield* patch(task.id, () => ({
+        status: publishing ? "publishing" : "awaiting_publish",
+        autopilot: { ...autopilot, draft: verdict === "draft" || blocked },
+      })).pipe(Effect.orDie)
+      return { task: final, publishing, blocked, draft: verdict === "draft" }
     })
 
     const giveUp = Effect.fn("Task.giveUp")(function* (sessionID: SessionSchema.ID, reason: string) {
@@ -1209,7 +1406,7 @@ const layer = Layer.effect(
             .join("\n"),
           answer.answered
             ? `Jev answered **${answer.label}** (${Jev.percent(answer.confidence)} sure).`
-            : `Jev was not sure, so it is left to the person: ${answer.detail}.`,
+            : `Jev was not sure (${answer.detail}), so the agent decides and records it as an assumption.`,
         ].join("\n\n"),
       )
       return answer
@@ -1231,18 +1428,37 @@ const layer = Layer.effect(
         })
       }).pipe(Effect.ignore)
 
-    /** Starts queued and publishing tasks while run slots are free. */
+    /**
+     * Starts queued and publishing tasks while run slots are free, in board order. A queued task waits until every task
+     * it depends on is done, and a task waiting for an automatic retry until its delay is over.
+     */
     const tick = Effect.gen(function* () {
       const rows = yield* db
-        .select({ id: TaskTable.id, status: TaskTable.status })
+        .select({ id: TaskTable.id, status: TaskTable.status, depends_on: TaskTable.depends_on })
         .from(TaskTable)
         .where(inArray(TaskTable.status, ["queued", "publishing"]))
-        .orderBy(asc(TaskTable.time_updated))
+        .orderBy(asc(TaskTable.position), asc(TaskTable.time_updated))
         .all()
         .pipe(Effect.orDie)
-      for (const { id, status } of rows) {
+      const deps = [...new Set(rows.flatMap((entry) => entry.depends_on ?? []))]
+      // A dependency deleted since counts as done: it is no longer waited for.
+      const states = new Map(
+        deps.length === 0
+          ? []
+          : (yield* db
+              .select({ id: TaskTable.id, status: TaskTable.status })
+              .from(TaskTable)
+              .where(inArray(TaskTable.id, deps))
+              .all()
+              .pipe(Effect.orDie)).map((entry) => [entry.id, entry.status]),
+      )
+      const now = yield* Clock.currentTimeMillis
+      for (const { id, status, depends_on } of rows) {
         if (FiberMap.hasUnsafe(runs, id)) continue
         if ((yield* FiberMap.size(runs)) >= CONCURRENCY) return
+        if ((notBefore.get(id) ?? 0) > now) continue
+        if (status === "queued" && TaskOrchestration.waiting(depends_on ?? [], states)) continue
+        notBefore.delete(id)
         yield* FiberMap.run(runs, id, drive(id, status), { onlyIfMissing: true })
       }
     })
@@ -1292,13 +1508,18 @@ const layer = Layer.effect(
     })
 
     const run = Effect.gen(function* () {
-      // A stage cut short by a restart may have half-applied edits, so it fails and waits for a retry instead of resuming.
-      yield* db
-        .update(TaskTable)
-        .set({ status: "failed", error: "The server stopped during this stage" })
+      // A task cut short by a restart resumes: its orchestrator reads where the task is, and uncommitted changes belong to
+      // the step in progress.
+      const interrupted = yield* db
+        .select({ id: TaskTable.id })
+        .from(TaskTable)
         .where(eq(TaskTable.status, "running"))
-        .run()
+        .all()
         .pipe(Effect.orDie)
+      for (const entry of interrupted) {
+        reasons.set(entry.id, "the server restarted while the task was running")
+        yield* patch(entry.id, () => ({ status: "queued", error: null })).pipe(Effect.ignore)
+      }
       const describing = yield* db
         .select({ id: TaskTable.id, describe: TaskTable.describe })
         .from(TaskTable)
@@ -1330,6 +1551,7 @@ const layer = Layer.effect(
     const create = Effect.fn("Task.create")(function* (input: CreateInput) {
       const project = yield* resolveProject(input.directory)
       if (!project.vcs) return yield* new InvalidError({ reason: "Tasks need a git repository" })
+      const dependsOn = yield* dependencies(project.id, input.dependsOn ?? [])
       const id = ID.create()
       const position = (yield* db.select({ id: TaskTable.id }).from(TaskTable).all().pipe(Effect.orDie)).length
       yield* db
@@ -1344,12 +1566,56 @@ const layer = Layer.effect(
           status: "todo",
           stages: pendingStages,
           position,
+          depends_on: dependsOn,
         })
         .run()
         .pipe(Effect.orDie)
       if (input.describe) return yield* describe(id).pipe(Effect.catchTag("Task.NotFoundError", Effect.die))
       return yield* get(id).pipe(Effect.orDie)
     })
+
+    /** Queues a task to do, or a failed one to retry from where it failed, with a new set of automatic retries. */
+    const queue = (task: Info, preferredRun?: Run) =>
+      Effect.gen(function* () {
+        if (task.status === "failed") reasons.set(task.id, task.error ?? "the last run failed")
+        notBefore.delete(task.id)
+        const run = task.run ?? preferredRun ?? "orchestrated"
+        // A pull request QA blocked still opens as a draft.
+        const draft = (yield* autopilotOf(task.id)).draft
+        return yield* transition(
+          task.id,
+          ["todo", "failed"],
+          (now) => ({
+            status: readyToPublish(now) ? "publishing" : "queued",
+            error: null,
+            run,
+            autopilot: draft ? { draft } : null,
+          }),
+          "start",
+        )
+      })
+
+    /** Every task `task` waits for, directly or through others, that is to do or failed, deepest first. */
+    const waitsFor = (task: Info) =>
+      Effect.gen(function* () {
+        const found: Array<Info> = []
+        const seen = new Set<ID>([task.id])
+        const visit = (deps: ReadonlyArray<ID>): Effect.Effect<void> =>
+          Effect.forEach(
+            deps.filter((dep) => !seen.has(dep)),
+            (dep) =>
+              Effect.gen(function* () {
+                seen.add(dep)
+                const info = yield* get(dep).pipe(Effect.option)
+                if (Option.isNone(info)) return
+                yield* visit(info.value.dependsOn)
+                if (info.value.status === "todo" || info.value.status === "failed") found.push(info.value)
+              }),
+            { discard: true },
+          )
+        yield* visit(task.dependsOn)
+        return found
+      })
 
     const transition = (id: ID, from: ReadonlyArray<Status>, to: (task: Info) => Partial<Row>, action: string) =>
       Effect.gen(function* () {
@@ -1365,13 +1631,17 @@ const layer = Layer.effect(
       list,
       get,
       create,
-      update: (id, input) =>
-        patch(id, () => ({
+      update: Effect.fn("Task.update")(function* (id: ID, input: UpdateInput) {
+        const task = yield* get(id)
+        const dependsOn = input.dependsOn && (yield* dependencies(task.projectID, input.dependsOn, id))
+        return yield* patch(id, () => ({
           ...(input.title !== undefined ? { title: input.title.trim() } : {}),
           ...(input.description !== undefined ? { description: input.description.trim() || null } : {}),
           ...(input.position !== undefined ? { position: input.position } : {}),
           ...(input.model !== undefined ? { model: input.model } : {}),
-        })),
+          ...(dependsOn ? { depends_on: dependsOn } : {}),
+        }))
+      }),
       remove: Effect.fn("Task.remove")(function* (id: ID) {
         const task = yield* get(id)
         if (task.status === "running" || task.status === "publishing")
@@ -1386,17 +1656,11 @@ const layer = Layer.effect(
       start: (id, input) =>
         Effect.gen(function* () {
           const task = yield* get(id)
-          if (task.status === "failed") reasons.set(id, task.error ?? "the last run failed")
-          const run = task.run ?? input?.run ?? "orchestrated"
-          return yield* transition(
-            id,
-            ["todo", "failed"],
-            (now) =>
-              now.stage === undefined && now.stages.qa === "succeeded"
-                ? { status: "publishing", error: null, run }
-                : { status: "queued", error: null, run },
-            "start",
-          )
+          if (task.status !== "todo" && task.status !== "failed")
+            return yield* new InvalidError({ reason: `Cannot start a task that is ${task.status}` })
+          // The chain it waits for starts too: a dependency left to do (or failed) would keep it queued forever.
+          for (const dep of yield* waitsFor(task)) yield* queue(dep)
+          return yield* queue(task, input?.run)
         }),
       approve: (id) =>
         Effect.gen(function* () {

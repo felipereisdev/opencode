@@ -4512,6 +4512,7 @@ declare module "opencode:plugin" {
     plan?: string
     subtasks: TaskSubtask[]
     report?: string
+    dependsOn: TaskID[]
     comments: number
     attachments: number
     time: {
@@ -4535,6 +4536,7 @@ declare module "opencode:plugin" {
   export type TaskPullRequest = {
     url: string
     number?: number
+    draft?: boolean
   }
 
   export type TaskRun = "orchestrated" | "direct"
@@ -5813,6 +5815,7 @@ declare module "opencode:plugin" {
           description?: string
           model?: ModelRef
           describe?: boolean
+          dependsOn?: TaskID[]
         }) => Promise<TaskInfo>
         delete: (input: {
           taskID: string
@@ -5868,6 +5871,7 @@ declare module "opencode:plugin" {
           description?: string
           position?: number
           model?: ModelRef | null
+          dependsOn?: TaskID[]
         }) => Promise<TaskInfo>
       }
       usage: {

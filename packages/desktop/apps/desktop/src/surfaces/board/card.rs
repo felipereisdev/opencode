@@ -55,11 +55,15 @@ fn bar_ink(p: &Pal, state: TaskStageState, waiting: bool) -> Color {
     }
 }
 
-/// The status trail: what the task is doing, how many stages are done, and one bar per stage.
-/// A direct run has no stages, so it shows only its status.
-pub(super) fn trail(p: &Pal, task: &TaskInfo) -> El {
+/// The status trail: what the task is doing, how many stages are done, and one bar per stage. A queued task
+/// that waits for another names it; a direct run has no stages, so it shows only its status.
+pub(super) fn trail(p: &Pal, task: &TaskInfo, waiting_for: Option<&TaskInfo>) -> El {
     if task.run == Some(TaskRun::Direct) {
         let label = match task.status {
+            TaskStatus::Queued if waiting_for.is_some() => {
+                [t!("board.status.waitingFor"), " ", waiting_for.map_or("", |dep| dep.title.as_str())].concat()
+            }
+            TaskStatus::Done if task.pull_draft => t!("board.stage.publishedDraft").to_owned(),
             TaskStatus::Done => t!("board.stage.published").to_owned(),
             status => format!("{} · {}", t!("board.run.directStatus"), status_label(status)),
         };
@@ -73,6 +77,9 @@ pub(super) fn trail(p: &Pal, task: &TaskInfo) -> El {
     }
     let waiting = task.status.awaits_approval();
     let label = match (task.status, task.stage) {
+        (TaskStatus::Queued, _) if waiting_for.is_some() => {
+            [t!("board.status.waitingFor"), " ", waiting_for.map_or("", |dep| dep.title.as_str())].concat()
+        }
         // A split task names the subtask it is on, and whether that subtask is in review.
         (TaskStatus::Running | TaskStatus::Failed, Some(TaskStage::Implement)) if !task.subtasks.is_empty() => match task.current_subtask() {
             Some((n, sub)) => {
@@ -84,6 +91,7 @@ pub(super) fn trail(p: &Pal, task: &TaskInfo) -> El {
         (TaskStatus::Running | TaskStatus::Failed, Some(stage)) => {
             [stage_label(stage), " · ", status_label(task.status)].concat()
         }
+        (TaskStatus::Done, _) if task.pull_draft => t!("board.stage.publishedDraft").to_owned(),
         (TaskStatus::Done, _) => t!("board.stage.published").to_owned(),
         (status, _) => status_label(status).to_owned(),
     };
@@ -179,7 +187,7 @@ pub(super) fn start_control(s: &App, p: &Pal, task: &TaskInfo, busy: bool, key: 
         .child(icon(&ic::CHEVRON_DOWN, 14.0).color(p.icon_muted))
 }
 
-pub fn view(s: &App, p: &Pal, task: &TaskInfo, project: &str, busy: bool) -> El {
+pub fn view(s: &App, p: &Pal, task: &TaskInfo, waiting_for: Option<&TaskInfo>, project: &str, busy: bool) -> El {
     let k = &kit(p);
     let id = task.id.clone();
     let mut actions = row().w_full().gap(4.0).center_y();
@@ -247,9 +255,14 @@ pub fn view(s: &App, p: &Pal, task: &TaskInfo, project: &str, busy: bool) -> El 
         .gap(10.0)
         .child(text(project).font(PROJECT).color(p.muted).truncate())
         .child(text(&task.title).font(TITLE).color(p.text).w_full().wrap().max_lines(3))
-        .child(trail(p, task));
-    if let (TaskStatus::Failed, Some(error)) = (task.status, &task.error) {
-        lines = lines.child(text(error).font(ERROR).color(p.danger).w_full().wrap().max_lines(3));
+        .child(trail(p, task, waiting_for));
+    match (task.status, &task.error) {
+        (TaskStatus::Failed, Some(error)) => lines = lines.child(text(error).font(ERROR).color(p.danger).w_full().wrap().max_lines(3)),
+        // A queued task with an error waits for an automatic retry: the reason, quietly.
+        (TaskStatus::Queued | TaskStatus::Publishing, Some(error)) => {
+            lines = lines.child(text(error).font(ERROR).color(p.muted).w_full().wrap().max_lines(2));
+        }
+        _ => {}
     }
     let reference = match (&task.pull_number, &task.branch) {
         (Some(number), _) => Some(format!("#{number}")),

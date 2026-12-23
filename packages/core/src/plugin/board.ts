@@ -21,7 +21,10 @@ const BOARD_WRITES = [
   "board_attachment_remove",
 ].map((tool) => deny(tool))
 
-/** A role never starts another board role. Questions stay allowed: `jev_ask` first, then the person. */
+/**
+ * A role never starts another board role. The person's `question` tool is hidden from every board agent (see
+ * `BoardOrchestratorTools.hidden`): a run is unattended, so doubts go to `jev_ask` or become recorded assumptions.
+ */
 const UNATTENDED = [deny("subagent", "board-*"), ...BOARD_WRITES]
 
 /** Read-only roles: no file edits, no files saved from the task, and only the search subagent. */

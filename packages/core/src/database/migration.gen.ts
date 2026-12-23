@@ -83,6 +83,7 @@ import m80 from "./migration/20261218163708_task_subtasks.js"
 import m81 from "./migration/20261218165446_wiki.js"
 import m82 from "./migration/20261218170659_task_report.js"
 import m83 from "./migration/20261223115506_task_run.js"
+import m84 from "./migration/20261223165114_task_autopilot.js"
 
 export const migrations = [
   m00,
@@ -169,4 +170,5 @@ export const migrations = [
   m81,
   m82,
   m83,
+  m84,
 ] satisfies DatabaseMigration.Migration[]

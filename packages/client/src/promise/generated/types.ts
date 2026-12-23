@@ -474,7 +474,7 @@ export type TaskStage = "plan" | "implement" | "review" | "qa"
 
 export type TaskStageState = "pending" | "running" | "succeeded" | "failed"
 
-export type TaskPullRequest = { url: string; number?: number }
+export type TaskPullRequest = { url: string; number?: number; draft?: boolean }
 
 export type TaskDescribe = { state: "running" | "failed"; error?: string }
 
@@ -2982,6 +2982,7 @@ export type TaskInfo = {
   plan?: string
   subtasks: Array<TaskSubtask>
   report?: string
+  dependsOn: Array<TaskID>
   comments: number
   attachments: number
   time: { created: number; updated: number }
@@ -5778,6 +5779,7 @@ export type ExperimentalTaskCreateInput = {
   readonly description?: string | undefined
   readonly model?: { readonly id: string; readonly providerID: string; readonly variant?: string } | undefined
   readonly describe?: boolean | undefined
+  readonly dependsOn?: ReadonlyArray<string> | undefined
 }
 
 export type ExperimentalTaskCreateOutput = { data: TaskInfo }["data"]
@@ -5796,6 +5798,7 @@ export type ExperimentalTaskUpdateInput = {
   readonly description?: string | undefined
   readonly position?: number | undefined
   readonly model?: { readonly id: string; readonly providerID: string; readonly variant?: string } | null | undefined
+  readonly dependsOn?: ReadonlyArray<string> | undefined
 }
 
 export type ExperimentalTaskUpdateOutput = { data: TaskInfo }["data"]

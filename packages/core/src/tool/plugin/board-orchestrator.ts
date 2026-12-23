@@ -9,6 +9,7 @@ import { Environment } from "../../environment/index.js"
 import { SessionSchema } from "../../session/schema.js"
 import { Task } from "../../task.js"
 import { TaskOrchestration } from "../../task/orchestration.js"
+import { QuestionTool } from "./question.js"
 import { SubagentTool } from "./subagent.js"
 
 /** The tools only a task's orchestrator Session sees. */
@@ -28,10 +29,15 @@ export const ASK = "jev_ask"
 export const isBoardAgent = (agent: string) =>
   agent === Task.ORCHESTRATOR || agent === Task.DIRECT || Task.roleOf(agent) !== undefined
 
-/** The tools to hide from an agent: the orchestrator's own tools elsewhere, and `jev_ask` outside a board run or while Jev is disabled. */
+/**
+ * The tools to hide from an agent: the orchestrator's own tools elsewhere, `jev_ask` outside a board run or while Jev
+ * is disabled, and the person's `question` inside a board run, which nobody watches: a question there held a run
+ * slot for hours. Board agents decide instead and record the assumption.
+ */
 export const hidden = (agent: string, jevEnabled: boolean): ReadonlyArray<string> => [
   ...(agent === Task.ORCHESTRATOR ? [] : TOOLS),
   ...(isBoardAgent(agent) && jevEnabled ? [] : [ASK]),
+  ...(isBoardAgent(agent) ? [QuestionTool.name] : []),
 ]
 
 /** The tool's text for Jev's answer or doubt. */
@@ -40,7 +46,7 @@ export const askText = (
 ) =>
   answer.answered
     ? `Jev answered: ${answer.label} (${Math.round(answer.confidence * 100)}%)`
-    : `Jev is not sure (${answer.detail}): ask the person with the \`question\` tool`
+    : `Jev is not sure (${answer.detail}). Nobody else answers during a board run: decide yourself with the option you recommend and record it as an assumption.`
 
 const failure = (error: { readonly message: string }) => new ToolFailure({ message: error.message, error })
 
@@ -139,7 +145,7 @@ export const Plugin = {
           name: "task_plan_submit",
           description: [
             "Submit the planner's plan for this task. The board stores it with its mode and subtasks, then runs the plan gate.",
-            'It returns "approved, continue" when the plan may be implemented now, or "wait": then end your turn at once; a message tells you when the person approves.',
+            'It returns "approved, continue" when the plan may be implemented now; "revise" when Jev doubted it: delegate the plan back to the planner once with the reason, then submit the revised plan; or "wait": then end your turn at once; a message tells you when the person approves.',
             "Pass plannerSessionID (the planner's subagent sessionID) so the board stores its last message exactly as written, or plan with the full text.",
           ].join("\n"),
           input: Schema.Struct({
@@ -155,15 +161,21 @@ export const Plugin = {
                 "In split mode, every `## S<n> · <title>` heading of the plan, in order. Empty in direct mode.",
             }),
           }),
-          output: Schema.Struct({ approved: Schema.Boolean, task: View }),
+          output: Schema.Struct({
+            verdict: Schema.Literals(["approved", "revise", "wait"]),
+            task: View,
+          }),
           options,
           execute: (input, context) =>
             orchestration.submitPlan(context.sessionID, input).pipe(
-              Effect.map(({ task, approved }) => ({
-                output: { approved, task: view(task) },
-                content: approved
-                  ? `The plan is approved, continue.\n${trail(task)}`
-                  : "Wait: the plan waits for the person's approval. End your turn now; you will get a message when the person approves.",
+              Effect.map((result) => ({
+                output: { verdict: result.verdict, task: view(result.task) },
+                content:
+                  result.verdict === "approved"
+                    ? `The plan is approved, continue.\n${trail(result.task)}`
+                    : result.verdict === "revise"
+                      ? `Revise: Jev doubted the plan (${result.detail}). Delegate it back to board-planner once, with its plan and this reason: decide every open point and record it under Assumptions, make each step a closed instruction naming files and symbols, and cut what is outside the task. Then submit the revised plan.`
+                      : "Wait: the plan waits for the person's approval. End your turn now; you will get a message when the person approves.",
               })),
               Effect.mapError(failure),
             ),
@@ -228,14 +240,19 @@ export const Plugin = {
             status: Schema.Literals(["ready", "blocked"]).annotate({ description: "From the report's STATUS line." }),
             report: Schema.String.annotate({ description: "QA's report, unchanged." }),
           }),
-          output: Schema.Struct({ publishing: Schema.Boolean, blocked: Schema.Boolean, task: View }),
+          output: Schema.Struct({
+            publishing: Schema.Boolean,
+            blocked: Schema.Boolean,
+            draft: Schema.Boolean,
+            task: View,
+          }),
           options,
           execute: (input, context) =>
             orchestration.finish(context.sessionID, input).pipe(
-              Effect.map(({ task, publishing, blocked }) => ({
-                output: { publishing, blocked, task: view(task) },
+              Effect.map(({ task, publishing, blocked, draft }) => ({
+                output: { publishing, blocked, draft, task: view(task) },
                 content: publishing
-                  ? "Finished: the board publishes the pull request. End your turn now."
+                  ? `Finished: the board publishes the pull request${draft ? " as a draft" : ""}. End your turn now.`
                   : `Finished: ${blocked ? "QA reported a blocker, so " : ""}publishing waits for the person. End your turn now.`,
               })),
               Effect.mapError(failure),
@@ -245,8 +262,8 @@ export const Plugin = {
         editor.add({
           name: ASK,
           description: [
-            "Ask Jev a single-choice question you cannot settle from the code, the task, its comments or the wiki, instead of waiting for the person.",
-            "Jev answers only when it is sure; otherwise ask the person with the `question` tool. Decisions only the person can make (product, scope, cost, credentials, anything irreversible) always go to the person.",
+            "Ask Jev a single-choice question you cannot settle from the code, the task, its comments or the wiki. Nobody else answers during a board run.",
+            "Jev answers only when it is sure; otherwise decide yourself with the option you recommend and record it as an assumption, so the person reviews it in the pull request.",
             "Mark the option you recommend: below the high autonomy level Jev only confirms that one. Every question and answer is posted on the task.",
           ].join("\n"),
           input: Schema.Struct({

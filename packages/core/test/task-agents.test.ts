@@ -124,16 +124,16 @@ describe("board orchestrator tools", () => {
   )
 
   it.effect(
-    "offers the orchestrator's tools only to the orchestrator, and jev_ask only to board agents while Jev is enabled",
+    "offers the orchestrator's tools only to the orchestrator, jev_ask only to board agents while Jev is enabled, and the person's question to no board agent",
     () =>
       Effect.sync(() => {
         const { hidden, TOOLS, ASK } = BoardOrchestratorTools
-        expect(hidden("board-orchestrator", true)).toEqual([])
-        expect(hidden("board-orchestrator", false)).toEqual([ASK])
-        expect(hidden("board-reviewer", true)).toEqual([...TOOLS])
-        expect(hidden("board-reviewer", false)).toEqual([...TOOLS, ASK])
-        expect(hidden("board-direct", true)).toEqual([...TOOLS])
-        expect(hidden("board-direct", false)).toEqual([...TOOLS, ASK])
+        expect(hidden("board-orchestrator", true)).toEqual(["question"])
+        expect(hidden("board-orchestrator", false)).toEqual([ASK, "question"])
+        expect(hidden("board-reviewer", true)).toEqual([...TOOLS, "question"])
+        expect(hidden("board-reviewer", false)).toEqual([...TOOLS, ASK, "question"])
+        expect(hidden("board-direct", true)).toEqual([...TOOLS, "question"])
+        expect(hidden("board-direct", false)).toEqual([...TOOLS, ASK, "question"])
         expect(hidden("build", true)).toEqual([...TOOLS, ASK])
       }),
   )

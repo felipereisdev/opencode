@@ -6,6 +6,14 @@ import type { Task } from "@opencode/schema/task"
 import { Timestamps } from "../database/schema.sql.js"
 import type { SessionSchema } from "../session/schema.js"
 
+/** The autopilot's own state for a task: automatic retries spent, plan revisions Jev asked for, and a draft publish. */
+export interface Autopilot {
+  readonly retries?: number
+  readonly revisions?: number
+  /** QA reported a blocker or Jev doubted it: the pull request opens as a draft. */
+  readonly draft?: boolean
+}
+
 export const TaskTable = sqliteTable(
   "task",
   {
@@ -32,6 +40,10 @@ export const TaskTable = sqliteTable(
     plan: text(),
     subtasks: text({ mode: "json" }).$type<ReadonlyArray<Task.Subtask>>(),
     report: text(),
+    /** Tasks that must be done (their pull request opened) before this one starts. */
+    depends_on: text({ mode: "json" }).$type<ReadonlyArray<Task.ID>>(),
+    /** What the board's autopilot keeps between runs of the task; see `Task.Autopilot`. */
+    autopilot: text({ mode: "json" }).$type<Autopilot>(),
     ...Timestamps,
   },
   (table) => [index("task_project_idx").on(table.project_id), index("task_status_idx").on(table.status)],

@@ -101,6 +101,8 @@ export type Status = typeof Status.Type
 export const PullRequest = Schema.Struct({
   url: Schema.String,
   number: NonNegativeInt.pipe(optional),
+  /** Opened as a draft: QA reported a blocker, or Jev doubted it could be published. */
+  draft: Schema.Boolean.pipe(optional),
 }).annotate({ identifier: "Task.PullRequest" })
 export interface PullRequest extends Schema.Schema.Type<typeof PullRequest> {}
 
@@ -145,6 +147,11 @@ export const Info = Schema.Struct({
   subtasks: Schema.Array(Subtask),
   /** QA's report without its status line, once QA finished. It becomes the pull request's description. */
   report: Schema.String.pipe(optional),
+  /**
+   * Tasks that must be done (their pull request opened) before this one starts. A queued task waits for them, and its
+   * branch starts from theirs, so its pull request stacks on theirs until they merge.
+   */
+  dependsOn: Schema.Array(ID),
   comments: NonNegativeInt,
   attachments: NonNegativeInt,
   time: Schema.Struct({ created: DateTimeUtcFromMillis, updated: DateTimeUtcFromMillis }),
@@ -160,6 +167,8 @@ export const CreateInput = Schema.Struct({
   model: Model.Ref.pipe(optional),
   /** Have an agent write the functional description from the title and the notes in `description`. */
   describe: Schema.Boolean.pipe(optional),
+  /** Tasks of the same project this one waits for; see `Info.dependsOn`. */
+  dependsOn: Schema.Array(ID).pipe(optional),
 }).annotate({ identifier: "Task.CreateInput" })
 export interface CreateInput extends Schema.Schema.Type<typeof CreateInput> {}
 
@@ -175,6 +184,8 @@ export const UpdateInput = Schema.Struct({
   position: NonNegativeInt.pipe(optional),
   /** The model for this task's stages; null goes back to the board's default. */
   model: Schema.NullOr(Model.Ref).pipe(optional),
+  /** Replaces the tasks this one waits for; an empty list removes them. */
+  dependsOn: Schema.Array(ID).pipe(optional),
 }).annotate({ identifier: "Task.UpdateInput" })
 export interface UpdateInput extends Schema.Schema.Type<typeof UpdateInput> {}
 
@@ -238,8 +249,8 @@ export const AttachmentInput = Schema.Struct({
 export interface AttachmentInput extends Schema.Schema.Type<typeof AttachmentInput> {}
 
 /**
- * How much Jev may approve on its own. Every level approves only when Jev is confident; anything else waits
- * for the person. Approving the plan needs `cautious`, publishing needs `balanced`.
+ * How confident Jev must be, when a key is saved: to answer an agent's question, to size a task, and to let a plan or
+ * a pull request through the automatic gates. `off` turns Jev off; the gates then follow their own switches alone.
  */
 export const Autonomy = Schema.Literals(["off", "cautious", "balanced", "high"]).annotate({
   identifier: "Task.Autonomy",
@@ -260,9 +271,15 @@ export const Settings = Schema.Struct({
   /** The model that writes functional descriptions. Absent means the plan's. */
   describeModel: Model.Ref.pipe(optional),
   autonomy: Autonomy,
-  /** Let Jev approve plans. */
+  /**
+   * Plans go ahead without the person. With Jev on, a plan Jev doubts goes back to the planner once, then goes ahead.
+   * Off, every plan waits for the person's approval.
+   */
   autoApprovePlan: Schema.Boolean,
-  /** Let Jev approve publishing the pull request. */
+  /**
+   * Pull requests open without the person: as a draft when QA reported a blocker or Jev doubted it. Off, every
+   * finished task waits for the person's approval.
+   */
   autoPublish: Schema.Boolean,
   /** Whether a Jev key is saved. The key itself is never returned. */
   jevKey: Schema.Boolean,

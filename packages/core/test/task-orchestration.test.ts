@@ -13,6 +13,7 @@ const base: Task.Info = {
   stages: { plan: "running", implement: "pending", review: "pending", qa: "pending" },
   position: 0,
   subtasks: [],
+  dependsOn: [],
   comments: 0,
   attachments: 0,
   time: { created: DateTime.makeUnsafe(0), updated: DateTime.makeUnsafe(0) },
@@ -221,5 +222,44 @@ describe("the run loop", () => {
       kind: "resume",
       reason: "the task was queued again",
     })
+  })
+
+  test("dependencies stay in the project, never include the task, and never loop", () => {
+    const graph = new Map<string, ReadonlyArray<string>>([
+      ["a", []],
+      ["b", ["a"]],
+      ["c", ["b"]],
+    ])
+    expect(ok(TaskOrchestration.dependencies(graph, ["a", "b", "a"]))).toEqual(["a", "b"])
+    expect(ok(TaskOrchestration.dependencies(graph, ["b"], "c"))).toEqual(["b"])
+    expect(refused(TaskOrchestration.dependencies(graph, ["c"], "c"))).toContain("itself")
+    expect(refused(TaskOrchestration.dependencies(graph, ["z"], "c"))).toContain("No task z")
+    // a waits for c through b: a cannot depend on c.
+    expect(refused(TaskOrchestration.dependencies(graph, ["c"], "a"))).toContain("wait for each other")
+  })
+
+  test("a queued task waits for each dependency that exists and is not done", () => {
+    const states = new Map<string, Task.Status>([
+      ["a", "done"],
+      ["b", "awaiting_plan"],
+    ])
+    expect(TaskOrchestration.waiting(["a"], states)).toBe(false)
+    expect(TaskOrchestration.waiting(["a", "b"], states)).toBe(true)
+    expect(TaskOrchestration.waiting(["deleted"], states)).toBe(false)
+  })
+
+  test("a gate waits only when its switch is off; under autopilot a doubt revises the plan once or drafts the pull request", () => {
+    const plan = { kind: "plan", auto: true, limit: 1 } as const
+    expect(TaskOrchestration.gate({ ...plan, auto: false })).toBe("wait")
+    expect(TaskOrchestration.gate(plan)).toBe("approve")
+    expect(TaskOrchestration.gate({ ...plan, jev: true })).toBe("approve")
+    expect(TaskOrchestration.gate({ ...plan, jev: false })).toBe("revise")
+    expect(TaskOrchestration.gate({ ...plan, jev: false, revisions: 1 })).toBe("approve")
+
+    const publish = { kind: "publish", auto: true, limit: 1 } as const
+    expect(TaskOrchestration.gate({ ...publish, auto: false, blocked: true })).toBe("wait")
+    expect(TaskOrchestration.gate(publish)).toBe("approve")
+    expect(TaskOrchestration.gate({ ...publish, blocked: true })).toBe("draft")
+    expect(TaskOrchestration.gate({ ...publish, jev: false })).toBe("draft")
   })
 })

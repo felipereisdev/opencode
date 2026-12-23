@@ -12443,6 +12443,8 @@ pub struct ExperimentalAutomationDeleteInput {
     pub automation_id: AutomationID,
 }
 
+string_type!(TaskID, "`Task.ID`");
+
 /// Input of `Client::experimental_task_create`.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ExperimentalTaskCreateInput {
@@ -12451,9 +12453,8 @@ pub struct ExperimentalTaskCreateInput {
     pub description: Option<String>,
     pub model: Option<ModelRef>,
     pub describe: Option<bool>,
+    pub depends_on: Option<Vec<TaskID>>,
 }
-
-string_type!(TaskID, "`Task.ID`");
 
 literal_enum! {
 /// `Task.Status`
@@ -12502,6 +12503,8 @@ pub struct TaskPullRequest {
     pub url: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub number: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft: Option<bool>,
 }
 
 literal_enum! {
@@ -12614,6 +12617,8 @@ pub struct TaskInfo {
     pub subtasks: Vec<TaskSubtask>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub report: Option<String>,
+    #[serde(rename = "dependsOn")]
+    pub depends_on: Vec<TaskID>,
     pub comments: i64,
     pub attachments: i64,
     pub time: BlobImageTime,
@@ -12648,6 +12653,7 @@ pub struct ExperimentalTaskUpdateInput {
     pub description: Option<String>,
     pub position: Option<i64>,
     pub model: Option<Option<ModelRef>>,
+    pub depends_on: Option<Vec<TaskID>>,
 }
 
 /// Output of `Client::experimental_task_update`.

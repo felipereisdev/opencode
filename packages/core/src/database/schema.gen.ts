@@ -468,6 +468,8 @@ const schema: Omit<DatabaseMigration.Imperative, "id"> = {
           \`plan\` text,
           \`subtasks\` text,
           \`report\` text,
+          \`depends_on\` text,
+          \`autopilot\` text,
           \`time_created\` integer NOT NULL,
           \`time_updated\` integer NOT NULL
         );

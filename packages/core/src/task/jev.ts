@@ -42,8 +42,9 @@ export const SETTINGS_KEY = "board:settings"
 export const INTEGRATION = Integration.ID.make("board.jev")
 
 /**
- * Jev's key when Jev is enabled: a key is saved and the board's autonomy is not "off". Disabled, everything Jev
- * would decide (sizing, the plan and publish gates, wiki curation, `jev_ask`) is left to the person.
+ * Jev's key when Jev is enabled: a key is saved and the board's autonomy is not "off". Disabled, the planner sizes the
+ * task, the gates follow their switches alone, agents decide their doubts as assumptions, and the person curates the
+ * wiki.
  */
 export const enabledKey = (kv: KV.Interface, credentials: Credential.Interface) =>
   Effect.gen(function* () {
@@ -162,7 +163,7 @@ export const judgePlan = (
       human_decision: {
         type: "noul",
         instructions:
-          "Does the plan leave a decision only a person can make, such as a product choice, credentials, payment, a data migration, a destructive or irreversible change, or a change of scope?",
+          "Does the plan leave open a decision only a person can make, such as credentials, payment, migrating or deleting real data, a destructive or irreversible change, or a change of scope? Product choices the plan already took and recorded under Assumptions are settled for review in the pull request: they do not count.",
       },
     },
     JUDGE_TIMEOUT,
@@ -255,7 +256,8 @@ export const judgePublish = (key: string, input: Finished) =>
       },
       blocker: {
         type: "noul",
-        instructions: "Did the agent report a blocker, an open question, a failing test or unfinished work?",
+        instructions:
+          "Did the agent report a blocker, a failing test or unfinished work? Decisions it took and recorded as assumptions, and failures it showed existed before the change, do not count.",
       },
     },
     JUDGE_TIMEOUT,

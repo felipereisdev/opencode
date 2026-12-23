@@ -109,6 +109,8 @@ pub struct TaskInfo {
     pub base: Option<String>,
     pub pull_request: Option<String>,
     pub pull_number: Option<u64>,
+    /// The pull request opened as a draft: QA reported a blocker, or Jev doubted it.
+    pub pull_draft: bool,
     pub error: Option<String>,
     /// The model this task's stages run with; `None` follows the board's settings.
     pub model: Option<ModelRef>,
@@ -122,6 +124,8 @@ pub struct TaskInfo {
     pub plan: Option<String>,
     /// The plan's subtasks, in order; empty unless the task is split.
     pub subtasks: Vec<TaskSubtask>,
+    /// Tasks that must be done before this one starts; its branch starts from theirs.
+    pub depends_on: Vec<String>,
     pub comments: u64,
     pub attachments: u64,
     pub updated: i64,
@@ -203,6 +207,16 @@ pub struct TaskSubtask {
 
 impl TaskInfo {
     /// Stages that succeeded, for the trail's "n/4" count.
+    /// The first task this one still waits for while it is queued: one in `tasks` that is not done.
+    pub fn waiting_for<'a>(&self, tasks: &'a [TaskInfo]) -> Option<&'a TaskInfo> {
+        if self.status != TaskStatus::Queued {
+            return None;
+        }
+        self.depends_on
+            .iter()
+            .find_map(|id| tasks.iter().find(|task| task.id == *id && task.status != TaskStatus::Done))
+    }
+
     pub fn done_stages(&self) -> usize {
         self.stages.iter().filter(|s| **s == TaskStageState::Succeeded).count()
     }
@@ -271,6 +285,7 @@ pub fn parse_task(v: &Value) -> Option<TaskInfo> {
         base: string(v, "base"),
         pull_request: pr.and_then(|p| string(p, "url")),
         pull_number: pr.and_then(|p| p.get("number")).and_then(Value::as_u64),
+        pull_draft: pr.and_then(|p| p.get("draft")).and_then(Value::as_bool).unwrap_or(false),
         error: string(v, "error"),
         model: v.get("model").filter(|m| m.is_object()).map(ModelRef::parse).filter(|m| !m.is_empty()),
         describe: v.get("describe").and_then(|d| match d.get("state").and_then(Value::as_str) {
@@ -282,6 +297,11 @@ pub fn parse_task(v: &Value) -> Option<TaskInfo> {
         run: v.get("run").and_then(Value::as_str).and_then(TaskRun::parse),
         plan: string(v, "plan").filter(|p| !p.trim().is_empty()),
         subtasks: v.get("subtasks").and_then(Value::as_array).map(|list| list.iter().filter_map(parse_subtask).collect()).unwrap_or_default(),
+        depends_on: v
+            .get("dependsOn")
+            .and_then(Value::as_array)
+            .map(|list| list.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+            .unwrap_or_default(),
         comments: v.get("comments").and_then(Value::as_u64).unwrap_or(0),
         attachments: v.get("attachments").and_then(Value::as_u64).unwrap_or(0),
         updated: v.get("time").and_then(|t| t.get("updated")).and_then(Value::as_i64).unwrap_or(0),

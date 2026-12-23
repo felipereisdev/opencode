@@ -241,3 +241,56 @@ export const opening = (task: Task.Info, fresh: boolean, reason: string | undefi
     return { kind: "approved" }
   return { kind: "resume", reason: reason ?? "the task was queued again" }
 }
+
+/**
+ * The tasks `wanted` names, without duplicates, as dependencies of task `id` (absent for a new task): each must be a
+ * task of the same project (a key of `graph`, which maps each task to what it depends on), never the task itself, and
+ * never one that already waits for it, so no chain loops.
+ */
+export const dependencies = <ID extends string>(
+  graph: ReadonlyMap<ID, ReadonlyArray<ID>>,
+  wanted: ReadonlyArray<ID>,
+  id?: ID,
+): Result.Result<ReadonlyArray<ID>, string> => {
+  const unique = [...new Set(wanted)]
+  if (id !== undefined && unique.includes(id)) return Result.fail("A task cannot depend on itself")
+  const missing = unique.find((dep) => !graph.has(dep))
+  if (missing) return Result.fail(`No task ${missing} in this task's project`)
+  if (id === undefined) return Result.succeed(unique)
+  const seen = new Set<ID>()
+  const stack = [...unique]
+  while (stack.length > 0) {
+    const next = stack.pop()!
+    if (next === id) return Result.fail("These dependencies would make the tasks wait for each other")
+    if (seen.has(next)) continue
+    seen.add(next)
+    stack.push(...(graph.get(next) ?? []))
+  }
+  return Result.succeed(unique)
+}
+
+/** Whether a queued task still waits for a dependency: one that exists and is not done. A deleted one is not waited for. */
+export const waiting = <ID extends string>(dependsOn: ReadonlyArray<ID>, states: ReadonlyMap<ID, Task.Status>) =>
+  dependsOn.some((dep) => (states.get(dep) ?? "done") !== "done")
+
+/** How a gate's switch, QA's status, Jev's verdict and the revisions so far decide; see `Task` for the gate. */
+export type Gate = "wait" | "approve" | "draft" | "revise"
+
+export const gate = (input: {
+  readonly kind: "plan" | "publish"
+  /** The gate's own switch: `autoApprovePlan` or `autoPublish`. */
+  readonly auto: boolean
+  /** QA reported a blocker (publish only). */
+  readonly blocked?: boolean
+  /** Jev's verdict, or undefined when Jev is off. */
+  readonly jev?: boolean
+  /** Plan revisions Jev already asked for. */
+  readonly revisions?: number
+  /** Revisions Jev may ask for before the plan goes ahead anyway. */
+  readonly limit: number
+}): Gate => {
+  if (!input.auto) return "wait"
+  if (input.kind === "publish") return input.blocked || input.jev === false ? "draft" : "approve"
+  if (input.jev !== false) return "approve"
+  return (input.revisions ?? 0) < input.limit ? "revise" : "approve"
+}

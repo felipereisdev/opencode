@@ -27,6 +27,7 @@ const TaskView = Schema.Struct({
   branch: Schema.String.pipe(optional),
   pullRequest: Schema.String.pipe(optional),
   error: Schema.String.pipe(optional),
+  dependsOn: Schema.Array(Task.ID),
   comments: Schema.Number,
   attachments: Schema.Number,
 })
@@ -40,12 +41,14 @@ const view = (task: Task.Info): typeof TaskView.Type => ({
   branch: task.branch,
   pullRequest: task.pullRequest?.url,
   error: task.error,
+  dependsOn: task.dependsOn,
   comments: task.comments,
   attachments: task.attachments,
 })
 
 const line = (task: Task.Info) =>
   `${task.id} [${task.status}${task.stage ? `/${task.stage}` : ""}] ${task.title}` +
+  (task.dependsOn.length ? ` (depends on ${task.dependsOn.join(", ")})` : "") +
   (task.comments || task.attachments ? ` (${task.comments} comments, ${task.attachments} attachments)` : "")
 
 const failure = (error: { readonly message: string }) => new ToolFailure({ message: error.message, error })
@@ -173,6 +176,10 @@ export const Plugin = {
             description: Schema.String.pipe(optional).annotate({ description: "Markdown." }),
             describe: Schema.Boolean.pipe(optional),
             start: Schema.Boolean.pipe(optional),
+            dependsOn: Schema.Array(Task.ID).pipe(optional).annotate({
+              description:
+                "Tasks of this project that must be done first. The board starts this one after them, on top of their branches, and starting it starts them too.",
+            }),
           }),
           output: TaskView,
           options,
@@ -184,6 +191,7 @@ export const Plugin = {
                 title: input.title,
                 description: input.description,
                 describe: input.describe,
+                dependsOn: input.dependsOn,
               })
               if (input.start && !input.describe) task = yield* tasks.start(task.id)
               return { output: view(task), content: `Created ${line(task)}` }
@@ -191,11 +199,16 @@ export const Plugin = {
         })
         editor.add({
           name: "task_update",
-          description: "Change a task's title or Markdown description; omitted fields stay unchanged.",
+          description:
+            "Change a task's title, Markdown description or the tasks it depends on (the list replaces the old one); omitted fields stay unchanged.",
           input: Schema.Struct({
             ...TaskRef.fields,
             title: Schema.String.check(Schema.isMinLength(1)).pipe(optional),
             description: Schema.String.pipe(optional),
+            dependsOn: Schema.Array(Task.ID).pipe(optional).annotate({
+              description:
+                "Tasks of this project that must be done first. The board starts this one after them, on top of their branches, and starting it starts them too.",
+            }),
           }),
           output: TaskView,
           options,
@@ -209,7 +222,7 @@ export const Plugin = {
         editor.add({
           name: "task_start",
           description:
-            "Queue a task in To do, or retry a failed one. run orchestrated (the default) uses plan, implement, review and QA; run direct solves the task without those stages.",
+            "Queue a task in To do, or retry a failed one. run orchestrated (the default) uses plan, implement, review and QA; run direct solves the task without those stages. The tasks it depends on that are to do or failed are queued too.",
           input: Schema.Struct({ id: Task.ID, run: Task.Run.pipe(optional) }),
           output: TaskView,
           options,

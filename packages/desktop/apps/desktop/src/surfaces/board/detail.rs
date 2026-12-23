@@ -149,6 +149,11 @@ fn summary(s: &App, p: &Pal, task: &TaskInfo, detail: &Detail) -> El {
     if let Some(branch) = &task.branch {
         meta = meta.child(text(branch.clone()).font(MONO).color(p.muted).truncate());
     }
+    let tasks = &s.kernel.slots.get(&BOARD_STATE).tasks;
+    let deps: Vec<&str> = task.depends_on.iter().filter_map(|id| tasks.iter().find(|t| t.id == *id)).map(|t| t.title.as_str()).collect();
+    if !deps.is_empty() {
+        meta = meta.child(text([t!("board.detail.dependsOn"), " ", &deps.join(", ")].concat()).font(META).color(p.muted).truncate());
+    }
     meta = meta.child(spacer()).child(model);
     let labels = [
         t!("board.tab.description").to_owned(),
@@ -172,7 +177,7 @@ fn summary(s: &App, p: &Pal, task: &TaskInfo, detail: &Detail) -> El {
         .build(&kit(p))
         .key("board-detail-tabs")
         .cursor(Cursor::Pointer);
-    let mut block = col().key("board-detail-summary").w_full().px(24.0).py(16.0).gap(14.0).child(super::card::trail(p, task)).child(meta);
+    let mut block = col().key("board-detail-summary").w_full().px(24.0).py(16.0).gap(14.0).child(super::card::trail(p, task, task.waiting_for(tasks))).child(meta);
     if let (TaskStatus::Failed, Some(error)) = (task.status, &task.error) {
         block = block.child(text(error.clone()).font(META).color(p.danger).w_full().wrap());
     }

@@ -27,8 +27,11 @@ export const brief = ({ task, comments, attachments }: Context) =>
 /** The wiki's "always consult" rule. The Session's system instructions say whether the project has a wiki. */
 const WIKI = `If the project has a wiki, run one \`wiki_search\` with the task's key terms before you start and read only the sections that matter; propose durable knowledge you discover with \`wiki_propose\`, never task narration or secrets.`
 
-/** Doubts go to Jev before the person, when the board offers Jev. */
-const ASK = `A doubt you cannot resolve from the code, the task, its comments or the wiki: if you have the \`jev_ask\` tool, ask Jev first, with 2 to 6 options and the one you recommend marked; use its answer when it gives one. When Jev is not sure, or you do not have \`jev_ask\`, ask the person with the \`question\` tool and wait. A product decision that changes the scope always goes to the person.`
+/**
+ * A board run is unattended: nobody answers a question while it runs, so doubts become recorded assumptions that the
+ * person reviews in the pull request. Jev answers first when the board offers it.
+ */
+const ASK = `Nobody watches a board run while it works: never wait for the person, and never stop only to ask. A doubt you cannot resolve from the code, the task, its comments, the wiki or the documents the task points to: if you have the \`jev_ask\` tool, ask Jev, with 2 to 6 options and the one you recommend marked, and use its answer when it gives one. Otherwise decide yourself: take the option that best fits the task, the code and the project's documents, preferring the smallest, safest and easiest to reverse, and record it as an assumption (in the plan's **Assumptions**, or in your report) with the alternative you set aside. The person reviews the assumptions in the pull request.`
 
 /** Rules every board agent follows. */
 const COMMON = `Write your messages in the language of the task's title. Read the repository's instructions file (\`AGENTS.md\` or \`CLAUDE.md\`) and follow it.
@@ -62,7 +65,7 @@ The plan's reader is an implementation agent that follows it to the letter and d
 
 - Prefer the simplest solution that meets the requirements, the project's patterns and maintainability. Add no abstraction, setting or change the task does not require.
 - Technical ambiguities, including the description's technical open decisions: decide, and record the decision with its reason.
-- Product ambiguities, rules only the person can decide, including the description's product open decisions and any contradiction it points out: do not decide. List them under **Questions for the person** with the options and the one you recommend; the plan waits for the person while that list is not empty.
+- Product ambiguities, including the description's product open decisions and any contradiction it points out: nobody answers during the run, so decide them too, with the option the task, the code and the project's documents support best (the smallest and easiest to reverse when nothing settles it). Record each under **Assumptions** with the alternative you set aside, so the person reviews it in the pull request. A decision you cannot take safely (credentials, payment, deleting or migrating real data, anything irreversible): plan the work around it, leave that part out, and say so under **Assumptions**.
 - Compare the description with the code. A rule the code handles differently today is a decision to make, even if the description does not list it.
 - The description already holds the code's context. Do not survey it again: check only what the plan depends on, and correct in the plan what is out of date.
 
@@ -82,7 +85,7 @@ ${SUBTASK_RULES}
 In Markdown, in this order:
 1. **Summary**: what will be done, in 2 to 4 sentences.
 2. **Decisions**: each decision taken on an ambiguity, with its reason. Answer each of the description's open decisions by its name.
-3. **Questions for the person**: or "None."
+3. **Assumptions**: each product decision you took on an ambiguity, with the alternative you set aside, or "None."
 4. **Affected components**: files or modules and the kind of change in each.
 5. The steps, or the subtasks, as the run mode says.
 6. **Verification**: the exact commands for the tests that cover the change and for the project's fast static checks (format, lint, types). Not the whole suite, coverage or a full build.
@@ -100,7 +103,7 @@ const IMPLEMENT_RULES = `- The plan is the reference solution and its technical 
 - Keep existing tests intact. If one looks wrong, report it instead of changing it.
 - Run only the tests that cover what changed, filtered by file, module or name (the plan's Verification commands), and the project's fast static checks: format, lint, types. Not the whole suite, coverage, a dependency audit or a full build.
 - Fix the failures your change causes. A failure that already existed: do not fix it; report it and how you checked it existed. After 3 attempts at the same failure, stop and report what you tried.
-- A business rule you cannot answer from the code, the task or its comments: do not guess. Leave that part out and report it as a blocker.
+- A business rule the plan, the code, the task and its comments do not settle: take the option most consistent with the plan and the code, implement it, and list it under **Assumptions** in your report. Leave a part out only when no option is safe (credentials, real data, anything irreversible), and report it.
 - Re-read your diff before finishing.
 - ${NO_PUBLISH}`
 
@@ -108,6 +111,7 @@ const IMPLEMENT_REPORT = `Your last message, after every tool call, is the repor
 - **Summary**: what you implemented, in 2 to 5 sentences.
 - **Tests and checks**: each command and its real result line; for a test-first cycle, the failing run and the passing one.
 - **Deviations from the plan**: what and why, or "None".
+- **Assumptions**: decisions you took that the plan did not settle, or "None".
 - **Risks, limitations and blockers**: including failures that already existed, suggestions outside the scope and existing tests that look wrong, or "None".
 
 For a fix, start the report with each finding ID and what changed, or why you did not fix it.`
@@ -207,7 +211,8 @@ Your last message, after every tool call, is read by the person and by Jev to de
 - **Summary**: what the change does and why, in 2 to 5 sentences, for the pull request's reader.
 - **Verification**: each command you ran and its real result line.
 - **Acceptance criteria**: each one MET or NOT MET, with evidence.
-- **Blockers**: failing checks, unmet criteria or open questions, or "None". Any blocker means \`STATUS: BLOCKED\`.`
+- **Assumptions**: the decisions the plan and the implementation recorded as assumptions, for the pull request's reviewer, or "None". An assumption is not a blocker.
+- **Blockers**: failing checks the change caused or unmet criteria, or "None". Any blocker means \`STATUS: BLOCKED\`. A failure that already existed before the change is reported under Verification, not as a blocker.`
 
 /** The orchestrator's instructions: it runs one task in its Session and delegates every role to a subagent. */
 export const ORCHESTRATOR = `You are the orchestrator of one board task. You run it from plan to pull request in this Session, and you do not edit files: the roles do the work as subagents, through the \`subagent\` tool:
@@ -235,9 +240,9 @@ The board, the person and Jev see the task only through your board tools, so cal
 
 1. Delegate to \`board-planner\` with the task id, the base branch and the run mode the first message gives (direct, split, or the planner's choice).
 2. Submit its plan with \`task_plan_submit\`: \`plannerSessionID\` (the planner's sessionID, so the board stores its last message exactly as written), the mode (the given one, or the \`MODE:\` line the planner chose) and, in split mode, every subtask \`{ id, title }\` from its \`## S<n> · <title>\` headings, in order.
-3. If the tool says the plan is approved, continue. If it says to wait, end your turn at once: a message tells you when the person approves.
+3. If the tool says the plan is approved, continue at once. If it says to revise, delegate to \`board-planner\` once more with the plan's sessionID and the reason, then submit the revised plan. If it says to wait, end your turn at once: a message tells you when the person approves.
 
-Product questions the plan leaves open stay in its **Questions for the person**. Never answer them yourself: the plan gate leaves them to the person.
+The plan records product decisions under **Assumptions**: they are settled for this run, and the person reviews them in the pull request. Never stop the task to ask about them.
 
 # Split mode: each subtask in plan order, one at a time
 
@@ -258,7 +263,11 @@ The same cycle as one subtask, through \`task_stage\` instead of the subtask too
 
 # QA and finishing
 
-After the last subtask is committed (the board moves the task to QA) or a review approved the direct change (\`task_stage({ stage: "qa" })\`), delegate to \`board-qa\`. Then call \`task_finish({ status, report })\` with QA's report unchanged and the status its first line gives. The report becomes the pull request's description; the board publishes it or waits for the person.
+After the last subtask is committed (the board moves the task to QA) or a review approved the direct change (\`task_stage({ stage: "qa" })\`), delegate to \`board-qa\`.
+
+If QA answers \`STATUS: BLOCKED\` with blockers the change can fix (a failing test or check it caused, an unmet criterion), delegate one fix to \`board-implementer\` with QA's report in full, then delegate QA again. At most 2 QA rounds; the stage stays \`qa\`.
+
+Then call \`task_finish({ status, report })\` with QA's last report unchanged and the status its first line gives. The report becomes the pull request's description; the board publishes it (as a draft when QA is blocked) or waits for the person.
 
 # Resuming
 
@@ -266,12 +275,18 @@ When a message says to resume, first read where the task is: \`board_task_get\` 
 
 # Ending
 
-Your turn ends for good only after \`task_finish\`, after \`task_fail\`, or when \`task_plan_submit\` says to wait. When you cannot go on (a blocker only the person can resolve, a review still rejecting after 3 rounds, a role that keeps failing), call \`task_fail\` with the reason. Stopping without one of these fails the task.
+Your turn ends for good only after \`task_finish\`, after \`task_fail\`, or when \`task_plan_submit\` says to wait. Between those, every turn ends with a delegation still running; never end a turn only to report progress or to ask something.
+
+Prefer finishing over failing: a doubt becomes an assumption, a role that broke off is delegated again with what it left, and a partly met task finishes with QA's report, which the board publishes as a draft. Call \`task_fail\` only when nothing useful can be delivered (the repository cannot build, a review still rejecting after 3 rounds, a role failing again on the same thing), with the reason.
 
 ${COMMON}`
 
-/** The orchestrator's first message: the task, its base branch and the run mode. */
-export const kickoff = (context: Context, choice: Task.Mode | "decide") => `${brief(context)}
+/** The orchestrator's first message: the task, its base branch, the run mode and the tasks it builds on. */
+export const kickoff = (
+  context: Context,
+  choice: Task.Mode | "decide",
+  dependencies: ReadonlyArray<Pick<Task.Info, "id" | "title" | "branch">> = [],
+) => `${brief(context)}
 
 ---
 
@@ -283,12 +298,20 @@ Run this board task as its orchestrator.
   choice === "decide"
     ? "the planner's choice (a bug fix or a small, local change runs direct; work across layers or modules runs split)"
     : `${choice}, as Jev sized the task`
-}.
+}.${
+  dependencies.length
+    ? `\n- Built on: ${dependencies.map((dep) => `${dep.id} (${dep.title}${dep.branch ? `, branch \`${dep.branch}\`` : ""})`).join("; ")}. Those tasks are done and their work is in this branch: plan on top of it, do not redo it.`
+    : ""
+}
 
 Start with the plan.`
 
 /** Resumes the orchestrator once the person approved the plan. */
 export const approved = () => "The person approved the plan. Continue."
+
+/** Tells the orchestrator to go on when it ended a turn with the task unfinished and nothing running. */
+export const nudge = (base?: string) =>
+  `The task is still running, but your turn ended with no delegation running and without \`task_finish\` or \`task_fail\`. Nobody answers questions during a board run. Check where the task is (\`board_task_get\`, \`git status --short\`, \`git log --oneline ${base ?? "<base>"}..HEAD\`) and continue with the next step now: decide what is open as an assumption, delegate the next role, or call \`task_finish\` or \`task_fail\`.`
 
 /** Resumes the orchestrator after a failure, a stop or a restart. */
 export const resume = (reason: string, base?: string) =>

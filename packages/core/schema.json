@@ -1,8 +1,8 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "d8458470-7cf3-435a-881e-b20a030d11ed",
-  "prevIds": ["6ca28183-8aaa-42d2-adf7-7c7f10bab531"],
+  "id": "6d0ad4e7-edd4-4122-bd8a-7c65c6662482",
+  "prevIds": ["d8458470-7cf3-435a-881e-b20a030d11ed"],
   "ddl": [
     {
       "name": "account_state",
@@ -3153,6 +3153,26 @@
       "default": null,
       "generated": null,
       "name": "report",
+      "entityType": "columns",
+      "table": "task"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "depends_on",
+      "entityType": "columns",
+      "table": "task"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "autopilot",
       "entityType": "columns",
       "table": "task"
     },

@@ -89,7 +89,7 @@ fn columns(s: &App, p: &Pal, tasks: &[TaskInfo], busy: &[String]) -> El {
         let content = col().w_full().px(10.0).pb(12.0).gap(8.0).children(
             cards
                 .iter()
-                .map(|task| super::card::view(s, p, task, &project_name(task), busy.contains(&task.id))),
+                .map(|task| super::card::view(s, p, task, task.waiting_for(tasks), &project_name(task), busy.contains(&task.id))),
         );
         let viewport = col().w_full().grow(1.0).shrink().min_h(0.0).scroll_fade(rune::ScrollFade::strength(16.0));
         let scroll = session_view::scroller::scroller(match column {

@@ -2024,6 +2024,7 @@ const EndpointExperimentalTaskCreate =
           description: input["description"],
           model: input["model"],
           describe: input["describe"],
+          dependsOn: input["dependsOn"],
         },
       }).pipe(
         Effect.mapError(mapClientError),
@@ -2057,6 +2058,7 @@ const EndpointExperimentalTaskUpdate =
           description: input["description"],
           position: input["position"],
           model: input["model"],
+          dependsOn: input["dependsOn"],
         },
       }).pipe(
         Effect.mapError(mapClientError),

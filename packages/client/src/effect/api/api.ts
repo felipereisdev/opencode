@@ -2701,6 +2701,7 @@ export type ExperimentalTaskCreateInput = {
   readonly description?: string | undefined
   readonly model?: Model.Ref | undefined
   readonly describe?: boolean | undefined
+  readonly dependsOn?: ReadonlyArray<Task.ID> | undefined
 }
 export type ExperimentalTaskCreateOutput = Task.Info
 export type ExperimentalTaskCreateOperation<E = never> = (
@@ -2725,6 +2726,7 @@ export type ExperimentalTaskUpdateInput = {
   readonly description?: string | undefined
   readonly position?: number | undefined
   readonly model?: Model.Ref | null | undefined
+  readonly dependsOn?: ReadonlyArray<Task.ID> | undefined
 }
 export type ExperimentalTaskUpdateOutput = Task.Info
 export type ExperimentalTaskUpdateOperation<E = never> = (

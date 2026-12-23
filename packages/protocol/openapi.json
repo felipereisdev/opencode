@@ -34518,6 +34518,12 @@
           },
           "describe": {
             "type": "boolean"
+          },
+          "dependsOn": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Task.ID"
+            }
           }
         },
         "required": ["directory", "title"],
@@ -34615,6 +34621,12 @@
           "report": {
             "type": "string"
           },
+          "dependsOn": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Task.ID"
+            }
+          },
           "comments": {
             "type": "integer",
             "minimum": 0,
@@ -34648,6 +34660,7 @@
           "stages",
           "position",
           "subtasks",
+          "dependsOn",
           "comments",
           "attachments",
           "time"
@@ -34762,6 +34775,9 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991
+          },
+          "draft": {
+            "type": "boolean"
           }
         },
         "required": ["url"],
@@ -35008,6 +35024,12 @@
                 "type": "null"
               }
             ]
+          },
+          "dependsOn": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Task.ID"
+            }
           }
         },
         "additionalProperties": false
