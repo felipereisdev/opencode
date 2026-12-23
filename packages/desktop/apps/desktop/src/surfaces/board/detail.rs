@@ -234,7 +234,15 @@ fn summary(s: &App, p: &Pal, task: &TaskInfo, detail: &Detail) -> El {
         .build(&kit(p))
         .key("board-detail-tabs")
         .cursor(Cursor::Pointer);
-    let mut block = col().key("board-detail-summary").w_full().px(24.0).py(16.0).gap(14.0).child(super::card::trail(p, task, task.waiting_for(tasks))).child(meta);
+    let mut block = col()
+        .key("board-detail-summary")
+        .w_full()
+        .px(24.0)
+        .py(16.0)
+        .gap(14.0)
+        .child(super::card::trail(p, task, task.waiting_for(tasks)))
+        .child(meta)
+        .children(task.usage.as_ref().and_then(|u| super::usage::detail_row(p, u)));
     if let (TaskStatus::Failed, Some(error)) = (task.status, &task.error) {
         block = block.child(text(error.clone()).font(META).color(p.danger).w_full().wrap());
     }
@@ -365,6 +373,7 @@ fn narrow_summary(s: &App, p: &Pal, task: &TaskInfo) -> El {
         .children(dependencies(task, tasks).map(|deps| text(deps).font(META).color(p.muted).w_full().wrap()))
         .child(place)
         .child(row().w_full().gap(8.0).center_y().flex_wrap().child(kind_picker(s, p, task, Align::Start)).child(model_picker(s, p, task)))
+        .children(task.usage.as_ref().and_then(|u| super::usage::detail_row(p, u)))
 }
 
 fn narrow_tabs(p: &Pal, task: &TaskInfo, detail: &Detail) -> El {

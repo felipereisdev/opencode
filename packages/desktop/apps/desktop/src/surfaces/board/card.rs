@@ -257,6 +257,12 @@ pub fn compact(s: &App, p: &Pal, task: &TaskInfo, waiting_for: Option<&TaskInfo>
                 .center_y()
                 .child(text(project).font(PROJECT).color(p.muted).truncate().grow(1.0).shrink().min_w(0.0))
                 .children(task.kind.map(|k| super::kind::badge(p, k)))
+                .children(
+                    task.usage
+                        .as_ref()
+                        .and_then(super::usage::card_label)
+                        .map(|label| text(label).font(COUNT).color(p.muted).px(2.0)),
+                )
                 .children(counts(p, task)),
         )
         .child(text(&task.title).font(TITLE).color(p.text).w_full().wrap().max_lines(3))
@@ -371,17 +377,22 @@ pub fn view(s: &App, p: &Pal, task: &TaskInfo, waiting_for: Option<&TaskInfo>, p
         );
     }
 
+    let head = row()
+        .w_full()
+        .gap(8.0)
+        .center_y()
+        .child(text(project).font(PROJECT).color(p.muted).truncate().grow(1.0).shrink().min_w(0.0))
+        .children(task.kind.map(|k| super::kind::badge(p, k)))
+        .children(
+            task.usage
+                .as_ref()
+                .and_then(super::usage::card_label)
+                .map(|label| text(label).font(COUNT).color(p.muted)),
+        );
     let mut lines = col()
         .w_full()
         .gap(10.0)
-        .child(
-            row()
-                .w_full()
-                .gap(8.0)
-                .center_y()
-                .child(text(project).font(PROJECT).color(p.muted).truncate().grow(1.0).shrink().min_w(0.0))
-                .children(task.kind.map(|k| super::kind::badge(p, k))),
-        )
+        .child(head)
         .child(text(&task.title).font(TITLE).color(p.text).w_full().wrap().max_lines(3))
         .child(trail(p, task, waiting_for));
     lines = facts(p, task, lines);

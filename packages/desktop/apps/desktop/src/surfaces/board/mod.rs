@@ -18,6 +18,7 @@ pub mod settings;
 pub mod source;
 #[cfg(all(not(target_arch = "wasm32"), feature = "stories"))]
 pub(super) mod story;
+mod usage;
 pub mod view;
 
 use std::cell::Cell;

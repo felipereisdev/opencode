@@ -3,7 +3,7 @@
 
 use serde_json::{Map, Value};
 
-use super::ModelRef;
+use super::{ModelRef, Tokens};
 
 /// The four stages a task runs through, in order; the board card draws one trail bar each.
 pub const TASK_STAGES: [TaskStage; 4] = [TaskStage::Plan, TaskStage::Implement, TaskStage::Review, TaskStage::Qa];
@@ -118,6 +118,24 @@ impl TaskStatus {
     }
 }
 
+/// Spend and token totals accumulated across a task's sessions and subtasks.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct TaskUsage {
+    pub cost: f64,
+    pub tokens: Tokens,
+}
+
+impl TaskUsage {
+    pub fn total_tokens(&self) -> u64 {
+        self.tokens
+            .input
+            .saturating_add(self.tokens.output)
+            .saturating_add(self.tokens.reasoning)
+            .saturating_add(self.tokens.cache_read)
+            .saturating_add(self.tokens.cache_write)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct TaskInfo {
     pub id: String,
@@ -157,6 +175,7 @@ pub struct TaskInfo {
     pub depends_on: Vec<String>,
     pub comments: u64,
     pub attachments: u64,
+    pub usage: Option<TaskUsage>,
     pub updated: i64,
 }
 
@@ -282,6 +301,33 @@ fn parse_subtask(v: &Value) -> Option<TaskSubtask> {
     })
 }
 
+fn parse_u64(v: &Value) -> u64 {
+    v.as_u64()
+        .or_else(|| {
+            v.as_f64()
+                .filter(|n| n.is_finite() && *n >= 0.0)
+                .map(|n| n.round().min(u64::MAX as f64) as u64)
+        })
+        .unwrap_or(0)
+}
+
+fn parse_usage(v: &Value) -> Option<TaskUsage> {
+    if !v.is_object() {
+        return None;
+    }
+    let cost = v.get("cost").and_then(Value::as_f64).filter(|n| n.is_finite() && *n >= 0.0).unwrap_or(0.0);
+    let tokens_val = v.get("tokens");
+    let cache_val = tokens_val.and_then(|t| t.get("cache"));
+    let tokens = Tokens {
+        input: tokens_val.and_then(|t| t.get("input")).map_or(0, parse_u64),
+        output: tokens_val.and_then(|t| t.get("output")).map_or(0, parse_u64),
+        reasoning: tokens_val.and_then(|t| t.get("reasoning")).map_or(0, parse_u64),
+        cache_read: cache_val.and_then(|c| c.get("read")).map_or(0, parse_u64),
+        cache_write: cache_val.and_then(|c| c.get("write")).map_or(0, parse_u64),
+    };
+    Some(TaskUsage { cost, tokens })
+}
+
 fn string(v: &Value, key: &str) -> Option<String> {
     v.get(key).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned)
 }
@@ -334,6 +380,7 @@ pub fn parse_task(v: &Value) -> Option<TaskInfo> {
             .unwrap_or_default(),
         comments: v.get("comments").and_then(Value::as_u64).unwrap_or(0),
         attachments: v.get("attachments").and_then(Value::as_u64).unwrap_or(0),
+        usage: v.get("usage").and_then(parse_usage),
         updated: v.get("time").and_then(|t| t.get("updated")).and_then(Value::as_i64).unwrap_or(0),
     })
 }
