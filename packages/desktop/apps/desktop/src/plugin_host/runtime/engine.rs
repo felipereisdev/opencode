@@ -167,6 +167,7 @@ thread_local! {
 
 /// `Copy` vtable of plain function pointers returned across `#[rune::split("psychoscript")]`.
 #[derive(Clone, Copy)]
+#[allow(clippy::type_complexity)]
 pub(crate) struct PsychoscriptEngine {
     pub(crate) start_loaded: fn(&mut App, usize),
     pub(crate) start_app_half: fn(&mut App, &str) -> bool,
@@ -188,6 +189,7 @@ pub(crate) struct PsychoscriptEngine {
     pub(crate) fire_named: fn(&App, usize, &str, Data) -> bool,
     pub(crate) sync_editor_watches: fn(&App, usize, usize),
     pub(crate) eval_fn: fn(&dyn LiveVm, &JsFn, &[Data]) -> Option<Data>,
+    #[allow(clippy::type_complexity)]
     pub(crate) eval_composer_pill: fn(&dyn LiveVm, &JsFn, &str, &str, bool) -> Option<(opencode_plugin_spec::ComposerPillView, Vec<Option<JsFn>>)>,
     pub(crate) spawn_fn: fn(&dyn LiveVm, &JsFn, &[Data], Option<&mut Tx>),
     pub(crate) run_command_fn: fn(&mut App, usize, &JsFn, Option<&str>, &mut Tx) -> bool,
@@ -218,6 +220,7 @@ pub(crate) struct PsychoscriptEngine {
     pub(crate) collect_garbage_sweep: fn(&mut App, bool, bool) -> bool,
     pub(crate) reset_gc_cursor: fn(&mut App),
     #[cfg(feature = "perf-monitor")]
+    #[allow(clippy::type_complexity)]
     pub(crate) breakdown_vm_bytes: fn(&dyn LiveVm, &mut HashSet<usize>) -> (AllocatedBytes, usize, usize),
     #[cfg(feature = "perf-monitor")]
     pub(crate) boot_image_bytes: fn(&mut HashSet<usize>) -> usize,
@@ -259,7 +262,7 @@ pub(crate) async fn load_psychoscript_engine() -> PsychoscriptEngine {
         eval_composer_pill: ui::overlays::eval_composer_pill_impl,
         spawn_fn: |vm, f, args, tx| {
             if let Some(s) = as_script(vm) {
-                let _ = s.spawn_fn(f, args, tx);
+                s.spawn_fn(f, args, tx).ok();
             }
         },
         run_command_fn: commands::run_fn_impl,

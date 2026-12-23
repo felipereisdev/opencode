@@ -64,7 +64,7 @@ impl BarState {
         project_id: Option<String>,
         focus_name: bool,
     ) -> Self {
-        let mut name = TextEdit::new(&normalize_secret_name(raw_name));
+        let mut name = TextEdit::new(normalize_secret_name(raw_name));
         let mut value = TextEdit::new("");
         name.focused = focus_name;
         value.focused = !focus_name;

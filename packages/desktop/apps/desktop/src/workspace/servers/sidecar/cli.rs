@@ -293,9 +293,10 @@ pub(super) fn spawn_clean_stages(
     }
     let Some(staged) = resolved.staged_binary.clone() else { return };
     let running_version = running_version.map(str::to_owned);
-    let _ = std::thread::Builder::new()
+    std::thread::Builder::new()
         .name("opencode-cli-clean".into())
-        .spawn(move || clean_stages(&staged, running_version.as_deref(), pid, adopted_existing));
+        .spawn(move || clean_stages(&staged, running_version.as_deref(), pid, adopted_existing))
+        .ok();
 }
 
 /// cleanStages (packages/desktop/src/main/service/cli-stages.ts:6-31): removes old staged
@@ -320,7 +321,7 @@ pub(super) fn clean_stages(staged_binary: &Path, running_version: Option<&str>, 
         }
         let target = entry.path();
         if target.is_dir() {
-            let _ = fs::remove_dir_all(&target);
+            fs::remove_dir_all(&target).ok();
         } else {
             super::staging::remove_stale_entry(root, &target, name_str);
         }
@@ -443,7 +444,7 @@ fn run_version(binary: &Path) -> Result<String, String> {
         .spawn(move || {
             let mut buf = Vec::new();
             if let Some(ref mut out) = stdout {
-                let _ = out.take(64 << 10).read_to_end(&mut buf);
+                out.take(64 << 10).read_to_end(&mut buf).ok();
             }
             tx.send(buf).ok();
         })
@@ -453,14 +454,14 @@ fn run_version(binary: &Path) -> Result<String, String> {
         match child.try_wait() {
             Ok(Some(status)) => break status,
             Ok(None) if rune::time::Instant::now() >= deadline => {
-                let _ = child.kill();
-                let _ = child.wait();
+                child.kill().ok();
+                child.wait().ok();
                 return Err("Timed out reading CLI version".into());
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(20)),
             Err(e) => {
-                let _ = child.kill();
-                let _ = child.wait();
+                child.kill().ok();
+                child.wait().ok();
                 return Err(format!("Failed waiting for CLI version: {e}"));
             }
         }
@@ -567,7 +568,7 @@ fn write_stage_cache(cli_root: &Path, entry: &StageCache) {
     }
     let temp = cli_root.join(format!("{STAGE_CACHE_FILE}.{}.tmp", std::process::id()));
     if fs::write(&temp, bytes).is_err() || fs::rename(&temp, cli_root.join(STAGE_CACHE_FILE)).is_err() {
-        let _ = fs::remove_file(&temp);
+        fs::remove_file(&temp).ok();
     }
 }
 

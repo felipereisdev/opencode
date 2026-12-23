@@ -62,6 +62,9 @@ pub(crate) trait ValueDigest {
 impl ValueDigest for Digest {
     fn of(value: &Value) -> Self {
         let mut writer = DigestWriter::new();
+        // Infallible: the writer never errors and a `Value` has only string keys. Discarding an error
+        // instead would fingerprint partial text.
+        #[allow(clippy::expect_used)]
         serde_json::to_writer(&mut writer, value).expect("a JSON value is serializable");
         writer.digest()
     }

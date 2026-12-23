@@ -45,6 +45,7 @@ fn page(info: &WikiPageSummary, content: &str) -> WikiPage {
     WikiPage { info: info.clone(), content: content.to_owned() }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn proposal(id: &str, kind: WikiProposalKind, slug: &str, title: &str, rationale: &str, content: &str, ago: i64, now: i64) -> WikiProposal {
     WikiProposal {
         id: id.to_owned(),
@@ -136,6 +137,7 @@ pub(in crate::surfaces) fn setup_default(s: &mut App) {
     st.next_poll.set(f64::MAX);
 }
 
+#[allow(clippy::too_many_arguments)]
 fn version(id: &str, slug: &str, title: &str, summary: &str, content: &str, version: u64, ago: i64, now: i64) -> WikiVersion {
     WikiVersion {
         id: id.to_owned(),

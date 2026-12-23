@@ -299,7 +299,8 @@ impl App {
             if pid == "global" || self.new_worktree().is_listed(pid) || !opencode_kit::model::project_git(pid) {
                 return;
             }
-            self.ensure_project_worktrees(&pid.to_owned());
+            let pid = pid.to_owned();
+            self.ensure_project_worktrees(&pid);
             return;
         }
         if self.kernel.slots.untracked(&NEW_WORKTREE).has_refreshed(srv_key.as_str(), dir) {

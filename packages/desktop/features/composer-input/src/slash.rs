@@ -757,7 +757,7 @@ fn prepare_commands_view(host: &dyn SlashHost, width: f32, boundary: Option<f32>
     };
     let rows = {
         let cache = host.slash().projection.borrow();
-        let Some(proj) = cache.as_ref() else { return None };
+        let proj = cache.as_ref()?;
         if query.is_empty() {
             proj.list.iter().map(to_row).collect()
         } else {

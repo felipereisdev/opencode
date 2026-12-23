@@ -17,6 +17,7 @@ use crate::palette::{Pal, kit};
 
 /// The bar a scroll container has, as its Desktop counterpart does.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[allow(clippy::large_enum_variant)]
 pub enum Bar {
     /// `scrollbar.css`, every plain `overflow: auto` box's: while the content overflows the bar
     /// takes an 8 point gutter from the box's width ([`GUTTER`]), and a 4 point `border-muted` pill

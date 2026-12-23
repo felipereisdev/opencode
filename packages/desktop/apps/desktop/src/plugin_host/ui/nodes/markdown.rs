@@ -59,7 +59,7 @@ fn collect_highlights(source: &str, a: &NodeArgs) -> Vec<(Range<usize>, Highligh
                 }
             }
             Data::Map(_) => {
-                let (Some(raw_start), Some(raw_end)) = (as_usize(&item.get("start")), as_usize(&item.get("end"))) else {
+                let (Some(raw_start), Some(raw_end)) = (as_usize(item.get("start")), as_usize(item.get("end"))) else {
                     continue;
                 };
                 let start = source.floor_char_boundary(raw_start.min(len));
@@ -103,6 +103,7 @@ pub(super) fn markdown(a: &mut NodeArgs) -> Result<El, String> {
     };
     let on_link_press = a.press_later("onLink");
     let has_on_link = on_link_press.is_some();
+    #[allow(clippy::type_complexity)]
     let on_link: Option<Rc<dyn Fn(&mut App, &str, &mut Tx)>> = on_link_press.map(|press| {
         Rc::new(move |app: &mut App, url: &str, tx: &mut Tx| {
             press.run(app, tx, vec![("href", Data::String(url.to_owned()))]);

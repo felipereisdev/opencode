@@ -150,6 +150,7 @@ struct Driver<'a> {
 
 /// Runs the open's part: schema flags to verified import (and first-run Official Desktop seed).
 /// Returns the summary, what waits for the first frame, and the header flags to store.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn run(
     conn: &mut Connection,
     reopen: Reopen<'_>,

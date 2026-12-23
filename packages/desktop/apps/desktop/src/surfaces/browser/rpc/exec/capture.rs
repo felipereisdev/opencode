@@ -474,7 +474,7 @@ pub(super) fn step_screenshot(
                         }
                         Ok(bytes)
                     })();
-                    let _ = tx.send(res);
+                    tx.send(res).ok();
                     if let Some(w) = waker {
                         w();
                     }

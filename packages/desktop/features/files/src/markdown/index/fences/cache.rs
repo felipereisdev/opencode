@@ -132,6 +132,7 @@ struct FenceSessionEntry {
 
 /// Explicit per-fence syntax cache slot: either an active incremental [`SyntaxSession`] or a
 /// zero-lexer-RAM `Oversized` marker for single fences whose lexer state exceeded `1 MiB`.
+#[allow(clippy::large_enum_variant)]
 enum FenceSlot {
     Active(FenceSessionEntry),
     Oversized { last_used: u64 },

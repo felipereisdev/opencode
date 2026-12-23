@@ -294,6 +294,7 @@ pub fn surface(s: &App, p: &Pal, surface_id: u64, tab_id: u64, scale: f32) -> Op
 fn set_browser_pane_size(app: &mut App, w: f32, h: f32) {
     const CAP: usize = 32;
     thread_local! {
+        #[allow(clippy::type_complexity)]
         static LAST: std::cell::RefCell<std::collections::VecDeque<((u64, usize), (u32, u32))>> =
             const { std::cell::RefCell::new(std::collections::VecDeque::new()) };
     }

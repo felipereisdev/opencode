@@ -294,14 +294,15 @@ pub fn app(s: &App, cx: &mut Cx<App>) -> El {
                 crate::tabs::navigation::cancel(s);
                 *crate::shell::navigation::state(s).deferred_focus.borrow_mut() = crate::shell::navigation::DeferredFocus::Idle;
                 #[cfg(not(target_arch = "wasm32"))]
-                if {
+                {
                     let host = &rune::Tracked::untracked(&s.workspace_panes.browser).host;
-                    host.extension_popup().is_some()
+                    let popup_open = host.extension_popup().is_some()
                         || host.popup_focused()
                         || host.popup_needs_focus()
-                        || (host.engine_extensions() && !host.extension_actions().is_empty())
-                } {
-                    s.workspace_panes.browser.host.close_extension_popup_without_engine_focus();
+                        || (host.engine_extensions() && !host.extension_actions().is_empty());
+                    if popup_open {
+                        s.workspace_panes.browser.host.close_extension_popup_without_engine_focus();
+                    }
                 }
                 s.clear_app_link_reviews();
                 s.clear_preview(tx);
@@ -378,6 +379,7 @@ fn observe_browser_window_size(s: &mut App, w: f32, h: f32) -> bool {
     }
     const CAP: usize = 32;
     thread_local! {
+        #[allow(clippy::type_complexity)]
         static LAST: std::cell::RefCell<Vec<((u64, usize), (u32, u32))>> = const { std::cell::RefCell::new(Vec::new()) };
     }
     let key = {

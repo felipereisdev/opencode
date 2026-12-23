@@ -168,8 +168,11 @@ impl<S> Clone for Search<S> {
 /// What an editing field draws before its text, what each edit does, and what choosing a radio
 /// row does (the menu stays open, as Kobalte's `Menu.RadioItem` leaves it).
 pub(super) struct Field<S> {
+    #[allow(clippy::type_complexity)]
     pub(super) lead: Rc<dyn Fn(&S, &Pal) -> El>,
+    #[allow(clippy::type_complexity)]
     pub(super) changed: Rc<dyn Fn(&mut S, &str, &mut Tx)>,
+    #[allow(clippy::type_complexity)]
     pub(super) radio: Rc<dyn Fn(&mut S, &str, &mut Tx)>,
 }
 
@@ -193,6 +196,7 @@ pub(super) struct Shown<S> {
     /// Live search builder when opened with [`open_searchable`].
     pub(super) search: Option<Search<S>>,
     /// Optional callback run when a root-level item becomes highlighted by pointer or keys.
+    #[allow(clippy::type_complexity)]
     pub(super) highlight: Option<Rc<dyn Fn(&mut S, &str)>>,
     /// Rebuilds the rows and flips a `Item::keep_open` toggle, when opened with [`open_drawn_live`].
     pub(super) live: Option<Live<S>>,
@@ -201,6 +205,7 @@ pub(super) struct Shown<S> {
 
 pub(super) struct Live<S> {
     pub(super) rows: Rc<dyn Fn(&S) -> Menu>,
+    #[allow(clippy::type_complexity)]
     pub(super) toggle: Rc<dyn Fn(&mut S, &str, &mut Tx)>,
 }
 

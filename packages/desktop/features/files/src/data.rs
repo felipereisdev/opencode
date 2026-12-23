@@ -20,6 +20,7 @@ std::thread_local! {
     /// and zero sessions have active `tree_load` / `tree_refresh` work. Keying on `Weak` prevents
     /// pointer-reuse ABA across windows, and caching strictly the zero-video / zero-decoding /
     /// zero-tree-work case guarantees zero stale skips on interior-mutable video/image updates.
+    #[allow(clippy::type_complexity)]
     static CLEAN_SESSION_WORK: std::cell::RefCell<Vec<(std::rc::Weak<std::cell::Cell<[f32; 2]>>, u64)>> =
         const { std::cell::RefCell::new(Vec::new()) };
 }

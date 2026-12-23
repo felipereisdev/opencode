@@ -132,12 +132,12 @@ impl PendingDescribe {
             && let Some(resp) = app.workspace_panes.browser.host.take_cdp_response(req_id)
         {
             app.workspace_panes.browser.overlay.describe.call = None;
-            let _ = app.workspace_panes.browser.host.send_typed_cdp(
+            app.workspace_panes.browser.host.send_typed_cdp(
                 tab_id,
                 "Runtime.releaseObject",
                 json!({ "objectId": oid }),
                 None,
-            );
+            ).ok();
             let mut got_rect = false;
             if let Ok(val) = resp
                 && let Some(obj) = val.pointer("/result/value").and_then(Value::as_object)

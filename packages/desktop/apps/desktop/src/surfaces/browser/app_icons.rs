@@ -99,6 +99,7 @@ impl AppIcons {
 /// page and the pane's sign-in offer draw again with it.
 #[derive(Default)]
 pub struct ImportSources {
+    #[allow(clippy::type_complexity)]
     listed: Arc<Mutex<Option<(rune::time::Instant, Vec<browser_pane::cookies::BrowserSource>)>>>,
     listing: Arc<AtomicBool>,
     generation: Arc<AtomicUsize>,

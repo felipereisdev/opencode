@@ -536,20 +536,20 @@ pub(in crate::shell::view) fn composer_dock_hash(
     let go_stamp = (!is_child && !missing).then(|| crate::go_limit::dock_stamp(s)).flatten();
     let has_go_limit = go_stamp.is_some();
     let has_queue = queue_key.is_some();
-    let queue_stamp = (!is_child && !missing)
-        .then(|| {
-            let mut qh = DefaultHasher::new();
-            (pal_key, locale_id, dock_w_bits, queue_key).hash(&mut qh);
-            qh.finish()
-        })
-        .unwrap_or(0);
-    let above_hash = (has_go_limit || free_limited)
-        .then(|| {
-            let mut ah = DefaultHasher::new();
-            (pal_key, locale_id, dock_w_bits, route_server, checkout_server, go_stamp, free_limited).hash(&mut ah);
-            ah.finish()
-        })
-        .unwrap_or(0);
+    let queue_stamp = if !is_child && !missing {
+        let mut qh = DefaultHasher::new();
+        (pal_key, locale_id, dock_w_bits, queue_key).hash(&mut qh);
+        qh.finish()
+    } else {
+        0
+    };
+    let above_hash = if has_go_limit || free_limited {
+        let mut ah = DefaultHasher::new();
+        (pal_key, locale_id, dock_w_bits, route_server, checkout_server, go_stamp, free_limited).hash(&mut ah);
+        ah.finish()
+    } else {
+        0
+    };
     let inputs = (
         pal_key,
         locale_id,

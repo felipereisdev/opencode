@@ -38,7 +38,7 @@ pub fn sites_with_local_storage(profile: &Path, scratch: &SnapshotScratch) -> Re
             }
         }
         drop(it);
-        let _ = db.close();
+        db.close().ok();
         Ok(sites.into_iter().collect())
     })
 }

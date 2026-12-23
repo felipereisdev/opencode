@@ -219,6 +219,7 @@ impl Drop for WorkerGuard {
 }
 
 struct Picked { shared: Shared, io: WorkerIo, job: Job, _fg_guard: Option<FgFlightGuard> }
+#[allow(clippy::large_enum_variant)]
 enum NextWork { Ready(Picked), Delayed(Instant), Empty }
 
 /// Heap-collection and 30 s idle-retirement phase of a shared worker before parking.

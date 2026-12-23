@@ -43,6 +43,7 @@ mod native {
 
     /// A tab on its way out of this window.
     #[derive(Default)]
+    #[allow(clippy::large_enum_variant)]
     pub enum Tear {
         #[default]
         Idle,

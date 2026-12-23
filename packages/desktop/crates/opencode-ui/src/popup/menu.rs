@@ -255,6 +255,7 @@ impl Item {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[allow(clippy::large_enum_variant)]
 pub(super) enum Entry {
     Item(Item),
     Separator,

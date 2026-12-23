@@ -191,7 +191,7 @@ impl Live {
         h.finish().max(1)
     }
 
-    pub(super) fn ended_run(&self, scope: &str, id: &str) -> Option<(i64, &RunOutcome)> {
+    fn ended_run(&self, scope: &str, id: &str) -> Option<(i64, &RunOutcome)> {
         match get_scoped(&self.runs, scope, id) {
             Some(LiveRun::Ended { ended_at, outcome }) => Some((*ended_at, outcome)),
             Some(LiveRun::Running { .. }) | None => None,

@@ -194,6 +194,7 @@ impl Server {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn rewrite_suffix(
         &self,
         session: &str,

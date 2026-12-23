@@ -54,6 +54,7 @@ pub struct State {
     /// "Shared with all projects" unfolded.
     pub shared: bool,
     /// (the server's, the folder's), loading (`None`), or failed (`Some(Err(()))`).
+    #[allow(clippy::type_complexity)]
     plugins: Option<Result<(Vec<String>, Vec<String>), ()>>,
     /// (the server's, the folder's)
     skills: Option<SkillPairs>,

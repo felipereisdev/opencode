@@ -558,20 +558,12 @@ fn row_viewport_rect(start: usize, end: usize, total: usize, rail_h: f32) -> [f3
 
 #[inline]
 pub(super) fn row_to_bucket(row: usize, total: usize) -> usize {
-    if total == 0 {
-        0
-    } else {
-        (row.saturating_mul(BUCKETS) / total).min(BUCKETS - 1)
-    }
+    row.saturating_mul(BUCKETS).checked_div(total).map_or(0, |bucket| bucket.min(BUCKETS - 1))
 }
 
 #[inline]
 pub(super) fn row_to_tick_bucket(row: usize, total: usize) -> usize {
-    if total == 0 {
-        0
-    } else {
-        (row.saturating_mul(MAX_TICKS) / total).min(MAX_TICKS - 1)
-    }
+    row.saturating_mul(MAX_TICKS).checked_div(total).map_or(0, |bucket| bucket.min(MAX_TICKS - 1))
 }
 
 #[inline]

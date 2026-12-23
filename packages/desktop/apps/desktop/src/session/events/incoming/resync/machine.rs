@@ -428,7 +428,8 @@ fn drop_unheld_armed_baselines<B>(state: &mut State<B>, effects: &mut Vec<Effect
     let armed_keys: Vec<ServerKey> = state
         .servers
         .iter()
-        .filter_map(|(k, v)| matches!(v, ServerSync::Armed { .. }).then(|| k.clone()))
+        .filter(|&(_, v)| matches!(v, ServerSync::Armed { .. }))
+        .map(|(k, _)| k.clone())
         .collect();
     for key in armed_keys {
         if let Some(ServerSync::Armed { baseline }) = state.servers.remove(&key) {
@@ -457,10 +458,10 @@ pub(super) fn step<B>(state: &mut State<B>, event: Event<B>) -> Vec<Effect<B>> {
             state.ever_synced.insert(server);
         }
         Event::BaselineArmed { server, baseline } => {
-            if state.servers.contains_key(&server) {
-                effects.push(Effect::DropArmedBaseline(baseline));
+            if let std::collections::hash_map::Entry::Vacant(e) = state.servers.entry(server) {
+                e.insert(ServerSync::Armed { baseline });
             } else {
-                state.servers.insert(server, ServerSync::Armed { baseline });
+                effects.push(Effect::DropArmedBaseline(baseline));
             }
         }
         Event::ClockSampled { mono_secs, wall_ms } => {
@@ -510,7 +511,8 @@ pub(super) fn step<B>(state: &mut State<B>, event: Event<B>) -> Vec<Effect<B>> {
                     let settled_keys: Vec<ServerKey> = state
                         .servers
                         .iter()
-                        .filter_map(|(k, v)| matches!(v, ServerSync::SettledWhileLocked { .. }).then(|| k.clone()))
+                        .filter(|&(_, v)| matches!(v, ServerSync::SettledWhileLocked { .. }))
+                        .map(|(k, _)| k.clone())
                         .collect();
                     for key in settled_keys {
                         if let Some(ServerSync::SettledWhileLocked { baseline, pending_min_epoch }) =

@@ -171,6 +171,7 @@ pub(crate) fn tab_strip(s: &App, p: &Pal, key: &str, orientation: TabOrientation
 
 /// [`tab_strip`] over a subset of tab indices (e.g. unpinned top tabs under Tabs), keeping
 /// `strip_laid_out` tracking intact for tear-out positioning and cross-window drops.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn tab_strip_filtered(
     s: &App,
     p: &Pal,
@@ -330,7 +331,7 @@ fn strip(
     let settings_open = s.settings_open();
     let current = if settings_open { None } else { s.current_tab_str() };
     let vertical = orientation == TabOrientation::Vertical;
-    let tabs_ref: &[crate::tabs::Tab] = &*s.tabs;
+    let tabs_ref: &[crate::tabs::Tab] = &s.tabs;
     let tabs_cell = rune::Tracked::id(&s.tabs);
     let tabs_ver = rune::Tracked::version(&s.tabs);
     let tabs_len = if indices.iter().all(|&i| i < tabs_ref.len()) {
@@ -452,19 +453,17 @@ fn strip(
         // Only precompute `TabMeta` across all tabs when strip memoization runs (where
         // `strip_memo_ver` already visits every tab); when dragging, renaming, or grouped, keep
         // offscreen metadata lazy per visible tab inside `lazy_tabs`.
-        let metas = can_memo_strip.then(|| {
+        let (metas, ver) = can_memo_strip.then(|| {
             let tabs = tabs_opt.get_or_insert_with(|| indices.iter().filter_map(|&i| tabs_ref.get(i)).collect());
             let marks_snap = s.marks_snapshot();
-            tabs.iter().enumerate().map(|(i, &t)| compute_tab_meta(s, t, t.uid_str(), ctx.active_index == Some(i), ctx, Some(&marks_snap))).collect::<Vec<_>>()
-        });
-        let ver = metas.as_deref().map(|all| {
-            let tabs = tabs_opt.as_deref().expect("tabs populated with metas");
-            strip_memo_ver(
+            let all = tabs.iter().enumerate().map(|(i, &t)| compute_tab_meta(s, t, t.uid_str(), ctx.active_index == Some(i), ctx, Some(&marks_snap))).collect::<Vec<_>>();
+            let ver = strip_memo_ver(
                 key, vertical, track_layout, viewport, has_trailing, keymap_ver, sidebar_w_bits,
-                indices, tabs, all, shortcuts.as_deref(), &sections.bare, &sections.labels,
+                indices, tabs, &all, shortcuts.as_deref(), &sections.bare, &sections.labels,
                 hide_avatars, sel_active, previewed, ctx,
-            )
-        });
+            );
+            (all, ver)
+        }).unzip();
         if !ids_from_cache || ver.is_some() {
             cache::store(
                 tabs_cell, key, tabs_ver, indices, &nav_ids, nav_ids_ver, order_ver,

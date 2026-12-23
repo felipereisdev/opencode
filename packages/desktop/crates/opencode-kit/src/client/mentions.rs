@@ -56,6 +56,7 @@ impl Server {
     /// in one folder issue one listing (and at most one native thread) instead of N.
     async fn existing(&self, directory: &str, mentions: &[String]) -> HashSet<String> {
         let mut seen: HashSet<&String> = HashSet::new();
+        #[allow(clippy::type_complexity)]
         let mut by_dir: rustc_hash::FxHashMap<String, (String, Vec<(&String, &str)>)> =
             rustc_hash::FxHashMap::default();
         for m in mentions {

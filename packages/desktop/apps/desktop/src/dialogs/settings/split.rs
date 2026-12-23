@@ -101,6 +101,7 @@ pub(crate) struct SettingsModule {
     pub(crate) on_invalidate: fn(&mut App, SettingsInvalidation<'_>),
     pub(crate) sync_appearance_fields: fn(&mut App),
     pub(crate) plugin_server_row: fn(&App, &Pal, &str) -> Option<El>,
+    #[allow(clippy::type_complexity)]
     pub(crate) plugin_page_view: fn(&App, &Pal, &str) -> Option<(String, String, El, Option<El>)>,
     pub(crate) plugin_sections_for_page: fn(&App, &Pal, &str) -> Vec<El>,
     pub(crate) plugin_extensions_section: fn(&App, &Pal) -> Option<El>,

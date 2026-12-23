@@ -174,6 +174,7 @@ pub(super) struct ThoughtVerInputs<'a> {
     pub(super) copied: Option<u64>,
     pub(super) math_ver: Option<u64>,
     pub(super) mermaid_ver: Option<(Option<u64>, u64)>,
+    #[allow(clippy::type_complexity)]
     pub(super) stream_ver: Option<(bool, bool, u32, (bool, u32, u32))>,
 }
 

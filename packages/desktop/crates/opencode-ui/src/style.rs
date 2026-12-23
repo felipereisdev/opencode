@@ -92,6 +92,7 @@ pub const TOOL_CODE: TextStyle = TextStyle::new(13.0, 440.0).mono().lh(20.0).tra
 fn cached_extents(s: TextStyle) -> (f32, f32) {
     type Key = (rune::Family, u32, bool);
     thread_local! {
+        #[allow(clippy::type_complexity)]
         static CACHE: std::cell::RefCell<(u64, std::collections::HashMap<Key, (f32, f32)>)> =
             std::cell::RefCell::new((0, std::collections::HashMap::new()));
     }

@@ -431,6 +431,7 @@ pub struct JobTracker {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[allow(clippy::large_enum_variant)]
 pub enum JobTrackerEvent {
     /// Hydrate the server or refresh an opened session tree.
     Opened { scope: JobListScope },

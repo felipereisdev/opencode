@@ -410,7 +410,7 @@ impl Checkout {
                                 opencode_kit::project::project_has_sandbox(&p.id, dir)
                             })
                     };
-                    if let Some(p) = (!pid.is_empty()).then(|| projects.iter().find(|p| p.id == pid)).flatten().filter(&at).or_else(|| projects.iter().find(&at)) {
+                    if let Some(p) = (!pid.is_empty()).then(|| projects.iter().find(|p| p.id == pid)).flatten().filter(at).or_else(|| projects.iter().find(&at)) {
                         return Some(p.clone());
                     }
                 }

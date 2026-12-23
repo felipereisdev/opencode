@@ -728,10 +728,9 @@ pub(super) fn events_tile_stamp<S: TimelineHost>(
         for st in &steps {
             if let Some(e) = crate::activity::label::step_event(st)
                 && e.verb == crate::activity::events::Verb::Started
+                && let Some(id) = e.shell.as_deref()
             {
-                if let Some(id) = e.shell.as_deref() {
-                    (s.shell_running(id), s.shell_job_running(id)).hash(&mut h);
-                }
+                (s.shell_running(id), s.shell_job_running(id)).hash(&mut h);
             }
         }
     }

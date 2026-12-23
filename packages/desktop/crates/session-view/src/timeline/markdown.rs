@@ -212,14 +212,19 @@ type StyledWrapFn<'a> = dyn Fn(
     + 'a;
 
 struct MarkdownViewHooks<'a> {
+    #[allow(clippy::type_complexity)]
     genui_reply: &'a dyn Fn(&str, Option<&[usize]>, &str, &dyn Fn() -> f32, crate::genui::Hits<'_>) -> Option<El>,
+    #[allow(clippy::type_complexity)]
     table_bleed: &'a dyn Fn(&str, bool) -> (rune_kit::MarkdownStyle, bool, f32, f32),
+    #[allow(clippy::type_complexity)]
     try_split: &'a dyn Fn(&str, &rune_kit::MarkdownStyle, bool, f32, f32) -> Option<El>,
     document_fade: &'a dyn Fn(bool) -> f32,
     md_width: &'a dyn Fn(&str) -> (f32, bool),
     styled_wrap: &'a StyledWrapFn<'a>,
+    #[allow(clippy::type_complexity)]
     video_reply: &'a dyn Fn(&dyn Fn(Range<usize>, &str) -> El) -> Option<El>,
     transcript_media: &'a dyn Fn() -> bool,
+    #[allow(clippy::type_complexity)]
     media_reply: &'a dyn Fn(&dyn Fn(Range<usize>, &str) -> El) -> Option<El>,
     find_highlights: &'a dyn Fn() -> Vec<(&'a [Range<usize>], rune_kit::Highlight)>,
     wrap_message: &'a dyn Fn(El) -> El,
@@ -427,7 +432,7 @@ fn markdown_view_inner<S: TimelineHost>(
                     row_key,
                     ordinals,
                     body,
-                    || fade_fn(),
+                    fade_fn,
                     streaming,
                     section_hits,
                     &tips,

@@ -283,6 +283,7 @@ pub struct Links {
     /// Subagents whose pages were asked for again after a reconnect, by server.
     refreshing: HashMap<ServerId, HashSet<String>>,
     /// Cached `(health_ver, runtime_ver, checkout_ver, launch_ver, links_ver)` for `probed()`.
+    #[allow(clippy::type_complexity)]
     probe_stamp: Cell<Option<(u64, u64, u64, u64, u64)>>,
 }
 

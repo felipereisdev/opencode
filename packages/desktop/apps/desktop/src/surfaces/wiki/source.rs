@@ -209,7 +209,7 @@ fn poll_decided(s: &mut App, server: &Server, project: &str) -> bool {
         let res = async {
             let mut all = server.wiki_proposals(&id, WikiProposalStatus::Accepted).await?;
             all.extend(server.wiki_proposals(&id, WikiProposalStatus::Rejected).await?);
-            all.sort_by(|a, b| b.updated.cmp(&a.updated));
+            all.sort_by_key(|p| std::cmp::Reverse(p.updated));
             Ok(all)
         }
         .await;

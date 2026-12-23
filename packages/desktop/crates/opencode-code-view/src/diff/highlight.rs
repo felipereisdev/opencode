@@ -86,6 +86,7 @@ pub(crate) struct DiffSyntaxData {
     last_hl_epoch: u64,
     last_web_gen: u64,
     chunks: ChunkMap<(u32, Side, u32)>,
+    #[allow(clippy::type_complexity)]
     recent: [Option<((u32, u32), Arc<HighlightChunk>)>; 2],
     pub(crate) attached: Vec<(usize, SharedLines)>,
     /// Unindexed `Side::New` texts kept for non-active files in single-file `only == Some(_)`
@@ -303,6 +304,7 @@ impl DiffSyntax {
         std::mem::take(def)
     }
 
+    #[allow(clippy::type_complexity)]
     pub(crate) fn attach(
         &self,
         file: usize,
@@ -347,6 +349,7 @@ impl DiffSyntax {
     ///   reviews), never drops unrecoverable source text: demotes non-active `attached` entries
     ///   back to raw `deferred` `Arc<str>`s (freeing dual `u32` line-start tables), drops
     ///   non-active highlight chunks, and cancels their pooled syntax sessions.
+    #[allow(clippy::type_complexity)]
     pub(crate) fn trim_inactive(
         &self,
         active: usize,

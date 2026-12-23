@@ -32,7 +32,7 @@ impl StartWaiter {
 
 impl Drop for StartWaiter {
     fn drop(&mut self) {
-        let _ = self.release.send(());
+        self.release.send(()).ok();
     }
 }
 
@@ -52,11 +52,11 @@ pub fn release_start_waiters(app: &mut App) {
 /// `Unavailable`/`Blocked`).
 pub fn hold_start_gate(app: &mut App, session_id: &str, directory: &str, release: Sender<()>) {
     if !app.live() || !app.browser_rpc_enabled() || session_id.is_empty() {
-        let _ = release.send(());
+        release.send(()).ok();
         return;
     }
     let Some(server) = live_server_clone(app) else {
-        let _ = release.send(());
+        release.send(()).ok();
         return;
     };
     let active_server = crate::servers::runtime::active(app).clone();
@@ -65,7 +65,7 @@ pub fn hold_start_gate(app: &mut App, session_id: &str, directory: &str, release
     let on_this_window = matches!(&*app.route, Route::Session { server: rk, id } if *rk == active_server && id == session_id)
         || app.tabs.iter().any(|t| !t.is_draft() && t.server == active_server && t.id == session_id);
     if !on_this_window {
-        let _ = release.send(());
+        release.send(()).ok();
         return;
     }
     let dir = if !directory.is_empty() {
@@ -74,7 +74,7 @@ pub fn hold_start_gate(app: &mut App, session_id: &str, directory: &str, release
         session_directory(app, session_id, "")
     };
     if dir.is_empty() {
-        let _ = release.send(());
+        release.send(()).ok();
         return;
     }
 
@@ -138,7 +138,7 @@ pub fn hold_start_gate(app: &mut App, session_id: &str, directory: &str, release
             return;
         }
     }
-    let _ = release.send(());
+    release.send(()).ok();
 }
 
 pub(super) fn drain_start_waiters(app: &mut App) {

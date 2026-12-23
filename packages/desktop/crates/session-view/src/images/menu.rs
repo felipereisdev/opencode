@@ -106,6 +106,7 @@ pub fn run<S: TimelineHost>(s: &mut S, d: &Dragged, id: &str, tx: &mut Tx) -> bo
 fn copy_image<S: TimelineHost>(s: &S, d: &Dragged, tx: &mut Tx) {
     if let Some(content) = clipboard(s, d) {
         tx.copy_rich(content);
+        #[cfg(target_arch = "wasm32")]
         return;
     }
     #[cfg(target_arch = "wasm32")]

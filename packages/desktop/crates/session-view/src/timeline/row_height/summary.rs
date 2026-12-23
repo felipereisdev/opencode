@@ -33,7 +33,7 @@ const EST_SUMMARY_MAINT_BYTES: usize = 64 * 1024;
 
 const _: () = {
     assert!(EST_CACHE_SLOTS.is_power_of_two());
-    assert!(ESTIMATE_MAX_BYTES + 1 <= u16::MAX as usize);
+    assert!(ESTIMATE_MAX_BYTES < u16::MAX as usize);
 };
 
 /// Width- and wrap-independent structural summary scanned once per settled Markdown part.

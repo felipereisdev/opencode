@@ -56,6 +56,7 @@ pub struct Half {
     /// (`Connect`/`Once`/`Wait`).
     contract_signal_listeners: RefCell<Vec<(u64, String)>>,
     /// `Server.OnEvent(prefix, options?)` signals, by VM: `(vm_id, prefix, server_filter, signal)`.
+    #[allow(clippy::type_complexity)]
     pub events: RefCell<Vec<(u64, String, Option<String>, JsVal)>>,
     /// Fires a script signal, by VM: `(signal, ...args) => signal.Fire(...args)`.
     pub fire: RefCell<HashMap<u64, JsFn>>,

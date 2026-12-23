@@ -249,6 +249,7 @@ pub(super) struct TransportController {
     prewarm_abort: AbortHandle,
     state: Mutex<TransportState>,
     cv: Condvar,
+    #[allow(clippy::type_complexity)]
     grants: Mutex<BTreeMap<(String, u16), Arc<(Mutex<bool>, Condvar)>>>,
 }
 

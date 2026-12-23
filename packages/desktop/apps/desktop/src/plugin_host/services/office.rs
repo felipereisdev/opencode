@@ -42,6 +42,7 @@ thread_local! {
     static OWNED_DOCS: RefCell<FxHashMap<u64, (usize, u64)>> = RefCell::default();
     /// In-flight async `Office.OpenAsync` reads kept on the UI thread so background jobs only
     /// carry `Send` request ids while completions verify the original `Weak<Half>` and `adopted_vm`.
+    #[allow(clippy::type_complexity)]
     static PENDING_OPENS: RefCell<FxHashMap<u64, (usize, u64, Weak<Half>)>> = RefCell::default();
 }
 

@@ -28,6 +28,7 @@ use crate::surfaces::review::{self, REVIEW};
 /// `Copy` vtable of plain function pointers returned across `#[rune::split("workspace_code")]`.
 #[derive(Clone, Copy)]
 pub(crate) struct WorkspaceCodeModule {
+    #[allow(clippy::type_complexity)]
     pub(crate) init_state: fn(&mut App, Option<Waker>, Option<DiffMode>, Option<ExpandMode>, Vec<PendingCustomDiff>),
     pub(crate) poll_files: fn(&mut App, &mut Tx) -> bool,
     pub(crate) poll_reply_links: fn(&mut App, &mut Tx) -> bool,
@@ -43,9 +44,13 @@ pub(crate) struct WorkspaceCodeModule {
     pub(crate) reload_file: fn(&mut App, &str, &str),
     pub(crate) read_file: fn(&mut App, &str, &str, bool),
     pub(crate) prepare_preview_reload: fn(&mut App, &str, &str) -> bool,
+    #[allow(clippy::type_complexity)]
     pub(crate) open_file_at: fn(&mut App, &str, bool, Option<(u32, u32)>, &mut Tx),
+    #[allow(clippy::type_complexity)]
     pub(crate) open_file_for_session: fn(&mut App, &str, &str, bool, Option<(u32, u32)>, bool, &mut Tx),
+    #[allow(clippy::type_complexity)]
     pub(crate) open_file_viewer: fn(&mut App, &str, &str, bool, Option<(u32, u32)>, bool, &mut Tx),
+    #[allow(clippy::type_complexity)]
     pub(crate) open_file_source: fn(&mut App, &str, &str, bool, Option<(u32, u32)>, bool, &mut Tx),
     pub(crate) open_file_or_page: fn(&mut App, &str, bool, &mut Tx),
     pub(crate) show_html_source: fn(&mut App, &str, &str),
@@ -57,7 +62,9 @@ pub(crate) struct WorkspaceCodeModule {
     pub(crate) open_reply_link: fn(&mut App, &str, &mut Tx),
     pub(crate) click_reply_link: fn(&mut App, &str, ReplyFileClick, &mut Tx),
     pub(crate) open_link: fn(&mut App, &str, Option<&str>, &str, &mut Tx),
+    #[allow(clippy::type_complexity)]
     pub(crate) reply_code_links: fn(&App, &str, &str, bool) -> Option<Rc<HashMap<String, Option<String>>>>,
+    #[allow(clippy::type_complexity)]
     pub(crate) reply_media_sources: fn(&App, &str, &[(&str, Option<&str>)], bool) -> Vec<Option<String>>,
     pub(crate) reply_versions: fn(&App, &str) -> (u64, u64),
     pub(crate) toggle_rendered: fn(&mut App, &str, &str, &mut Tx),
@@ -77,6 +84,7 @@ pub(crate) struct WorkspaceCodeModule {
     pub(crate) reload_wrap_prefs: fn(&mut App),
     pub(crate) local_workspace_files: fn(&App, &str, &str, usize) -> Vec<String>,
     pub(crate) markdown_quote_visible: fn(&App, &str, &str) -> bool,
+    #[allow(clippy::type_complexity)]
     pub(crate) selected_lines: fn(&App, &str, &str) -> Option<Option<(u32, u32)>>,
     pub(crate) watch_connected: fn(&mut App, bool),
     pub(crate) watch_on_event: fn(&mut App, &str, &Value, &str),
@@ -107,6 +115,7 @@ pub(crate) struct WorkspaceCodeModule {
     pub(crate) clear_deferred_review_pane_widths: fn(&App),
     pub(crate) sync_settled_review_pane_widths: fn(&mut App) -> bool,
     pub(crate) request_review_file_text: fn(&mut App, usize),
+    #[allow(clippy::type_complexity)]
     pub(crate) open_review_for_session: fn(&mut App, &str, Option<ChangeMode>, Option<DiffMode>, Option<&str>, Option<u32>, &mut Tx),
     pub(crate) focus_review_change: fn(&mut App, &str, &str, Option<&Anchor>, &mut Tx) -> bool,
     pub(crate) open_change: fn(&mut App, &str, &str, Option<&Anchor>, &mut Tx) -> String,
@@ -146,6 +155,7 @@ pub(crate) struct WorkspaceCodeModule {
     pub(crate) tree_reveal: fn(&mut App, &str, &str, bool, &mut Tx),
     pub(crate) tree_filter_paths: fn(&[String], &str) -> Vec<String>,
     pub(crate) tree_view: fn(&App, &Pal, FileTreeArgs) -> El,
+    #[allow(clippy::type_complexity)]
     pub(crate) custom_diff_create: fn(&App, String, u64, u64, Vec<FileDiff>, usize) -> Result<(), String>,
     pub(crate) custom_diff_flush: fn(&mut App),
     pub(crate) custom_diff_reap: fn(&mut App, &str, Option<u64>),
@@ -161,6 +171,7 @@ pub(crate) struct WorkspaceCodeModule {
     pub(crate) custom_diff_active: fn(&App, &str, u64) -> Option<String>,
     pub(crate) custom_diff_view: fn(&App, &Pal, CustomDiffViewArgs) -> Result<El, String>,
     pub(crate) code_node_render: fn(&Pal, CodeNodeArgs<'_>) -> El,
+    #[allow(clippy::type_complexity)]
     pub(crate) filter_candidates: fn(&App, bool, &str, &str) -> (Vec<String>, Option<String>),
     pub(crate) filter_open_review: fn(&mut App, &str, &str, &mut Tx),
     pub(crate) filter_set_highlight: fn(&mut App, bool, &str, Option<String>, Option<&mut Tx>),
@@ -182,12 +193,15 @@ pub(crate) struct WorkspaceCodeModule {
     pub(crate) mr_retain_reply_links: fn(&App, &HashSet<String>),
     pub(crate) mr_sweep_syntax_pool: fn(bool),
     pub(crate) mr_collect_candidates: fn(&App, &mut HashSet<String>),
+    #[allow(clippy::type_complexity)]
     pub(crate) mr_stale_keys: fn(&App, &HashSet<String>) -> (Vec<String>, Vec<String>),
     pub(crate) mr_review_sweep_plan: fn(&mut App, SweepMode) -> trim::ReviewSweepPlan,
     pub(crate) mr_note_review_visibility: fn(&mut App, bool),
     pub(crate) mr_release_closed_review: fn(&mut App, &str) -> bool,
+    #[allow(clippy::type_complexity)]
     pub(crate) mr_prune_review: fn(&mut App, &[String], &HashSet<String>, &HashSet<String>, SweepMode, trim::ReviewSweepPlan),
     pub(crate) mr_prune_files: fn(&mut App, SweepMode),
+    #[allow(clippy::type_complexity)]
     pub(crate) th_hibernate: fn(&mut App, &[&String], &HashSet<&str>, &HashSet<String>, &FxHashSet<String>, &[(ServerKey, Vec<String>)]),
     #[cfg(feature = "perf-monitor")]
     pub(crate) perf_bytes: fn(&App) -> [usize; 8],
@@ -421,7 +435,7 @@ fn init_state_impl(
     if let Some(expand) = expand_mode { s.kernel.slots.get_mut(&REVIEW).expand_mode = expand; }
     for item in pending_custom {
         let (plugin, id, focused) = (item.plugin.clone(), item.id, item.focused_path);
-        let _ = custom_diff::create_impl(s, item.plugin, item.vm, item.id, item.file_diffs, item.input_bytes);
+        custom_diff::create_impl(s, item.plugin, item.vm, item.id, item.file_diffs, item.input_bytes).ok();
         custom_diff::flush_pending_impl(s);
         if let Some(path) = focused { custom_diff::focus_path_impl(s, &plugin, id, &path); }
     }

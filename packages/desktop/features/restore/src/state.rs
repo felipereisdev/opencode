@@ -273,6 +273,7 @@ pub struct Restore {
     /// Last `route` version forwarded to `set_active_exit_session` immediately on route switch.
     pub(crate) exit_route_ver: Cell<Option<u64>>,
     /// Last `(restore, tabs, route, checkout, hydrated)` tuple checked by immediate draft journaling.
+    #[allow(clippy::type_complexity)]
     pub(crate) full_drafts_ver: Cell<Option<(u64, u64, u64, u64, bool)>>,
     /// Cached active draft's resolved `(TabKey, encoded_key)` (`RefCell`: zero slot bumps).
     pub(crate) active_draft_key: RefCell<Option<ActiveDraftKey>>,

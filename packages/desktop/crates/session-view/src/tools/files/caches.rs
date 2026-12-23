@@ -28,6 +28,7 @@ thread_local! {
     static CHAINED_COUNTS: RefCell<VecDeque<(u64, (u64, u64))>> = const { RefCell::new(VecDeque::new()) };
     static OPEN_DIFFS: RefCell<VecDeque<(OpenDiffKey, usize, Rc<FileDiff>)>> = const { RefCell::new(VecDeque::new()) };
     static OPEN_DIFFS_REST: Cell<bool> = const { Cell::new(false) };
+    #[allow(clippy::type_complexity)]
     static CHAINED_DIFFS: RefCell<VecDeque<(ChainedDiffKey, usize, Option<Rc<FileDiff>>)>> = const { RefCell::new(VecDeque::new()) };
     static CHAINED_DIFFS_REST: Cell<bool> = const { Cell::new(false) };
 }

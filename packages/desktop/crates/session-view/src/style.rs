@@ -153,6 +153,7 @@ pub(crate) fn configure_markdown<S: TimelineHost>(
 }
 
 #[inline(never)]
+#[allow(clippy::too_many_arguments)]
 fn apply_markdown_core(
     pal: &Pal,
     md: Markdown,
@@ -668,7 +669,7 @@ pub(crate) fn markdown_styled_wrap_split<S: TimelineHost>(
 
 /// Renders plugin-supplied Markdown with configurable `selectable`, highlights, native Mermaid
 /// diagrams, and optional `on_link` interception before the host's default link handler.
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn markdown_plugin<S: TimelineHost>(
     p: &Pal,
     src: &str,

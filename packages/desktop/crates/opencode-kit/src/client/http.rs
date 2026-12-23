@@ -215,7 +215,7 @@ impl Server {
             if is_write {
                 self.transport.flight.bump_generation();
             }
-            return result;
+            result
         }
         #[cfg(target_arch = "wasm32")]
         self.exchange_once(method, path, &url, body, timeout, headers, limit).await

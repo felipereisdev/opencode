@@ -82,7 +82,7 @@ pub(super) fn finish_adopted(app: &mut App, i: usize, vm: Option<u64>, tx: Optio
     });
     let drop_pill_menu = match &rune::Tracked::untracked(&app.plugins).overlay {
         Overlay::PillMenu { plugin, id: pill_id, .. } => {
-            &**plugin == id && !half.contribs.borrow().composer_pills.iter().any(|c| c.spec.id == *pill_id)
+            **plugin == id && !half.contribs.borrow().composer_pills.iter().any(|c| c.spec.id == *pill_id)
         }
         _ => false,
     };

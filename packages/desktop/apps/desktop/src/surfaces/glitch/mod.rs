@@ -263,6 +263,7 @@ pub fn key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
 
 /// Stops recording and opens the scrubber on the last frame.
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+#[cfg(feature = "stories")]
 pub fn freeze(s: &mut App) {
     freeze_with_tx(s, None);
 }

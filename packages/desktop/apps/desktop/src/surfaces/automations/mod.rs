@@ -298,6 +298,6 @@ impl Feature<App> for AutomationsFeature {
                 })
                 .with_dismiss(|s, tx| { edit::close(s, tx); }),
         );
-        builder.schedule(crate::tick::stage::REACT_SHELL, "automations.poll", |s, now, tx| source::poll(s, now, tx));
+        builder.schedule(crate::tick::stage::REACT_SHELL, "automations.poll", source::poll);
     }
 }

@@ -59,7 +59,7 @@ pub(super) fn reconcile_window_packages(
         let existing = app.plugins.find(&id);
         match existing {
             None => {
-                boot::adopt_one(app, snap.into_found(), None, None);
+                boot::adopt_one(app, snap.to_found(), None, None);
                 changed = true;
             }
             Some(idx) if app.plugins.list[idx].tier != Tier::Package => {
@@ -102,7 +102,7 @@ pub(super) fn reconcile_window_packages(
                 } else {
                     // Barrier already drained any previous running generation; swap cleanly.
                     let _ = reap::remove_package_plugin(app, &id);
-                    boot::adopt_one(app, snap.into_found(), None, None);
+                    boot::adopt_one(app, snap.to_found(), None, None);
                     changed = true;
                 }
             }

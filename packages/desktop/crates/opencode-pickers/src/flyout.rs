@@ -154,6 +154,7 @@ fn slide_inward_dx(w: f32) -> Option<f32> {
 
 /// A `menu-v2-item` (`menu.css:35-161`): 28 pt, 12 pt before its words and 6 after, 4 pt
 /// corners, on the hover overlay while the pointer is on it, inside the flyout's 2 pt inset.
+#[allow(clippy::too_many_arguments)]
 fn item<S: PickerHost>(
     p: &Pal,
     lit: Option<&str>,

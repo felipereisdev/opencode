@@ -231,11 +231,11 @@ pub(super) fn union_http(entries: impl IntoIterator<Item = Value>) -> (Vec<Value
             }
             if first["http"]["password"].as_str().is_none_or(str::is_empty)
                 && other["http"]["password"].as_str().is_some_and(|p| !p.is_empty())
+                && let Some(http) = first["http"].as_object_mut()
             {
-                if let Some(marker) = other.get("authToken") { first["authToken"] = marker.clone(); }
-                let http = first["http"].as_object_mut().expect("HTTP base is an object");
                 http.remove("username");
                 http.insert("password".into(), other["http"]["password"].clone());
+                if let Some(marker) = other.get("authToken") { first["authToken"] = marker.clone(); }
             }
             for field in ["displayName", "label", "authToken"] {
                 if first[field].is_null() && let Some(v) = other.get(field) {

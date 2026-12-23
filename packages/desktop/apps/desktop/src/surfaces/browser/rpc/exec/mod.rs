@@ -138,6 +138,7 @@ impl ExecPhase {
     }
 }
 
+#[allow(clippy::large_enum_variant)]
 enum StepOutcome {
     Done(Outcome),
     Pending(ExecPhase),

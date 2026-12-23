@@ -111,10 +111,7 @@ fn asset_token_str<'a>(json: &'a str, dark: bool, key: &str) -> Option<&'a str> 
         if k == key {
             return Some(v);
         }
-        let Some(next) = after_v.trim_start().strip_prefix(',') else {
-            return None;
-        };
-        rest = next;
+        rest = after_v.trim_start().strip_prefix(',')?;
     }
 }
 

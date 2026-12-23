@@ -249,6 +249,7 @@ pub fn set_highlight<S: PopupHost + 'static>(s: &mut S, cb: impl Fn(&mut S, &str
 }
 
 #[inline(never)]
+#[allow(clippy::type_complexity)]
 fn set_highlight_rc<S: PopupHost + 'static>(s: &mut S, cb: Rc<dyn Fn(&mut S, &str)>) {
     if let Some(shown) = s.popup_mut().shown.as_mut() {
         shown.highlight = Some(cb);

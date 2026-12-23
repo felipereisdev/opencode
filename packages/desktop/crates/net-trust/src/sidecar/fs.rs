@@ -64,6 +64,16 @@ pub fn removable_versions<V: Copy + Ord>(versions: &[V], keep: V, rev: impl Fn(V
 fn clear_readonly_bit(path: &Path, meta: &std::fs::Metadata) {
     let mut perms = meta.permissions();
     if perms.readonly() {
+        // Every caller deletes the entry next, so owner write is enough; `set_readonly(false)` would
+        // make it world-writable on Unix.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            perms.set_mode(perms.mode() | 0o200);
+        }
+        // Clears only the read-only attribute on Windows; the lint is about Unix modes.
+        #[cfg(not(unix))]
+        #[allow(clippy::permissions_set_readonly_false)]
         perms.set_readonly(false);
         std::fs::set_permissions(path, perms).ok();
     }

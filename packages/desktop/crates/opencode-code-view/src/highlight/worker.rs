@@ -283,6 +283,7 @@ fn step_one_job(mut job: StepRequest, guard: ActiveGuard, budget: StepBudget) ->
     if guard.is_cancelled() {
         return false;
     }
+    #[allow(clippy::large_enum_variant)]
     enum Checkout {
         Stale,
         Live(SyntaxSession),

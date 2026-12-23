@@ -284,9 +284,8 @@ pub(super) fn single_line_color_text(
         }
         let spans: Rc<[ColorSpan]> = highlights
             .iter()
-            .filter_map(|(start, end, paint)| {
-                (start < end).then(|| ColorSpan::new(start as u32, end as u32, theme.paint(paint)))
-            })
+            .filter(|&(start, end, _)| start < end)
+            .map(|(start, end, paint)| ColorSpan::new(start as u32, end as u32, theme.paint(paint)))
             .collect();
         return if spans.is_empty() {
             t
@@ -502,6 +501,7 @@ pub(super) fn band_el(
                 code_buf.push('\n');
             }
             let base = code_buf.len() as u32;
+            #[allow(clippy::type_complexity)]
             let (raw, highlights, changes, word): (
                 &str,
                 DiffLineHighlights<'_>,

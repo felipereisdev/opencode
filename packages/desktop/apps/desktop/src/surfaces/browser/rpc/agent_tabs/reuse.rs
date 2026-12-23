@@ -25,6 +25,7 @@ struct WebUrlKey {
     hash_route: Option<String>,
 }
 
+#[allow(clippy::large_enum_variant)]
 enum ReuseTarget<'a> {
     Web { key: WebUrlKey, expected_context: ContextKind },
     Preview { display_url: &'a str, spec: &'a PreviewSpec },

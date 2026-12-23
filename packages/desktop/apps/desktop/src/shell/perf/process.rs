@@ -262,6 +262,7 @@ enum MaintenanceReclaimEvent {
 
 #[cfg(not(target_arch = "wasm32"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(clippy::large_enum_variant)]
 enum MaintenanceReclaimEffect {
     None,
     RequestSample,

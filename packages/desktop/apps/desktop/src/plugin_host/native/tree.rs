@@ -49,6 +49,7 @@ pub fn reap_plugin(app: &mut App, plugin: &str, keep_vm: Option<u64>) {
         .retain(|_, v| v.owner != plugin || (keep_vm.is_some() && v.vm == keep_vm));
 }
 
+#[cfg(feature = "perf-monitor")]
 pub fn estimated_bytes(app: &App) -> usize {
     let Some(slot) = app.kernel.slots.try_untracked(&PLUGIN_TREE_HANDLES) else { return 0 };
     let map = slot.handles.borrow();

@@ -44,8 +44,10 @@ pub(super) struct GroupRowHooks<'a> {
     pub(super) tile_ver: &'a dyn Fn(Range<usize>) -> Option<u64>,
     pub(super) group_settling: &'a dyn Fn(Option<u64>) -> bool,
     pub(super) hdr_stamp: &'a dyn Fn(&str, bool) -> (u64, u64),
+    #[allow(clippy::type_complexity)]
     pub(super) store_group: &'a dyn Fn(CacheWrite, u64, usize, Option<(Rc<Dependencies>, u64)>),
     pub(super) build_planned: &'a dyn Fn(&Rc<GroupPlan>, Range<usize>) -> El,
+    #[allow(clippy::type_complexity)]
     pub(super) build_group: &'a dyn Fn(&[Step<'_>], Range<usize>, &HashSet<&str>) -> El,
     pub(super) build_fallback: &'a dyn Fn() -> El,
 }
@@ -305,6 +307,7 @@ pub(super) fn memo_question_row(
     Some(spec.memo_row_hashed(p, shell, ver_hash, || (hooks.build)(id, status, payload)))
 }
 
+#[allow(clippy::type_complexity)]
 pub(super) struct ThoughtRowHooks<'a> {
     pub(super) reasoning_scan:
         &'a dyn Fn(usize, usize, &str, &str, bool, bool) -> (TextScan, ThoughtStreamMeta),
@@ -313,6 +316,7 @@ pub(super) struct ThoughtRowHooks<'a> {
     pub(super) copied: &'a dyn Fn() -> u64,
     pub(super) diagram_open_id: &'a dyn Fn() -> Option<u64>,
     pub(super) store: &'a dyn Fn(CacheWrite, u64, usize, bool),
+    #[allow(clippy::type_complexity)]
     pub(super) build: &'a dyn Fn(&[Step<'_>], &[ThoughtStreamMeta], bool, bool, bool, f32) -> El,
 }
 
@@ -467,7 +471,9 @@ pub(super) struct CallsRowHooks<'a> {
     pub(super) has_open_fallback: &'a dyn Fn(&[Step<'_>]) -> bool,
     pub(super) script_file_ver: &'a dyn Fn() -> u64,
     pub(super) detail_of: &'a dyn Fn(Range<usize>) -> u64,
+    #[allow(clippy::type_complexity)]
     pub(super) store: &'a dyn Fn(CacheWrite, u64, usize, Option<u64>, &[Step<'_>]),
+    #[allow(clippy::type_complexity)]
     pub(super) build: &'a dyn Fn(
         &[Step<'_>],
         bool,

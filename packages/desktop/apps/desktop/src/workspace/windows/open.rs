@@ -71,6 +71,7 @@ pub(crate) struct PrewarmedWindowBoot {
 
 /// Whether a window's pure-`Send` [`PrewarmedWindowBoot`] bundle has already been evaluated.
 #[cfg(not(target_arch = "wasm32"))]
+#[allow(clippy::large_enum_variant)]
 enum BootHandoff {
     /// Not yet evaluated (`open_rest`, `new_window`, `open_settings_window`, or torn windows).
     Unloaded,

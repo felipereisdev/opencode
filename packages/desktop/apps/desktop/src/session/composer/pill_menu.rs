@@ -69,6 +69,7 @@ pub fn is_open(s: &App, menu: PillMenu) -> bool {
 }
 
 /// Opens `menu`, closing whichever other list was open.
+#[cfg(feature = "stories")]
 pub fn open(s: &mut App, menu: PillMenu) {
     apply(s, Event::Opened(menu));
 }
