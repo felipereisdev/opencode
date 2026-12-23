@@ -331,6 +331,13 @@ import type {
   ExperimentalTaskProjectSettingsGetOutput,
   ExperimentalTaskProjectSettingsUpdateInput,
   ExperimentalTaskProjectSettingsUpdateOutput,
+  ExperimentalTaskGitlabListOutput,
+  ExperimentalTaskGitlabCreateInput,
+  ExperimentalTaskGitlabCreateOutput,
+  ExperimentalTaskGitlabUpdateInput,
+  ExperimentalTaskGitlabUpdateOutput,
+  ExperimentalTaskGitlabDeleteInput,
+  ExperimentalTaskGitlabDeleteOutput,
   ExperimentalWikiSettingsGetOutput,
   ExperimentalWikiSettingsUpdateInput,
   ExperimentalWikiSettingsUpdateOutput,
@@ -2298,6 +2305,54 @@ export function make(options: ClientOptions) {
               },
               requestOptions,
             ).then((value) => value.data),
+        },
+        gitlab: {
+          list: (requestOptions?: RequestOptions) =>
+            request<{ readonly data: ExperimentalTaskGitlabListOutput }>(
+              {
+                method: "GET",
+                path: `/api/experimental/board/gitlab`,
+                successStatus: 200,
+                declaredStatuses: [400, 401, 404],
+                empty: false,
+              },
+              requestOptions,
+            ).then((value) => value.data),
+          create: (input: ExperimentalTaskGitlabCreateInput, requestOptions?: RequestOptions) =>
+            request<{ readonly data: ExperimentalTaskGitlabCreateOutput }>(
+              {
+                method: "POST",
+                path: `/api/experimental/board/gitlab`,
+                body: { name: input["name"], url: input["url"], token: input["token"] },
+                successStatus: 200,
+                declaredStatuses: [400, 401, 404],
+                empty: false,
+              },
+              requestOptions,
+            ).then((value) => value.data),
+          update: (input: ExperimentalTaskGitlabUpdateInput, requestOptions?: RequestOptions) =>
+            request<{ readonly data: ExperimentalTaskGitlabUpdateOutput }>(
+              {
+                method: "PATCH",
+                path: `/api/experimental/board/gitlab/${encodeURIComponent(input.connectionID)}`,
+                body: { name: input["name"], token: input["token"] },
+                successStatus: 200,
+                declaredStatuses: [400, 401, 404],
+                empty: false,
+              },
+              requestOptions,
+            ).then((value) => value.data),
+          delete: (input: ExperimentalTaskGitlabDeleteInput, requestOptions?: RequestOptions) =>
+            request<ExperimentalTaskGitlabDeleteOutput>(
+              {
+                method: "DELETE",
+                path: `/api/experimental/board/gitlab/${encodeURIComponent(input.connectionID)}`,
+                successStatus: 204,
+                declaredStatuses: [400, 401, 404],
+                empty: true,
+              },
+              requestOptions,
+            ),
         },
       },
       wiki: {

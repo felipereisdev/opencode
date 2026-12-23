@@ -2162,6 +2162,46 @@ pub fn experimental_task_project_settings_update(
     call
 }
 
+/// `GET /api/experimental/board/gitlab` (`task.gitlab.list`)
+pub fn experimental_task_gitlab_list() -> Call<ExperimentalTaskGitlabListOutput> {
+    Call::new("GET", "/api/experimental/board/gitlab".to_owned(), Reply::Data, 200, &[400, 401, 404])
+}
+
+/// `POST /api/experimental/board/gitlab` (`task.gitlab.create`)
+pub fn experimental_task_gitlab_create(
+    input: &ExperimentalTaskGitlabCreateInput,
+) -> Call<ExperimentalTaskGitlabCreateOutput> {
+    let mut call = Call::new("POST", "/api/experimental/board/gitlab".to_owned(), Reply::Data, 200, &[400, 401, 404]);
+    call.object();
+    call.field("name", &input.name);
+    call.field("url", &input.url);
+    call.field("token", &input.token);
+    call
+}
+
+/// `PATCH /api/experimental/board/gitlab/:connectionID` (`task.gitlab.update`)
+pub fn experimental_task_gitlab_update(
+    input: &ExperimentalTaskGitlabUpdateInput,
+) -> Call<ExperimentalTaskGitlabUpdateOutput> {
+    let mut call = Call::new("PATCH", String::new(), Reply::Data, 200, &[400, 401, 404]);
+    call.path = format!("/api/experimental/board/gitlab/{}", call.param(&input.connection_id));
+    call.object();
+    if let Some(value) = &input.name {
+        call.field("name", value);
+    }
+    if let Some(value) = &input.token {
+        call.field("token", value);
+    }
+    call
+}
+
+/// `DELETE /api/experimental/board/gitlab/:connectionID` (`task.gitlab.delete`)
+pub fn experimental_task_gitlab_delete(input: &ExperimentalTaskGitlabDeleteInput) -> Call<()> {
+    let mut call = Call::new("DELETE", String::new(), Reply::Empty, 204, &[400, 401, 404]);
+    call.path = format!("/api/experimental/board/gitlab/{}", call.param(&input.connection_id));
+    call
+}
+
 /// `GET /api/experimental/wiki/settings` (`wiki.settings.get`)
 pub fn experimental_wiki_settings_get() -> Call<ExperimentalWikiSettingsGetOutput> {
     Call::new("GET", "/api/experimental/wiki/settings".to_owned(), Reply::Data, 200, &[400, 401, 404])
@@ -4138,6 +4178,29 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
                 qa_model: field(input, "qaModel")?,
                 describe_model: field(input, "describeModel")?,
                 wiki_model: field(input, "wikiModel")?,
+            })
+            .cast())
+        })()),
+        "experimental.task.gitlab.list" => Some((|| Ok(experimental_task_gitlab_list().cast()))()),
+        "experimental.task.gitlab.create" => Some((|| {
+            Ok(experimental_task_gitlab_create(&ExperimentalTaskGitlabCreateInput {
+                name: field(input, "name")?,
+                url: field(input, "url")?,
+                token: field(input, "token")?,
+            })
+            .cast())
+        })()),
+        "experimental.task.gitlab.update" => Some((|| {
+            Ok(experimental_task_gitlab_update(&ExperimentalTaskGitlabUpdateInput {
+                connection_id: field(input, "connectionID")?,
+                name: field(input, "name")?,
+                token: field(input, "token")?,
+            })
+            .cast())
+        })()),
+        "experimental.task.gitlab.delete" => Some((|| {
+            Ok(experimental_task_gitlab_delete(&ExperimentalTaskGitlabDeleteInput {
+                connection_id: field(input, "connectionID")?,
             })
             .cast())
         })()),

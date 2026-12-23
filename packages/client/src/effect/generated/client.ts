@@ -329,6 +329,13 @@ import type {
   ExperimentalTaskProjectSettingsGetOutput,
   ExperimentalTaskProjectSettingsUpdateInput,
   ExperimentalTaskProjectSettingsUpdateOutput,
+  ExperimentalTaskGitlabListOutput,
+  ExperimentalTaskGitlabCreateInput,
+  ExperimentalTaskGitlabCreateOutput,
+  ExperimentalTaskGitlabUpdateInput,
+  ExperimentalTaskGitlabUpdateOutput,
+  ExperimentalTaskGitlabDeleteInput,
+  ExperimentalTaskGitlabDeleteOutput,
   ExperimentalWikiSettingsGetOutput,
   ExperimentalWikiSettingsUpdateInput,
   ExperimentalWikiSettingsUpdateOutput,
@@ -2245,6 +2252,43 @@ const EndpointExperimentalTaskProjectSettingsUpdate =
       ),
     )
 
+const EndpointExperimentalTaskGitlabList = (raw: RawClient["server.experimental"]) => () =>
+  preserveEffect<ExperimentalTaskGitlabListOutput>()(
+    raw["task.gitlab.list"]({}).pipe(
+      Effect.mapError(mapClientError),
+      Effect.map((value) => value.data),
+    ),
+  )
+
+const EndpointExperimentalTaskGitlabCreate =
+  (raw: RawClient["server.experimental"]) => (input: ExperimentalTaskGitlabCreateInput) =>
+    preserveEffect<ExperimentalTaskGitlabCreateOutput>()(
+      raw["task.gitlab.create"]({ payload: { name: input["name"], url: input["url"], token: input["token"] } }).pipe(
+        Effect.mapError(mapClientError),
+        Effect.map((value) => value.data),
+      ),
+    )
+
+const EndpointExperimentalTaskGitlabUpdate =
+  (raw: RawClient["server.experimental"]) => (input: ExperimentalTaskGitlabUpdateInput) =>
+    preserveEffect<ExperimentalTaskGitlabUpdateOutput>()(
+      raw["task.gitlab.update"]({
+        params: { connectionID: input["connectionID"] },
+        payload: { name: input["name"], token: input["token"] },
+      }).pipe(
+        Effect.mapError(mapClientError),
+        Effect.map((value) => value.data),
+      ),
+    )
+
+const EndpointExperimentalTaskGitlabDelete =
+  (raw: RawClient["server.experimental"]) => (input: ExperimentalTaskGitlabDeleteInput) =>
+    preserveEffect<ExperimentalTaskGitlabDeleteOutput>()(
+      raw["task.gitlab.delete"]({ params: { connectionID: input["connectionID"] } }).pipe(
+        Effect.mapError(mapClientError),
+      ),
+    )
+
 const EndpointExperimentalWikiSettingsGet = (raw: RawClient["server.experimental"]) => () =>
   preserveEffect<ExperimentalWikiSettingsGetOutput>()(
     raw["wiki.settings.get"]({}).pipe(
@@ -2754,6 +2798,12 @@ const adaptGroupExperimental = (raw: RawClient["server.experimental"]) => ({
     projectSettings: {
       get: EndpointExperimentalTaskProjectSettingsGet(raw),
       update: EndpointExperimentalTaskProjectSettingsUpdate(raw),
+    },
+    gitlab: {
+      list: EndpointExperimentalTaskGitlabList(raw),
+      create: EndpointExperimentalTaskGitlabCreate(raw),
+      update: EndpointExperimentalTaskGitlabUpdate(raw),
+      delete: EndpointExperimentalTaskGitlabDelete(raw),
     },
   },
   wiki: {
