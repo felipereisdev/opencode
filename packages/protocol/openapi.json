@@ -14963,7 +14963,7 @@
             }
           }
         },
-        "description": "Change a task's title, description or position. Experimental: may change without compatibility guarantees.",
+        "description": "Change a task's title, description, kind or position. Experimental: may change without compatibility guarantees.",
         "summary": "Update task",
         "requestBody": {
           "content": {
@@ -34883,6 +34883,9 @@
           "description": {
             "type": "string"
           },
+          "kind": {
+            "$ref": "#/components/schemas/Task.Kind"
+          },
           "model": {
             "$ref": "#/components/schemas/Model.Ref"
           },
@@ -34934,6 +34937,9 @@
           },
           "description": {
             "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/Task.Kind"
           },
           "model": {
             "$ref": "#/components/schemas/Model.Ref"
@@ -35036,6 +35042,10 @@
           "time"
         ],
         "additionalProperties": false
+      },
+      "Task.Kind": {
+        "type": "string",
+        "enum": ["feature", "improvement", "bug"]
       },
       "Task.Mode": {
         "type": "string",
@@ -35405,6 +35415,16 @@
           },
           "description": {
             "type": "string"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Task.Kind"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "position": {
             "type": "integer",

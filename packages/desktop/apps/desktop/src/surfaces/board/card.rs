@@ -253,9 +253,10 @@ pub fn compact(s: &App, p: &Pal, task: &TaskInfo, waiting_for: Option<&TaskInfo>
         .child(
             row()
                 .w_full()
-                .gap(4.0)
+                .gap(6.0)
                 .center_y()
                 .child(text(project).font(PROJECT).color(p.muted).truncate().grow(1.0).shrink().min_w(0.0))
+                .children(task.kind.map(|k| super::kind::badge(p, k)))
                 .children(counts(p, task)),
         )
         .child(text(&task.title).font(TITLE).color(p.text).w_full().wrap().max_lines(3))
@@ -373,7 +374,14 @@ pub fn view(s: &App, p: &Pal, task: &TaskInfo, waiting_for: Option<&TaskInfo>, p
     let mut lines = col()
         .w_full()
         .gap(10.0)
-        .child(text(project).font(PROJECT).color(p.muted).truncate())
+        .child(
+            row()
+                .w_full()
+                .gap(8.0)
+                .center_y()
+                .child(text(project).font(PROJECT).color(p.muted).truncate().grow(1.0).shrink().min_w(0.0))
+                .children(task.kind.map(|k| super::kind::badge(p, k))),
+        )
         .child(text(&task.title).font(TITLE).color(p.text).w_full().wrap().max_lines(3))
         .child(trail(p, task, waiting_for));
     lines = facts(p, task, lines);

@@ -22,6 +22,7 @@ const TaskView = Schema.Struct({
   id: Task.ID,
   title: Schema.String,
   description: Schema.String.pipe(optional),
+  kind: Task.Kind.pipe(optional),
   status: Task.Status,
   stage: Task.Stage.pipe(optional),
   branch: Schema.String.pipe(optional),
@@ -36,6 +37,7 @@ const view = (task: Task.Info): typeof TaskView.Type => ({
   id: task.id,
   title: task.title,
   description: task.description,
+  kind: task.kind,
   status: task.status,
   stage: task.stage,
   branch: task.branch,
@@ -47,7 +49,7 @@ const view = (task: Task.Info): typeof TaskView.Type => ({
 })
 
 const line = (task: Task.Info) =>
-  `${task.id} [${task.status}${task.stage ? `/${task.stage}` : ""}] ${task.title}` +
+  `${task.id} [${task.status}${task.stage ? `/${task.stage}` : ""}]${task.kind ? ` (${task.kind})` : ""} ${task.title}` +
   (task.dependsOn.length ? ` (depends on ${task.dependsOn.join(", ")})` : "") +
   (task.comments || task.attachments ? ` (${task.comments} comments, ${task.attachments} attachments)` : "")
 
@@ -174,6 +176,7 @@ export const Plugin = {
           input: Schema.Struct({
             title: Schema.String.check(Schema.isMinLength(1)),
             description: Schema.String.pipe(optional).annotate({ description: "Markdown." }),
+            kind: Task.Kind.pipe(optional),
             describe: Schema.Boolean.pipe(optional),
             start: Schema.Boolean.pipe(optional),
             dependsOn: Schema.Array(Task.ID).pipe(optional).annotate({
@@ -190,6 +193,7 @@ export const Plugin = {
                 directory: session.location.directory,
                 title: input.title,
                 description: input.description,
+                kind: input.kind,
                 describe: input.describe,
                 dependsOn: input.dependsOn,
               })
@@ -200,11 +204,12 @@ export const Plugin = {
         editor.add({
           name: "task_update",
           description:
-            "Change a task's title, Markdown description or the tasks it depends on (the list replaces the old one); omitted fields stay unchanged.",
+            "Change a task's title, Markdown description, kind (null clears it) or the tasks it depends on (the list replaces the old one); omitted fields stay unchanged.",
           input: Schema.Struct({
             ...TaskRef.fields,
             title: Schema.String.check(Schema.isMinLength(1)).pipe(optional),
             description: Schema.String.pipe(optional),
+            kind: Schema.NullOr(Task.Kind).pipe(optional),
             dependsOn: Schema.Array(Task.ID).pipe(optional).annotate({
               description:
                 "Tasks of this project that must be done first. The board starts this one after them, on top of their branches, and starting it starts them too.",

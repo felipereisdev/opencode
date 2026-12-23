@@ -12443,6 +12443,15 @@ pub struct ExperimentalAutomationDeleteInput {
     pub automation_id: AutomationID,
 }
 
+literal_enum! {
+/// `Task.Kind`
+TaskKind {
+    Feature => "feature",
+    Improvement => "improvement",
+    Bug => "bug",
+}
+}
+
 string_type!(TaskID, "`Task.ID`");
 
 /// Input of `Client::experimental_task_create`.
@@ -12451,6 +12460,7 @@ pub struct ExperimentalTaskCreateInput {
     pub directory: String,
     pub title: String,
     pub description: Option<String>,
+    pub kind: Option<TaskKind>,
     pub model: Option<ModelRef>,
     pub describe: Option<bool>,
     pub depends_on: Option<Vec<TaskID>>,
@@ -12588,6 +12598,8 @@ pub struct TaskInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<TaskKind>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<ModelRef>,
     pub status: TaskStatus,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -12651,6 +12663,7 @@ pub struct ExperimentalTaskUpdateInput {
     pub task_id: TaskID,
     pub title: Option<String>,
     pub description: Option<String>,
+    pub kind: Option<Option<TaskKind>>,
     pub position: Option<i64>,
     pub model: Option<Option<ModelRef>>,
     pub depends_on: Option<Vec<TaskID>>,

@@ -2036,6 +2036,7 @@ export function make(options: ClientOptions) {
                 directory: input["directory"],
                 title: input["title"],
                 description: input["description"],
+                kind: input["kind"],
                 model: input["model"],
                 describe: input["describe"],
                 dependsOn: input["dependsOn"],
@@ -2077,6 +2078,7 @@ export function make(options: ClientOptions) {
               body: {
                 title: input["title"],
                 description: input["description"],
+                kind: input["kind"],
                 position: input["position"],
                 model: input["model"],
                 dependsOn: input["dependsOn"],

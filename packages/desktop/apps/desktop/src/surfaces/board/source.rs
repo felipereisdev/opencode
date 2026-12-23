@@ -6,7 +6,7 @@ use std::sync::atomic::Ordering;
 
 use opencode_feature_settings::SettingsHost as _;
 use opencode_kit::client::{Server, TaskAction, TaskEndpoint};
-use opencode_kit::model::{BoardSettings, ModelRef, ProjectSettings, TaskAttachment, TaskComment, TaskInfo, TaskStatus, WikiSettings};
+use opencode_kit::model::{BoardSettings, ModelRef, ProjectSettings, TaskAttachment, TaskComment, TaskInfo, TaskKind, TaskStatus, WikiSettings};
 use opencode_kit::servers::ServerKey;
 use opencode_kit::wire_error::WireError;
 use rune::Tx;
@@ -437,7 +437,7 @@ pub fn create(s: &mut App, draft: Draft, title: String, description: String, tx:
             Box::pin(async move {
                 // The description's files are attached before an agent writes from them.
                 let later = draft.describe && !draft.files.is_empty();
-                let task = server.create_task(&draft.directory, &title, &description, draft.model.as_ref(), draft.describe && !later).await?;
+                let task = server.create_task(&draft.directory, &title, &description, draft.kind, draft.model.as_ref(), draft.describe && !later).await?;
                 let Some(task) = task else { return Ok(()) };
                 for file in &draft.files {
                     server.attach_blob(&task.id, &file.blob, &file.name, &file.mime).await?;
@@ -467,8 +467,17 @@ pub fn delete(s: &mut App, id: &str, tx: &mut Tx) {
     mutate(s, Some(id.to_owned()), move |server| Box::pin(async move { server.delete_task(&task).await }), tx);
 }
 
-/// A new title or description, and the task's model (`Some(None)` goes back to the board's).
-pub fn update(s: &mut App, id: &str, title: Option<String>, body: Option<String>, model: Option<Option<ModelRef>>, tx: &mut Tx) {
+/// A new title or description, the task's model (`Some(None)` goes back to the board's), and the
+/// task's kind (`Some(None)` clears it).
+pub fn update(
+    s: &mut App,
+    id: &str,
+    title: Option<String>,
+    body: Option<String>,
+    model: Option<Option<ModelRef>>,
+    kind: Option<Option<TaskKind>>,
+    tx: &mut Tx,
+) {
     let task = id.to_owned();
     mutate(
         s,
@@ -476,7 +485,7 @@ pub fn update(s: &mut App, id: &str, title: Option<String>, body: Option<String>
         move |server| {
             Box::pin(async move {
                 let model = model.as_ref().map(Option::as_ref);
-                server.update_task(&task, title.as_deref(), body.as_deref(), model).await.map(|_| ())
+                server.update_task(&task, title.as_deref(), body.as_deref(), model, kind).await.map(|_| ())
             })
         },
         tx,

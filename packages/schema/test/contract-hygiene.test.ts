@@ -21,6 +21,7 @@ import { FileDiff } from "../src/file-diff.js"
 import { Money } from "../src/money.js"
 import { Skill } from "../src/skill.js"
 import { Shell } from "../src/shell.js"
+import { Task } from "../src/task.js"
 import { Vcs } from "../src/vcs.js"
 import { Worktree } from "../src/worktree.js"
 import { PersistedRevert } from "../src/session-revert.js"
@@ -228,6 +229,7 @@ describe("contract hygiene", () => {
       SessionInbox.Compaction,
       SessionInbox.Move,
       SessionInbox.Info,
+      Task.Kind,
       Vcs.Branch,
       Vcs.Info,
     ].map((schema) => Schema.resolveAnnotations(schema)?.identifier)

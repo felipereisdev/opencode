@@ -2,7 +2,7 @@
 //! with `--scene board --snap`.
 
 use opencode_kit::model::{
-    SubtaskState, TaskAttachment, TaskAuthor, TaskComment, TaskInfo, TaskMode, TaskRun, TaskSizing, TaskStage, TaskStageState as S,
+    SubtaskState, TaskAttachment, TaskAuthor, TaskComment, TaskInfo, TaskKind, TaskMode, TaskRun, TaskSizing, TaskStage, TaskStageState as S,
     TaskStatus, TaskSubtask,
 };
 use opencode_kit::servers::ServerKey;
@@ -19,6 +19,7 @@ fn task(id: &str, title: &str, project: (&str, &str), status: TaskStatus, stage:
         directory: project.1.to_owned(),
         title: title.to_owned(),
         description: None,
+        kind: None,
         status,
         stage,
         stages,
@@ -64,6 +65,14 @@ pub(in crate::surfaces) fn setup_default(s: &mut App) {
         task("tsk_i", "Rename the health check endpoint", pick(0), T::Running, None, [S::Pending; 4]),
     ];
     let mut tasks = tasks;
+    for task in &mut tasks {
+        task.kind = match task.id.as_str() {
+            "tsk_a" | "tsk_g" => Some(TaskKind::Feature),
+            "tsk_c" | "tsk_f" => Some(TaskKind::Bug),
+            "tsk_d" | "tsk_e" => Some(TaskKind::Improvement),
+            _ => None,
+        };
+    }
     if let Some(task) = tasks.iter_mut().find(|t| t.id == "tsk_i") {
         task.run = Some(TaskRun::Direct);
     }
@@ -236,7 +245,7 @@ pub(in crate::surfaces) fn setup_new(s: &mut App) {
     setup_default(s);
     let directory = s.projects.first().map(|p| p.directory.clone()).unwrap_or_default();
     let st = s.kernel.slots.get_mut(&BOARD_STATE);
-    st.draft = Some(super::Draft { directory, describe: true, model: None, files: Vec::new() });
+    st.draft = Some(super::Draft { directory, kind: None, describe: true, model: None, files: Vec::new() });
     st.title = rune::TextEdit::new("Retry webhook deliveries with backoff");
     st.description = rune::TextEdit::new("Receivers that are down for a minute lose events. Retry with **backoff** and show the attempts in the dashboard.\n\n- [ ] Retry 5 times\n- [ ] Show attempts\n\n[receiver-logs.txt](attachments/blob_1/receiver-logs.txt)");
 }

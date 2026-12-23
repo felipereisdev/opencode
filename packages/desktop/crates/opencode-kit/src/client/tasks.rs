@@ -3,7 +3,7 @@
 use serde_json::{Value, json};
 
 use super::{Server, encode_component};
-use crate::model::{self, BoardSettings, ModelRef, ProjectSettings, TaskAttachment, TaskComment, TaskInfo, WikiSettings};
+use crate::model::{self, BoardSettings, ModelRef, ProjectSettings, TaskAttachment, TaskComment, TaskInfo, TaskKind, WikiSettings};
 use crate::wire_error::{WireError, WireKind};
 
 /// Outcome of listing tasks on a server that may not offer the board.
@@ -63,19 +63,23 @@ impl Server {
     }
 
     /// `POST /api/experimental/task` (`experimental.task.create`) in the project owning `directory`.
-    /// `model` overrides the board's model for this task; `describe` has an agent write the
-    /// functional description from `description` as notes.
+    /// `kind` optionally classifies the task; `model` overrides the board's model for this task;
+    /// `describe` has an agent write the functional description from `description` as notes.
     pub async fn create_task(
         &self,
         directory: &str,
         title: &str,
         description: &str,
+        kind: Option<TaskKind>,
         model: Option<&ModelRef>,
         describe: bool,
     ) -> Result<Option<TaskInfo>, WireError> {
         let mut body = json!({ "directory": directory, "title": title, "describe": describe });
         if !description.trim().is_empty() {
             body["description"] = Value::from(description);
+        }
+        if let Some(kind) = kind {
+            body["kind"] = Value::from(kind.key());
         }
         if let Some(m) = model {
             body["model"] = model_json(m);
@@ -88,14 +92,15 @@ impl Server {
         self.get(&task_path(id, "")).await.map(|v| model::parse_task(&v))
     }
 
-    /// `PATCH /api/experimental/task/:id`: a new title or description, and the task's model
-    /// (`Some(None)` goes back to the board's).
+    /// `PATCH /api/experimental/task/:id`: a new title or description, the task's model
+    /// (`Some(None)` goes back to the board's), and the task's kind (`Some(None)` clears it).
     pub async fn update_task(
         &self,
         id: &str,
         title: Option<&str>,
         description: Option<&str>,
         model: Option<Option<&ModelRef>>,
+        kind: Option<Option<TaskKind>>,
     ) -> Result<Option<TaskInfo>, WireError> {
         let mut body = json!({});
         if let Some(title) = title {
@@ -106,6 +111,9 @@ impl Server {
         }
         if let Some(model) = model {
             body["model"] = model.map(model_json).unwrap_or(Value::Null);
+        }
+        if let Some(kind) = kind {
+            body["kind"] = kind.map(|k| Value::from(k.key())).unwrap_or(Value::Null);
         }
         self.write("PATCH", &task_path(id, ""), Some(body)).await.map(|v| model::parse_task(&v))
     }

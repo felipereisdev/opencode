@@ -22,6 +22,7 @@ export const TaskTable = sqliteTable(
     directory: text().notNull(),
     title: text().notNull(),
     description: text(),
+    kind: text().$type<Task.Kind>(),
     model: text({ mode: "json" }).$type<Model.Ref>(),
     status: text().$type<Task.Status>().notNull().default("todo"),
     stage: text().$type<Task.Stage>(),

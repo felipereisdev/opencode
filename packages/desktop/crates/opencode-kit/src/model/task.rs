@@ -57,6 +57,34 @@ impl TaskStageState {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TaskKind {
+    Feature,
+    Improvement,
+    Bug,
+}
+
+impl TaskKind {
+    pub const ALL: [Self; 3] = [Self::Feature, Self::Improvement, Self::Bug];
+
+    pub fn parse(s: &str) -> Option<Self> {
+        Some(match s {
+            "feature" => Self::Feature,
+            "improvement" => Self::Improvement,
+            "bug" => Self::Bug,
+            _ => return None,
+        })
+    }
+
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Feature => "feature",
+            Self::Improvement => "improvement",
+            Self::Bug => "bug",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TaskStatus {
     Todo,
@@ -97,6 +125,7 @@ pub struct TaskInfo {
     pub directory: String,
     pub title: String,
     pub description: Option<String>,
+    pub kind: Option<TaskKind>,
     pub status: TaskStatus,
     /// The next stage to run, or the one running; `None` once every stage succeeded.
     pub stage: Option<TaskStage>,
@@ -275,6 +304,7 @@ pub fn parse_task(v: &Value) -> Option<TaskInfo> {
         directory: string(v, "directory").unwrap_or_default(),
         title: string(v, "title")?,
         description: string(v, "description"),
+        kind: v.get("kind").and_then(Value::as_str).and_then(TaskKind::parse),
         status: v.get("status").and_then(Value::as_str).and_then(TaskStatus::parse)?,
         stage: v.get("stage").and_then(Value::as_str).and_then(TaskStage::parse),
         stages: TASK_STAGES.map(stage_state),

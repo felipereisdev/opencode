@@ -760,5 +760,10 @@
   "session.markRead": "Marcar como lida",
   "session.markUnread": "Marcar como não lida",
   "rune.settings.shortcuts.recordKeys": "Gravar teclas",
-  "rune.settings.shortcuts.stopRecording": "Parar gravação"
+  "rune.settings.shortcuts.stopRecording": "Parar gravação",
+  "board.form.kind": "Tipo",
+  "board.kind.none": "Nenhum",
+  "board.kind.feature": "Feature",
+  "board.kind.improvement": "Melhoria",
+  "board.kind.bug": "Bug"
 }

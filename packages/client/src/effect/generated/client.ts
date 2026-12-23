@@ -2032,6 +2032,7 @@ const EndpointExperimentalTaskCreate =
           directory: input["directory"],
           title: input["title"],
           description: input["description"],
+          kind: input["kind"],
           model: input["model"],
           describe: input["describe"],
           dependsOn: input["dependsOn"],
@@ -2066,6 +2067,7 @@ const EndpointExperimentalTaskUpdate =
         payload: {
           title: input["title"],
           description: input["description"],
+          kind: input["kind"],
           position: input["position"],
           model: input["model"],
           dependsOn: input["dependsOn"],

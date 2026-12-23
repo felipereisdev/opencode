@@ -460,6 +460,8 @@ export type AutomationOutcome = "fired" | "late" | "skipped" | "disabled" | "fai
 
 export type TaskID = string
 
+export type TaskKind = "feature" | "improvement" | "bug"
+
 export type TaskStatus =
   | "todo"
   | "queued"
@@ -2990,6 +2992,7 @@ export type TaskInfo = {
   directory: string
   title: string
   description?: string
+  kind?: TaskKind
   model?: ModelRef
   status: TaskStatus
   stage?: TaskStage
@@ -5803,6 +5806,7 @@ export type ExperimentalTaskCreateInput = {
   readonly directory: string
   readonly title: string
   readonly description?: string | undefined
+  readonly kind?: ("feature" | "improvement" | "bug") | undefined
   readonly model?: { readonly id: string; readonly providerID: string; readonly variant?: string } | undefined
   readonly describe?: boolean | undefined
   readonly dependsOn?: ReadonlyArray<string> | undefined
@@ -5822,6 +5826,7 @@ export type ExperimentalTaskUpdateInput = {
   readonly taskID: string
   readonly title?: string | undefined
   readonly description?: string | undefined
+  readonly kind?: ("feature" | "improvement" | "bug") | null | undefined
   readonly position?: number | undefined
   readonly model?: { readonly id: string; readonly providerID: string; readonly variant?: string } | null | undefined
   readonly dependsOn?: ReadonlyArray<string> | undefined
