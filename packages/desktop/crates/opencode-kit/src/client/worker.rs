@@ -538,7 +538,7 @@ async fn handle_write(w: Write, server: Server, inbox_tx: Sender<Incoming>, wake
     };
     let session_write = match &w {
         Write::Rename { session, title } => Some(serde_json::json!({ "kind": "rename", "sessionID": session, "title": title })),
-        Write::Delete(session) => Some(serde_json::json!({ "kind": "delete", "sessionID": session })),
+        Write::Delete(delete) => Some(serde_json::json!({ "kind": "delete", "sessionID": delete.session() })),
         Write::Archive(session) => Some(serde_json::json!({ "kind": "archive", "sessionID": session })),
         Write::Unarchive(session) => Some(serde_json::json!({ "kind": "unarchive", "sessionID": session })),
         _ => None,
@@ -632,7 +632,7 @@ async fn handle_write(w: Write, server: Server, inbox_tx: Sender<Incoming>, wake
         }
         Write::Shell { session, id, command } => server.shell(&session, id.as_deref(), &command).await,
         Write::Rename { session, title } => server.rename_session(&session, &title).await,
-        Write::Delete(session) => server.delete_session(&session).await,
+        Write::Delete(delete) => server.delete_session(delete.session()).await,
         Write::Archive(session) => server.archive(&session).await,
         Write::Unarchive(session) => server.unarchive(&session).await,
         Write::View { session, idle } => server.view(&session, idle).await,

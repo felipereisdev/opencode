@@ -1,9 +1,6 @@
-//! The OpenCode server connection: GETs on a worker thread, writes (prompts, replies, stop, new
-//! session) on another, `/api/event` on a third, all waking the window when data lands.
-//!
-//! The password comes from `OPENCODE_SERVER_PASSWORD`, the local OpenCode `service.json`,
-//! or a connect link (`Server::with_password`, pairing.rs), and only ever goes into the
-//! Authorization header.
+//! The OpenCode server connection: GETs, writes, and `/api/event` each on a worker, waking the
+//! window when data lands. The password comes from `OPENCODE_SERVER_PASSWORD`, `service.json`,
+//! or a connect link (`Server::with_password`), and only goes into the Authorization header.
 
 #[cfg(not(target_arch = "wasm32"))]
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream, ToSocketAddrs};
@@ -19,6 +16,7 @@ mod automations;
 mod tasks;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod browser_rpc;
+pub mod deletes;
 mod downloads;
 #[cfg(not(target_arch = "wasm32"))]
 mod etag_cache;
@@ -59,6 +57,7 @@ mod worker;
 
 pub use automations::{AutomationEndpoint, is_automation_endpoint_unsupported};
 pub use tasks::{TaskAction, TaskEndpoint, is_task_endpoint_unsupported, model_json};
+pub use deletes::SessionDelete;
 pub use downloads::{export_filename, save_download, set_download_dir};
 pub use hub::{CoalesceOutcome, EventHub, EventReceiver, EventTryIter, HUB_AT, connect_workers, heard_at, heard_at_us, try_coalesce_delta, try_coalesce_stream_event};
 pub use ids::{message_id, session_id};
