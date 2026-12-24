@@ -269,15 +269,15 @@ pub fn dispatch_git_hosts(s: &mut App, event: git_hosts::Event, tx: &mut Tx) {
             "board-git-hosts-list",
             Box::pin(async move { BgResult::GitHostList { server: key, res: server.git_host_connections().await } }),
         ),
-        (Some(server), git_hosts::Effect::Create { provider, name, url, token }) => {
-            let (provider, name, url, token) = (*provider, name.clone(), url.clone(), token.clone());
+        (Some(server), git_hosts::Effect::Create { provider, name, url, email, token }) => {
+            let (provider, name, url, email, token) = (*provider, name.clone(), url.clone(), email.clone(), token.clone());
             spawn(
                 s,
                 "board-git-hosts-create",
                 Box::pin(async move {
                     BgResult::GitHostSaved {
                         server: key,
-                        res: server.create_git_host_connection(provider, &name, &url, &token).await,
+                        res: server.create_git_host_connection(provider, &name, &url, email.as_deref(), &token).await,
                     }
                 }),
             )

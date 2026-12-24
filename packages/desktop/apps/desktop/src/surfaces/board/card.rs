@@ -261,7 +261,7 @@ fn facts(p: &Pal, task: &TaskInfo, mut lines: El) -> El {
         several => several_repositories(p, several, lines),
     };
     if let Some(source) = &task.source {
-        let words = format!("{} · {}#{}", t!("board.source.issue"), source.project, source.number);
+        let words = format!("{} · {}", t!("board.source.issue"), source.reference());
         lines = lines.child(text(words).font(ERROR).color(p.muted).w_full().truncate());
     }
     if let Some(badges) = super::pr::card_badges(p, task) {

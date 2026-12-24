@@ -120,12 +120,12 @@ apps/desktop/src/surfaces/board/detail.rs | NotAllowed+Pointer | 2 | fork conven
 apps/desktop/src/surfaces/board/detail.rs | Pointer+NotAllowed | 3 | fork convention: Save, Write description and Comment, not-allowed until they can run
 apps/desktop/src/surfaces/board/detail.rs | Pointer | 13 | fork convention: back, open session, open PR, delete, tabs, Cancel, add/save/remove attachment, delete comment; narrow: back, the way to the composer, and the attachment that downloads itself
 apps/desktop/src/surfaces/board/editor.rs | Pointer | 2 | fork convention: the Markdown editor's formatting and attach buttons, and its Write/Preview switch
-apps/desktop/src/surfaces/board/git_hosts.rs | NotAllowed+Pointer | 7 | fork convention: Add host, Rename, Replace token, Remove, Provider toggle, and inline/add Cancel buttons, not-allowed while a git host request is in flight
-apps/desktop/src/surfaces/board/git_hosts.rs | Pointer+NotAllowed | 2 | fork convention: inline Save and Add host Save buttons, not-allowed until required fields are filled and not testing
-apps/desktop/src/surfaces/board/git_hosts.rs | Pointer | 1 | fork convention: Retry after a failed load
+apps/desktop/src/surfaces/board/git_hosts/view.rs | NotAllowed+Pointer | 7 | fork convention: Add host, Rename, Replace token, Remove, Provider toggle, and inline/add Cancel buttons, not-allowed while a git host request is in flight
+apps/desktop/src/surfaces/board/git_hosts/view.rs | Pointer+NotAllowed | 2 | fork convention: inline Save and Add host Save buttons, not-allowed until required fields are filled and not testing
+apps/desktop/src/surfaces/board/git_hosts/view.rs | Pointer | 1 | fork convention: Retry after a failed load
 apps/desktop/src/surfaces/board/import/view.rs | NotAllowed+Pointer | 1 | fork convention: Load more, not-allowed while a page loads
 apps/desktop/src/surfaces/board/import/view.rs | Pointer+NotAllowed | 1 | fork convention: Import, not-allowed until an issue is picked
-apps/desktop/src/surfaces/board/import/view.rs | Pointer | 8 | fork convention: Cancel, the assigned and select-all check boxes, the project and label menus, Choose repository, Try again, an issue to pick and a task's link to its issue
+apps/desktop/src/surfaces/board/import/view.rs | Pointer | 8 | fork convention: Cancel, the assigned and select-all check boxes, the project, origin and label menus, Open the project, Try again, an issue to pick and a task's link to its issue
 apps/desktop/src/surfaces/board/import/view.rs | Default | 1 | fork convention: an issue that is a task already, which cannot be picked
 apps/desktop/src/surfaces/board/kind.rs | Pointer | 2 | fork convention: the new-task kind toggle chips and the task detail kind menu button
 apps/desktop/src/surfaces/board/modal.rs | Pointer+NotAllowed | 1 | fork convention: Create task, not-allowed without a title
@@ -140,9 +140,9 @@ apps/desktop/src/surfaces/board/view.rs | Pointer | 2 | fork convention: Import 
 features/narrow/src/tabs.rs | Pointer | 2 | fork convention: the tabs drawer's places, and its New session, Search, Settings and Help
 apps/desktop/src/surfaces/compact.rs | Pointer | 2 | fork convention: the narrow Board's and Wiki's icon buttons and line tabs
 apps/desktop/src/surfaces/projects/delete.rs | Pointer | 2 | fork convention: Cancel and Remove in the remove-project confirmation
-apps/desktop/src/surfaces/projects/dialog.rs | NotAllowed+Pointer | 2 | fork convention: Add repository and Remove repository, not-allowed while the project is being saved
+apps/desktop/src/surfaces/projects/dialog.rs | NotAllowed+Pointer | 3 | fork convention: Add repository, Remove repository and Link a Jira project, not-allowed while the project is being saved
 apps/desktop/src/surfaces/projects/dialog.rs | Pointer+NotAllowed | 1 | fork convention: Create project or Save, not-allowed until every repository can be saved
-apps/desktop/src/surfaces/projects/dialog.rs | Pointer | 3 | fork convention: Cancel, a repository's small actions (Try again, Use another, Use origin), and the branch and host menus
+apps/desktop/src/surfaces/projects/dialog.rs | Pointer | 3 | fork convention: Cancel, a repository's small actions (Try again, Use another, Use origin, Unlink), and the branch and host menus
 apps/desktop/src/surfaces/projects/view.rs | Pointer | 3 | fork convention: New project, Remove project, and the card that opens the project's form
 apps/desktop/src/surfaces/wiki/dialog.rs | Pointer | 2 | fork convention: Cancel and Delete in the delete-page confirmation
 apps/desktop/src/surfaces/wiki/editor.rs | Pointer+NotAllowed | 1 | fork convention: Save or Create page, not-allowed without a title, with a long summary or while saving

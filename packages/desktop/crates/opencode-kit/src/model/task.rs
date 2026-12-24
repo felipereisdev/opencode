@@ -142,18 +142,20 @@ impl TaskUsage {
     }
 }
 
-/// The forge that hosts a pull or merge request. Rows saved without `host` are GitHub.
+/// Where a pull request or an issue lives. Jira only holds issues. Rows saved without `host` are GitHub.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TaskHost {
     #[default]
     GitHub,
     GitLab,
+    Jira,
 }
 
 impl TaskHost {
     pub fn parse(s: &str) -> Self {
         match s {
             "gitlab" => Self::GitLab,
+            "jira" => Self::Jira,
             _ => Self::GitHub,
         }
     }
@@ -162,6 +164,7 @@ impl TaskHost {
         match self {
             Self::GitHub => "github",
             Self::GitLab => "gitlab",
+            Self::Jira => "jira",
         }
     }
 
@@ -169,15 +172,25 @@ impl TaskHost {
         match self {
             Self::GitHub => "GitHub",
             Self::GitLab => "GitLab",
+            Self::Jira => "Jira",
         }
     }
 
     pub const fn is_gitlab(self) -> bool {
         matches!(self, Self::GitLab)
     }
+
+    pub const fn is_jira(self) -> bool {
+        matches!(self, Self::Jira)
+    }
+
+    /// How the host writes issue `number` of `project`, such as `#12` or `ABC-12`.
+    pub fn issue(self, project: &str, number: u64) -> String {
+        if self.is_jira() { format!("{project}-{number}") } else { format!("#{number}") }
+    }
 }
 
-/// A saved GitHub or GitLab host connection for board tasks. The token is never returned.
+/// A saved GitHub, GitLab or Jira connection for board tasks. The token is never returned.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GitHostConnection {
     pub id: String,

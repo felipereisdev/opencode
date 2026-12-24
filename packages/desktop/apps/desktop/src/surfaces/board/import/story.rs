@@ -60,6 +60,22 @@ pub(in crate::surfaces) fn setup_list(s: &mut App) {
 pub(in crate::surfaces) fn setup_repositories(s: &mut App) {
     crate::surfaces::projects::story::register(s);
     setup_list(s);
+    if let Some(import) = s.kernel.slots.get_mut(&BOARD_STATE).import.as_deref_mut() {
+        import.origin = super::Origin::Repository(import.project.directory().to_owned());
+    }
+}
+
+/// A project linked to Jira opens on its issues, with the repositories a menu away.
+pub(in crate::surfaces) fn setup_jira(s: &mut App) {
+    crate::surfaces::projects::story::register(s);
+    let mut found = issues();
+    for (issue, author) in found.iter_mut().zip(["Mona Lisa", "Hubert Otto", "Olivia Cato"].iter().cycle()) {
+        issue.author = Some((*author).to_owned());
+    }
+    setup(s, Phase::Listed(Listed { issues: found, picked: [482].into(), more: More::Next(2) }));
+    let Some(import) = s.kernel.slots.get_mut(&BOARD_STATE).import.as_deref_mut() else { return };
+    import.origin = super::Origin::Tracker;
+    import.repository = Some((TaskHost::Jira, "LUM".to_owned()));
 }
 
 pub(in crate::surfaces) fn setup_loading(s: &mut App) {

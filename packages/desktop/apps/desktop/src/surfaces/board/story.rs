@@ -583,12 +583,12 @@ fn setup_settings_git_hosts(s: &mut App, connections: Vec<GitHostConnection>, ed
     st.settings.tab = super::SettingsTab::GitHosts;
 }
 
-/// Settings › Board › Git hosts with no saved connections.
+/// Settings › Board › Connections with no saved connections.
 pub(in crate::surfaces) fn setup_settings_git_hosts_empty(s: &mut App) {
     setup_settings_git_hosts(s, Vec::new(), super::git_hosts::Editor::Closed);
 }
 
-/// Settings › Board › Git hosts with one saved connection.
+/// Settings › Board › Connections with one saved connection.
 pub(in crate::surfaces) fn setup_settings_git_hosts_one(s: &mut App) {
     setup_settings_git_hosts(
         s,
@@ -597,7 +597,7 @@ pub(in crate::surfaces) fn setup_settings_git_hosts_one(s: &mut App) {
     );
 }
 
-/// Settings › Board › Git hosts with multiple saved GitHub and GitLab connections.
+/// Settings › Board › Connections with multiple saved GitHub and GitLab connections.
 pub(in crate::surfaces) fn setup_settings_git_hosts_many(s: &mut App) {
     setup_settings_git_hosts(
         s,
@@ -610,7 +610,7 @@ pub(in crate::surfaces) fn setup_settings_git_hosts_many(s: &mut App) {
     );
 }
 
-/// Settings › Board › Git hosts with the Add form testing a token over http://.
+/// Settings › Board › Connections with the Add form testing a token over http://.
 pub(in crate::surfaces) fn setup_settings_git_hosts_testing(s: &mut App) {
     setup_settings_git_hosts(
         s,
@@ -619,13 +619,14 @@ pub(in crate::surfaces) fn setup_settings_git_hosts_testing(s: &mut App) {
             provider: TaskHost::GitLab,
             name: rune::TextEdit::new("Local GitLab"),
             url: rune::TextEdit::new("http://gitlab.local:8080"),
+            email: rune::TextEdit::default(),
             token: rune::TextEdit::new("glpat-example-redacted"),
             submit: super::git_hosts::Submit::Testing,
         })),
     );
 }
 
-/// Settings › Board › Git hosts with the Add form showing the unencrypted http:// warning while editing.
+/// Settings › Board › Connections with the Add form showing the unencrypted http:// warning while editing.
 pub(in crate::surfaces) fn setup_settings_git_hosts_http(s: &mut App) {
     setup_settings_git_hosts(
         s,
@@ -634,13 +635,14 @@ pub(in crate::surfaces) fn setup_settings_git_hosts_http(s: &mut App) {
             provider: TaskHost::GitLab,
             name: rune::TextEdit::new("Internal Mirror"),
             url: rune::TextEdit::new("http://gitlab.internal.example:8080"),
+            email: rune::TextEdit::default(),
             token: rune::TextEdit::new("glpat-example-redacted"),
             submit: super::git_hosts::Submit::Editing,
         })),
     );
 }
 
-/// Settings › Board › Git hosts with the Add form showing a refused token error inline.
+/// Settings › Board › Connections with the Add form showing a refused token error inline.
 pub(in crate::surfaces) fn setup_settings_git_hosts_refused(s: &mut App) {
     setup_settings_git_hosts(
         s,
@@ -649,6 +651,7 @@ pub(in crate::surfaces) fn setup_settings_git_hosts_refused(s: &mut App) {
             provider: TaskHost::GitHub,
             name: rune::TextEdit::new("GitHub"),
             url: rune::TextEdit::new("https://github.com"),
+            email: rune::TextEdit::default(),
             token: rune::TextEdit::new("ghp_invalid_example"),
             submit: super::git_hosts::Submit::Error(
                 "GitHub refused the token. Check that it is valid and has the required permissions.".to_owned(),
@@ -657,7 +660,7 @@ pub(in crate::surfaces) fn setup_settings_git_hosts_refused(s: &mut App) {
     );
 }
 
-/// Settings › Board › Git hosts with the Add form showing an unreachable host / VPN error inline.
+/// Settings › Board › Connections with the Add form showing an unreachable host / VPN error inline.
 pub(in crate::surfaces) fn setup_settings_git_hosts_unreachable(s: &mut App) {
     setup_settings_git_hosts(
         s,
@@ -666,10 +669,28 @@ pub(in crate::surfaces) fn setup_settings_git_hosts_unreachable(s: &mut App) {
             provider: TaskHost::GitLab,
             name: rune::TextEdit::new("Corporate GitLab"),
             url: rune::TextEdit::new("https://git.corp.example"),
+            email: rune::TextEdit::default(),
             token: rune::TextEdit::new("glpat-example-redacted"),
             submit: super::git_hosts::Submit::Error(
                 "Could not reach https://git.corp.example. Check the address, VPN connection, or network settings.".to_owned(),
             ),
+        })),
+    );
+}
+
+/// Settings › Board › Connections with a saved Jira, and the Add form of another.
+pub(in crate::surfaces) fn setup_settings_jira(s: &mut App) {
+    crate::session::meta::flags::set_fixture(s, None, super::import::FLAG, true);
+    setup_settings_git_hosts(
+        s,
+        vec![
+            git_host_conn("ghc_1", TaskHost::GitHub, "GitHub", "https://github.com", "octocat"),
+            git_host_conn("ghc_2", TaskHost::Jira, "Acme Jira", "https://acme.atlassian.net", "Mona Lisa"),
+        ],
+        super::git_hosts::Editor::Adding(Box::new(super::git_hosts::AddDraft {
+            provider: TaskHost::Jira,
+            url: rune::TextEdit::default(),
+            ..super::git_hosts::AddDraft::default()
         })),
     );
 }

@@ -1,8 +1,8 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "8fa6e4ae-5e1f-46e2-988e-69c523f39e68",
-  "prevIds": ["bf5b4458-8391-471d-9def-7a5f5dac99cd"],
+  "id": "f3c06012-9c2f-4201-b003-e1a7aa1cb156",
+  "prevIds": ["8fa6e4ae-5e1f-46e2-988e-69c523f39e68"],
   "ddl": [
     {
       "name": "account_state",
@@ -1691,6 +1691,16 @@
       "default": null,
       "generated": null,
       "name": "repositories",
+      "entityType": "columns",
+      "table": "registered_project"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "tracker",
       "entityType": "columns",
       "table": "registered_project"
     },

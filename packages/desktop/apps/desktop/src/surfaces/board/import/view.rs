@@ -1,8 +1,8 @@
-//! The import dialog: the project, the filters, and its repository's open issues to pick from; then
+//! The import dialog: the project, where its issues come from, the filters, and the open issues to pick; then
 //! the import's progress and whatever could not be imported.
 
 use opencode_i18n::t;
-use opencode_kit::model::{TaskInfo, TaskIssue};
+use opencode_kit::model::{TaskHost, TaskInfo, TaskIssue};
 use opencode_ui::dialog::TITLE;
 use opencode_ui::focus::FocusExt as _;
 use opencode_ui::palette::{Pal, kit};
@@ -17,7 +17,7 @@ use crate::surfaces::board::BOARD_STATE;
 use crate::surfaces::compact;
 use crate::surfaces::projects::choices;
 
-use super::{Event, Failure, Import, Listed, More, Phase, Run, dispatch};
+use super::{Event, Failure, Import, Listed, More, Origin, Phase, Run, dispatch};
 
 const NAME: TextStyle = TextStyle::new(13.0, 530.0).lh(18.0).tracking(-0.04);
 const META: TextStyle = TextStyle::new(12.0, 440.0).lh(16.0).tracking(-0.02);
@@ -148,9 +148,9 @@ fn filters(s: &App, p: &Pal, import: &Import, narrow: bool) -> El {
         .cursor(Cursor::Pointer);
     let assigned = if narrow { assigned.min_h(compact::TOUCH) } else { assigned };
     let project = project_menu(s, p, import).h(height);
-    let repository = repository_menu(s, p, import).map(|menu| menu.h(height));
+    let origin = origin_menu(s, p, import).map(|menu| menu.h(height));
     let labels = (!import.labels.is_empty()).then(|| label_menu(s, p, import).h(height));
-    let choices = row().w_full().gap(8.0).center_y().flex_wrap().child(project).children(repository).children(labels).child(assigned);
+    let choices = row().w_full().gap(8.0).center_y().flex_wrap().child(project).children(origin).children(labels).child(assigned);
     let choices = if narrow { choices.children(source_line(p, import).map(|line| line.w_full())) } else { choices };
     col().key("board-import-filters").w_full().gap(8.0).child(choices).child(search)
 }
@@ -195,22 +195,26 @@ fn project_menu(s: &App, p: &Pal, import: &Import) -> El {
     })
 }
 
-/// The repository whose issues show, when the project has several.
-fn repository_menu(s: &App, p: &Pal, import: &Import) -> Option<El> {
-    let repositories = import.project.repositories.clone();
-    if repositories.len() < 2 {
+/// Where the issues come from, when the project has several repositories or a Jira project too.
+fn origin_menu(s: &App, p: &Pal, import: &Import) -> Option<El> {
+    let project = &import.project;
+    let tracker = project.tracker.as_ref().map(|to| (Origin::Tracker, format!("{} · {}", TaskHost::Jira.label(), to.project)));
+    let origins: Vec<(Origin, String)> =
+        tracker.into_iter().chain(project.repositories.iter().map(|repository| (Origin::Repository(repository.directory.clone()), repository.name.clone()))).collect();
+    if origins.len() < 2 {
         return None;
     }
     let anchor = "board-import-from";
-    let current = import.directory.clone();
-    let name = repositories.iter().find(|repository| repository.directory == current).map_or_else(String::new, |repository| repository.name.clone());
-    Some(menu_box(s, p, anchor, t!("board.import.repository"), name).menu_button(anchor, move |s: &mut App, tx: &mut Tx| {
-        let menu = repositories.iter().fold(Menu::new(t!("board.import.repository")).align(Align::Start).gap(4.0), |menu, repository| {
-            menu.item(Item::new(repository.directory.clone(), repository.name.clone()).checked(repository.directory == current))
+    let current = import.origin.clone();
+    let name = origins.iter().find(|(origin, _)| *origin == current).map_or_else(String::new, |(_, name)| name.clone());
+    Some(menu_box(s, p, anchor, t!("board.import.from"), name).menu_button(anchor, move |s: &mut App, tx: &mut Tx| {
+        let menu = origins.iter().enumerate().fold(Menu::new(t!("board.import.from")).align(Align::Start).gap(4.0), |menu, (at, (origin, name))| {
+            menu.item(Item::new(at.to_string(), name.clone()).checked(*origin == current))
         });
-        popup::open(s, menu, anchor, tx, |s: &mut App, picked, tx| {
-            if let Some(directory) = picked {
-                dispatch(s, Event::PickRepository(directory.to_owned()), tx);
+        let origins = origins.clone();
+        popup::open(s, menu, anchor, tx, move |s: &mut App, picked, tx| {
+            if let Some((origin, _)) = picked.and_then(|at| at.parse::<usize>().ok()).and_then(|at| origins.get(at)) {
+                dispatch(s, Event::PickOrigin(origin.clone()), tx);
             }
         });
     }))
@@ -243,17 +247,17 @@ fn body(p: &Pal, import: &Import, narrow: bool) -> El {
             };
             notice(p, title, Some(hint))
         }
-        Phase::Listed(list) => issues(p, list, narrow),
-        Phase::NoRepository(message) => notice(p, t!("board.import.noRepository"), Some(message)).child(
-            button(t!("board.import.chooseRepository"), ButtonVariant::Neutral)
-                .on_press(super::choose_repository)
+        Phase::Listed(list) => issues(p, import, list, narrow),
+        Phase::NoRepository(message) => notice(p, t!("board.import.noOrigin"), Some(message)).child(
+            button(t!("board.import.chooseOrigin"), ButtonVariant::Neutral)
+                .on_press(super::choose_origin)
                 .build(&kit(p))
-                .key("board-import-choose-repository")
+                .key("board-import-choose-origin")
                 .cursor(Cursor::Pointer),
         ),
         Phase::Failed(message) => notice(p, t!("board.import.failed"), Some(message)).child(retry(p, t!("board.import.retry"))),
-        Phase::Importing(run) => importing(p, run),
-        Phase::Finished { imported, failed } => finished(p, *imported, failed),
+        Phase::Importing(run) => importing(p, import, run),
+        Phase::Finished { imported, failed } => finished(p, import, *imported, failed),
     }
 }
 
@@ -278,7 +282,7 @@ fn notice(p: &Pal, title: &str, hint: Option<&str>) -> El {
         .children(hint.map(|hint| text(hint.to_owned()).font(HINT).color(p.muted).align(Align::Center).wrap_anywhere()))
 }
 
-fn issues(p: &Pal, list: &Listed, narrow: bool) -> El {
+fn issues(p: &Pal, import: &Import, list: &Listed, narrow: bool) -> El {
     let k = &kit(p);
     let checks = &check_kit(p);
     let all = Checkbox::new(list.all_picked())
@@ -294,7 +298,7 @@ fn issues(p: &Pal, list: &Listed, narrow: bool) -> El {
         if i > 0 {
             rows = rows.child(el().w_full().h(0.5).fill(p.border).a11y_hidden());
         }
-        rows = rows.child(issue_row(p, checks, issue, list.picked.contains(&issue.number), narrow));
+        rows = rows.child(issue_row(p, checks, import, issue, list.picked.contains(&issue.number), narrow));
     }
     let more = (list.more != More::None).then(|| {
         let loading = matches!(list.more, More::Loading(_));
@@ -310,21 +314,24 @@ fn issues(p: &Pal, list: &Listed, narrow: bool) -> El {
 }
 
 /// An issue to pick; one that is a task already only says so.
-fn issue_row(p: &Pal, checks: &Kit, issue: &TaskIssue, picked: bool, narrow: bool) -> El {
+fn issue_row(p: &Pal, checks: &Kit, import: &Import, issue: &TaskIssue, picked: bool, narrow: bool) -> El {
     let number = issue.number;
+    let reference = import.reference(number);
     let taken = issue.task_id.is_some();
     let ink = if taken { p.muted } else { p.text };
     let title = row()
         .w_full()
         .gap(8.0)
         .items_start()
-        .child(text(format!("#{number}")).font(MONO).color(p.muted).pt(1.0))
+        .child(text(reference.clone()).font(MONO).color(p.muted).pt(1.0))
         .child(text(issue.title.clone()).font(NAME).color(ink).wrap_anywhere().max_lines(2).shrink().min_w(0.0));
     let mut facts: Vec<String> = Vec::new();
     if taken {
         facts.push(t!("board.import.imported").to_owned());
     }
-    facts.extend(issue.author.as_ref().map(|author| format!("@{author}")));
+    // Jira gives people's names, the others their logins.
+    let named = import.repository.as_ref().is_some_and(|(host, _)| host.is_jira());
+    facts.extend(issue.author.as_ref().map(|author| if named { author.clone() } else { format!("@{author}") }));
     facts.extend(issue.labels.iter().cloned());
     match issue.comments {
         0 => {}
@@ -357,7 +364,7 @@ fn issue_row(p: &Pal, checks: &Kit, issue: &TaskIssue, picked: bool, narrow: boo
     }
     line.role("checkbox")
         .checked(picked)
-        .label(format!("#{number} {}", issue.title))
+        .label(format!("{reference} {}", issue.title))
         .fill(if picked { p.layer2 } else { Color::TRANSPARENT })
         .hover(p.hover)
         .press(p.pressed)
@@ -366,14 +373,14 @@ fn issue_row(p: &Pal, checks: &Kit, issue: &TaskIssue, picked: bool, narrow: boo
         .on_press(move |s: &mut App, tx: &mut Tx| dispatch(s, Event::Toggle(number), tx))
 }
 
-fn importing(p: &Pal, run: &Run) -> El {
-    let title = t!("board.import.importing", number = run.current.number).to_owned();
+fn importing(p: &Pal, import: &Import, run: &Run) -> El {
+    let title = t!("board.import.importing", issue = import.reference(run.current.number)).to_owned();
     notice(p, &title, Some(&run.current.title))
         .child(Loader::new().build(&kit(p)))
         .child(text(t!("board.import.importingHint")).font(META).color(p.muted).align(Align::Center).wrap())
 }
 
-fn finished(p: &Pal, imported: usize, failed: &[Failure]) -> El {
+fn finished(p: &Pal, import: &Import, imported: usize, failed: &[Failure]) -> El {
     let title = t!("board.import.partial", done = imported, total = imported + failed.len()).to_owned();
     let mut out = col().key("board-import-finished").role("status").w_full().gap(12.0).child(text(title).font(NAME).color(p.text).w_full().wrap());
     for failure in failed {
@@ -381,7 +388,7 @@ fn finished(p: &Pal, imported: usize, failed: &[Failure]) -> El {
             col()
                 .w_full()
                 .gap(2.0)
-                .child(text(format!("#{} {}", failure.number, failure.title)).font(CTRL).color(p.text).w_full().wrap_anywhere())
+                .child(text(format!("{} {}", import.reference(failure.number), failure.title)).font(CTRL).color(p.text).w_full().wrap_anywhere())
                 .child(text(failure.reason.clone()).font(META).color(p.danger).w_full().wrap_anywhere()),
         );
     }
@@ -392,7 +399,7 @@ fn finished(p: &Pal, imported: usize, failed: &[Failure]) -> El {
 pub(in crate::surfaces::board) fn source_link(p: &Pal, task: &TaskInfo, touch: bool) -> Option<El> {
     let source = task.source.as_ref()?;
     let url = source.url.clone();
-    let words = format!("{}#{}", source.project, source.number);
+    let words = source.reference();
     let link = row()
         .key("board-detail-source")
         .role("link")

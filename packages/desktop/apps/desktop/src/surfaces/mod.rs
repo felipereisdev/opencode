@@ -89,6 +89,7 @@ mod board_scenes {
         ("board-settings-git-hosts-http", story::setup_settings_git_hosts_http),
         ("board-settings-git-hosts-refused", story::setup_settings_git_hosts_refused),
         ("board-settings-git-hosts-unreachable", story::setup_settings_git_hosts_unreachable),
+        ("board-settings-jira", story::setup_settings_jira),
         ("board-detail-long", story::setup_detail_long),
         ("board-detail-start", story::setup_detail_start),
         ("board-detail-done", story::setup_detail_done),
@@ -106,6 +107,7 @@ mod board_scenes {
         ("board-import-partial", import_story::setup_partial),
         ("board-detail-issue", import_story::setup_detail),
         ("board-import-repositories", import_story::setup_repositories),
+        ("board-import-jira", import_story::setup_jira),
         ("board-repositories", story::setup_repositories),
         ("board-detail-repositories", story::setup_detail_repositories),
         ("board-new-repositories", story::setup_new_repositories),
@@ -138,6 +140,7 @@ mod projects_scenes {
         ("projects-new", story::setup_new),
         ("projects-new-filled", story::setup_new_filled),
         ("projects-edit", story::setup_edit),
+        ("projects-jira", story::setup_jira),
         ("projects-refused", story::setup_refused),
     ]);
 }

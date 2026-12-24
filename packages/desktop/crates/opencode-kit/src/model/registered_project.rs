@@ -45,6 +45,8 @@ pub struct RegisteredProject {
     /// What the project is, for the agents that work on its tasks.
     pub description: String,
     pub repositories: Vec<RegisteredRepository>,
+    /// The Jira project its issues can also be imported from.
+    pub tracker: Option<ProjectRepository>,
     pub models: RegisteredProjectModels,
 }
 
@@ -88,6 +90,7 @@ pub fn parse_registered_project(v: &Value) -> Option<RegisteredProject> {
         name: string(v, "name").unwrap_or_default(),
         description: string(v, "description").unwrap_or_default(),
         repositories: v["repositories"].as_array()?.iter().filter_map(parse_repository).collect(),
+        tracker: v.get("tracker").and_then(parse_project_repository),
         models: RegisteredProjectModels {
             orchestrator: model("orchestratorModel"),
             stages: TASK_STAGES.map(|stage| model(&format!("{}Model", stage.key()))),

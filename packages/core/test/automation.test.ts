@@ -2906,6 +2906,7 @@ describe("Automation", () => {
           { action: "read", resource: "*.env", effect: "ask" },
           { action: "read", resource: "*.env.*", effect: "ask" },
           { action: "read", resource: "*.env.example", effect: "allow" },
+          { action: "jira_comment", resource: "*", effect: "ask" },
         ]
         const read = code(`const file = Bun.file("generated.png"); return { state: { size: file.size } }`, {
           kind: "png",

@@ -486,6 +486,8 @@ export type TaskStage = "plan" | "implement" | "review" | "qa"
 
 export type TaskStageState = "pending" | "running" | "succeeded" | "failed"
 
+export type TaskIssueHost = "github" | "gitlab" | "jira"
+
 export type TaskDescribe = { state: "running" | "failed"; error?: string }
 
 export type TaskMode = "direct" | "split"
@@ -1385,25 +1387,16 @@ export type AutomationTriggerEvery = { type: "every"; every: AutomationDuration;
 
 export type TaskProjectRepository = { connectionID: TaskGitHostConnectionID; project: string }
 
+export type TaskProjectTracker = { connectionID: TaskGitHostConnectionID; project: string }
+
 export type TaskIssue = {
   number: number
   title: string
   url: string
   labels: Array<string>
   author?: string
-  comments: number
+  comments?: number
   taskID?: TaskID
-}
-
-export type TaskSource = { host: TaskHost; project: string; number: number; url: string }
-
-export type TaskGitHostConnection = {
-  id: TaskGitHostConnectionID
-  provider: TaskHost
-  name: string
-  url: string
-  username: string
-  time: { created: number; updated: number }
 }
 
 export type TaskPullRequest = {
@@ -1419,6 +1412,17 @@ export type TaskPullRequest = {
 }
 
 export type TaskStages = { plan: TaskStageState; implement: TaskStageState; review: TaskStageState; qa: TaskStageState }
+
+export type TaskSource = { host: TaskIssueHost; project: string; number: number; url: string }
+
+export type TaskGitHostConnection = {
+  id: TaskGitHostConnectionID
+  provider: TaskIssueHost
+  name: string
+  url: string
+  username: string
+  time: { created: number; updated: number }
+}
 
 export type TaskSizing = { mode: TaskMode; by: "jev" | "planner"; detail?: string }
 
@@ -3050,7 +3054,7 @@ export type RegisteredProjectInspection = {
 }
 
 export type TaskIssuePage = {
-  host: TaskHost
+  host: TaskIssueHost
   project: string
   issues: Array<TaskIssue>
   labels: Array<string>
@@ -3610,6 +3614,7 @@ export type RegisteredProjectInfo = {
   name: string
   description?: string
   repositories: Array<RegisteredProjectRepository>
+  tracker?: TaskProjectTracker
   models: RegisteredProjectModels
   time: { created: number; updated: number }
 }
@@ -5927,6 +5932,7 @@ export type ExperimentalRegisteredProjectCreateInput = {
     readonly base?: string
     readonly source?: { readonly connectionID: string; readonly project: string } | null
   }>
+  readonly tracker?: { readonly connectionID: string; readonly project: string } | undefined
 }
 
 export type ExperimentalRegisteredProjectCreateOutput = { data: RegisteredProjectInfo }["data"]
@@ -5946,6 +5952,7 @@ export type ExperimentalRegisteredProjectUpdateInput = {
         readonly source?: { readonly connectionID: string; readonly project: string } | null
       }>
     | undefined
+  readonly tracker?: { readonly connectionID: string; readonly project: string } | null | undefined
   readonly models?:
     | {
         readonly orchestratorModel?: {
@@ -6104,9 +6111,10 @@ export type ExperimentalTaskSettingsUpdateOutput = { data: TaskSettings }["data"
 export type ExperimentalTaskGitHostListOutput = { data: Array<TaskGitHostConnection> }["data"]
 
 export type ExperimentalTaskGitHostCreateInput = {
-  readonly provider: "github" | "gitlab"
+  readonly provider: "github" | "gitlab" | "jira"
   readonly name: string
   readonly url: string
+  readonly email?: string | undefined
   readonly token: string
 }
 
@@ -6130,6 +6138,7 @@ export type ExperimentalTaskIssueListInput = {
   readonly search?: string | undefined
   readonly label?: string | undefined
   readonly assigned?: "true" | "false" | undefined
+  readonly tracker?: "true" | "false" | undefined
   readonly page?: number | undefined
 }
 
@@ -6138,6 +6147,7 @@ export type ExperimentalTaskIssueListOutput = { data: TaskIssuePage }["data"]
 export type ExperimentalTaskIssueImportInput = {
   readonly project?: string | undefined
   readonly directory: string
+  readonly tracker?: boolean | undefined
   readonly number: number
 }
 

@@ -2052,7 +2052,12 @@ const EndpointExperimentalRegisteredProjectCreate =
   (raw: RawClient["server.experimental"]) => (input: ExperimentalRegisteredProjectCreateInput) =>
     preserveEffect<ExperimentalRegisteredProjectCreateOutput>()(
       raw["registeredProject.create"]({
-        payload: { name: input["name"], description: input["description"], repositories: input["repositories"] },
+        payload: {
+          name: input["name"],
+          description: input["description"],
+          repositories: input["repositories"],
+          tracker: input["tracker"],
+        },
       }).pipe(
         Effect.mapError(mapClientError),
         Effect.map((value) => value.data),
@@ -2077,6 +2082,7 @@ const EndpointExperimentalRegisteredProjectUpdate =
           name: input["name"],
           description: input["description"],
           repositories: input["repositories"],
+          tracker: input["tracker"],
           models: input["models"],
         },
       }).pipe(
@@ -2298,7 +2304,13 @@ const EndpointExperimentalTaskGitHostCreate =
   (raw: RawClient["server.experimental"]) => (input: ExperimentalTaskGitHostCreateInput) =>
     preserveEffect<ExperimentalTaskGitHostCreateOutput>()(
       raw["task.gitHost.create"]({
-        payload: { provider: input["provider"], name: input["name"], url: input["url"], token: input["token"] },
+        payload: {
+          provider: input["provider"],
+          name: input["name"],
+          url: input["url"],
+          email: input["email"],
+          token: input["token"],
+        },
       }).pipe(
         Effect.mapError(mapClientError),
         Effect.map((value) => value.data),
@@ -2335,6 +2347,7 @@ const EndpointExperimentalTaskIssueList =
           search: input["search"],
           label: input["label"],
           assigned: input["assigned"],
+          tracker: input["tracker"],
           page: input["page"],
         },
       }).pipe(
@@ -2347,7 +2360,12 @@ const EndpointExperimentalTaskIssueImport =
   (raw: RawClient["server.experimental"]) => (input: ExperimentalTaskIssueImportInput) =>
     preserveEffect<ExperimentalTaskIssueImportOutput>()(
       raw["task.issue.import"]({
-        payload: { project: input["project"], directory: input["directory"], number: input["number"] },
+        payload: {
+          project: input["project"],
+          directory: input["directory"],
+          tracker: input["tracker"],
+          number: input["number"],
+        },
       }).pipe(
         Effect.mapError(mapClientError),
         Effect.map((value) => value.data),

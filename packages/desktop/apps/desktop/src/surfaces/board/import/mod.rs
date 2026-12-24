@@ -1,5 +1,5 @@
-//! Importing issues: the open issues of a project's GitHub or GitLab repository, picked and turned
-//! into tasks one by one. The dialog is one explicit machine (`step(&mut Import, Event) -> Effects`);
+//! Importing issues: the open issues of a project's GitHub or GitLab repository, or of its Jira
+//! project, picked and turned into tasks one by one. The dialog is one explicit machine (`step(&mut Import, Event) -> Effects`);
 //! [`view`] draws it.
 
 pub(super) mod view;
@@ -23,17 +23,32 @@ pub const FLAG: &str = "task_import";
 /// How long the search waits for the person to stop typing: GitHub allows 30 searches a minute.
 const SETTLE: std::time::Duration = std::time::Duration::from_millis(450);
 
+/// Where the issues shown come from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Origin {
+    /// One of the project's repositories, by its folder.
+    Repository(String),
+    /// The Jira project linked to it.
+    Tracker,
+}
+
+impl Origin {
+    /// A project linked to Jira keeps its issues there.
+    fn first(project: &Choice) -> Self {
+        if project.tracker.is_some() { Self::Tracker } else { Self::Repository(project.directory().to_owned()) }
+    }
+}
+
 /// The open import dialog.
 pub struct Import {
     /// The project the tasks will belong to.
     pub project: Choice,
-    /// The one of its repositories whose issues show.
-    pub directory: String,
+    pub origin: Origin,
     pub search: TextEdit,
     pub label: Option<String>,
     /// Only issues assigned to the token's user.
     pub assigned: bool,
-    /// The repository the issues come from, once the server named it.
+    /// The repository or Jira project the issues come from, once the server named it.
     pub repository: Option<(TaskHost, String)>,
     /// Its labels, to filter by.
     pub labels: Vec<String>,
@@ -49,7 +64,7 @@ pub struct Import {
 pub enum Phase {
     Loading,
     Listed(Listed),
-    /// The project has no repository to import from: the person chooses one in its form.
+    /// The project has nothing to import from: the person chooses it in the project's form.
     NoRepository(String),
     Failed(String),
     Importing(Run),
@@ -108,8 +123,7 @@ pub enum ListError {
 
 pub enum Event {
     PickProject(Choice),
-    /// Another of the project's repositories, by its folder.
-    PickRepository(String),
+    PickOrigin(Origin),
     PickLabel(Option<String>),
     ToggleAssigned,
     Typed(String),
@@ -141,7 +155,7 @@ impl Import {
         let mut search = TextEdit::default();
         search.focused = true;
         Self {
-            directory: project.directory().to_owned(),
+            origin: Origin::first(&project),
             project,
             search,
             label: None,
@@ -161,9 +175,9 @@ impl Import {
         vec![Effect::List { asked: self.asked, page: 1 }]
     }
 
-    /// Shows the issues of the repository in `directory`, whose labels are its own.
-    fn turn_to(&mut self, directory: String) -> Vec<Effect> {
-        self.directory = directory;
+    /// Shows the issues of `origin`, whose labels are its own.
+    fn turn_to(&mut self, origin: Origin) -> Vec<Effect> {
+        self.origin = origin;
         self.label = None;
         self.labels.clear();
         self.repository = None;
@@ -173,6 +187,19 @@ impl Import {
     /// Whether the filters can change: not while an import runs or its result shows.
     pub fn browsing(&self) -> bool {
         !matches!(self.phase, Phase::Importing(_) | Phase::Finished { .. })
+    }
+
+    /// How the issues' host writes issue `number`.
+    pub fn reference(&self, number: u64) -> String {
+        self.repository.as_ref().map_or_else(|| format!("#{number}"), |(host, project)| host.issue(project, number))
+    }
+
+    /// The folder the server finds the project by, and whether the issues are the Jira project's.
+    fn place(&self) -> (String, bool) {
+        match &self.origin {
+            Origin::Repository(directory) => (directory.clone(), false),
+            Origin::Tracker => (self.project.directory().to_owned(), true),
+        }
     }
 
     pub fn picked(&self) -> usize {
@@ -198,11 +225,11 @@ impl Listed {
 pub fn step(state: &mut Import, event: Event) -> Vec<Effect> {
     match event {
         Event::PickProject(project) if state.browsing() && project != state.project => {
-            let directory = project.directory().to_owned();
+            let origin = Origin::first(&project);
             state.project = project;
-            state.turn_to(directory)
+            state.turn_to(origin)
         }
-        Event::PickRepository(directory) if state.browsing() && directory != state.directory => state.turn_to(directory),
+        Event::PickOrigin(origin) if state.browsing() && origin != state.origin => state.turn_to(origin),
         Event::PickLabel(label) if state.browsing() && label != state.label => {
             state.label = label;
             state.reload()
@@ -309,9 +336,14 @@ fn imported(state: &mut Import, number: u64, res: Result<(), String>) -> Vec<Eff
     effects
 }
 
-/// Whether the board offers the import: the server's flag is on.
+/// Whether the server's flag for importing, and for Jira with it, is on.
+pub fn enabled(s: &App) -> bool {
+    crate::session::meta::flags::server_flag_state(s, crate::servers::runtime::active(s), FLAG) == Some(true)
+}
+
+/// Whether the board offers the import.
 pub fn offered(s: &App) -> bool {
-    !choices(s).is_empty() && crate::session::meta::flags::server_flag_state(s, crate::servers::runtime::active(s), FLAG) == Some(true)
+    !choices(s).is_empty() && enabled(s)
 }
 
 pub fn open(s: &mut App, tx: &mut Tx) {
@@ -342,8 +374,8 @@ pub fn watch_search(s: &mut App, tx: &mut Tx) {
     }
 }
 
-/// The project's form, where the repository on its git host is chosen.
-pub fn choose_repository(s: &mut App, tx: &mut Tx) {
+/// The project's form, where its repositories' hosts and its Jira project are chosen.
+pub fn choose_origin(s: &mut App, tx: &mut Tx) {
     let project = s.kernel.slots.get(&BOARD_STATE).import.as_deref().and_then(|import| import.project.id.clone());
     dispatch(s, Event::Close, tx);
     projects::open(s, tx);
@@ -386,12 +418,13 @@ fn settle(s: &mut App, text: String, tx: &mut Tx) {
 
 fn list(s: &mut App, asked: u64, page: u32, tx: &mut Tx) {
     let Some(import) = s.kernel.slots.untracked(&BOARD_STATE).import.as_deref() else { return };
-    let (project, directory, search) = (import.project.id.clone(), import.directory.clone(), import.search.text.trim().to_owned());
+    let (project, search) = (import.project.id.clone(), import.search.text.trim().to_owned());
+    let (directory, tracker) = import.place();
     let (label, assigned) = (import.label.clone(), import.assigned);
     let Some(server) = source::server(s) else { return };
     let (deliver, asked_of) = (s.deliverer(), crate::servers::runtime::active(s).clone());
     let started = opencode_kit::async_task::spawn_async("board-issues", async move {
-        let res = server.task_issues(project.as_deref(), &directory, &search, label.as_deref(), assigned, page).await.map_err(|wire| {
+        let res = server.task_issues(project.as_deref(), &directory, tracker, &search, label.as_deref(), assigned, page).await.map_err(|wire| {
             let message = source::git_host_error_message(&wire);
             if is_task_repository_missing(&wire) { ListError::NoRepository(message) } else { ListError::Other(message) }
         });
@@ -409,11 +442,12 @@ fn list(s: &mut App, asked: u64, page: u32, tx: &mut Tx) {
 
 fn import_one(s: &mut App, number: u64, tx: &mut Tx) {
     let Some(import) = s.kernel.slots.untracked(&BOARD_STATE).import.as_deref() else { return };
-    let (project, directory) = (import.project.id.clone(), import.directory.clone());
+    let project = import.project.id.clone();
+    let (directory, tracker) = import.place();
     let Some(server) = source::server(s) else { return };
     let deliver = s.deliverer();
     let started = opencode_kit::async_task::spawn_async("board-issue-import", async move {
-        let res = server.import_task_issue(project.as_deref(), &directory, number).await.map(|_| ()).map_err(|wire| source::git_host_error_message(&wire));
+        let res = server.import_task_issue(project.as_deref(), &directory, tracker, number).await.map(|_| ()).map_err(|wire| source::git_host_error_message(&wire));
         deliver(Box::new(move |s: &mut App, tx: &mut Tx| dispatch(s, Event::Imported { number, res }, tx)));
     });
     if started.is_err() {

@@ -27,14 +27,15 @@ fn project(id: &str, name: &str, description: &str, repositories: Vec<Registered
         name: name.to_owned(),
         description: description.to_owned(),
         repositories,
+        tracker: None,
         models: RegisteredProjectModels::default(),
     }
 }
 
-/// Registers the demo projects and saves two git hosts, leaving the page as it is.
+/// Registers the demo projects and saves two git hosts and a Jira, leaving the page as it is.
 pub(in crate::surfaces) fn register(s: &mut App) {
     let server = crate::servers::runtime::active(s).clone();
-    let projects = vec![
+    let mut projects = vec![
         project(
             "rpj_lumen",
             "Lumen",
@@ -48,6 +49,8 @@ pub(in crate::surfaces) fn register(s: &mut App) {
         project("rpj_docs", "Handbook", "", vec![repository("/workspace/handbook", Some("main"), None)]),
         project("rpj_notes", "Notes", "", vec![repository("/workspace/personal/notes-and-drafts", None, None)]),
     ];
+    projects[0].tracker = Some(ProjectRepository { connection_id: "ghc_3".to_owned(), project: "LUM".to_owned() });
+    crate::session::meta::flags::set_fixture(s, None, crate::surfaces::board::import::FLAG, true);
     *state(s) = State { server: Some(server), fetch: Fetch::Loaded, projects, ..State::default() };
     state(s).next_poll.set(f64::MAX);
     let host = |id: &str, provider, name: &str, url: &str| GitHostConnection {
@@ -60,6 +63,7 @@ pub(in crate::surfaces) fn register(s: &mut App) {
     s.kernel.slots.get_mut(&BOARD_STATE).settings.git_hosts.load = git_hosts::Load::Loaded(vec![
         host("ghc_1", TaskHost::GitHub, "GitHub", "https://github.com"),
         host("ghc_2", TaskHost::GitLab, "Work GitLab", "https://git.corp.example"),
+        host("ghc_3", TaskHost::Jira, "Acme Jira", "https://acme.atlassian.net"),
     ]);
 }
 
@@ -154,5 +158,15 @@ pub(in crate::surfaces) fn setup_edit(s: &mut App) {
     step(&mut form, Event::Inspected { key: 0, res: Ok(found("/workspace/lumen-api", true, Some("acme/lumen-api"))) });
     step(&mut form, Event::Inspected { key: 1, res: Ok(found("/workspace/lumen-web", true, Some("acme/lumen-web"))) });
     step(&mut form, Event::Inspected { key: 2, res: Err("The folder /workspace/lumen-infra does not exist.".to_owned()) });
+    state(s).form = Some(Box::new(form));
+}
+
+/// A project with one repository and its Jira project.
+pub(in crate::surfaces) fn setup_jira(s: &mut App) {
+    setup_default(s);
+    let mut project = state(s).projects[1].clone();
+    project.tracker = Some(ProjectRepository { connection_id: "ghc_3".to_owned(), project: "DOCS".to_owned() });
+    let (mut form, _) = Form::edit(&project);
+    step(&mut form, Event::Inspected { key: 0, res: Ok(found("/workspace/handbook", true, Some("acme/handbook"))) });
     state(s).form = Some(Box::new(form));
 }

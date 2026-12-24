@@ -1,5 +1,5 @@
-//! The project form's dialog: the name, what the project is, and its repositories. Choosing a
-//! folder reads its branches, one of which becomes the base, and finds its GitHub or GitLab
+//! The project form's dialog: the name, what the project is, its repositories, and
+//! the Jira project its issues are in. Choosing a folder reads its branches, one of which becomes the base, and finds its GitHub or GitLab
 //! repository from `origin`.
 
 use opencode_i18n::t;
@@ -16,7 +16,7 @@ use rune_theme_opencode::icons as ic;
 use crate::App;
 use crate::surfaces::compact;
 
-use super::form::{Entry, Event, Form, Phase, Read, Source};
+use super::form::{Entry, Event, Form, Phase, Read, Source, Tracker};
 use super::{PROJECTS_STATE, add_repository, dispatch, state};
 
 const LABEL: TextStyle = TextStyle::new(13.0, 530.0).lh(16.0);
@@ -130,14 +130,16 @@ fn fields(s: &App, p: &Pal, open: &Form, narrow: bool) -> El {
         .build(k)
         .key("projects-form-add")
         .cursor(if open.saving() { Cursor::NotAllowed } else { Cursor::Pointer });
-    let hosts = super::view::hosts(s);
+    // A repository is never on Jira, and only Jira is a project's tracker.
+    let (jiras, hosts): (Vec<_>, Vec<_>) = super::view::hosts(s).iter().cloned().partition(|host| host.provider.is_jira());
+    let tracker = (crate::surfaces::board::import::enabled(s) || matches!(open.tracker, Tracker::Linked { .. })).then(|| tracker(s, p, open, &jiras, narrow));
     let repositories = col()
         .w_full()
         .min_w(0.0)
         .gap(8.0)
         .child(text(t!("projects.form.repositories")).font(LABEL).color(p.text))
         .child(text(t!("projects.form.repositoriesHint")).font(HINT).color(p.muted).w_full().wrap())
-        .children(open.repositories.iter().map(|entry| repository(s, p, entry, hosts, open.saving(), narrow)))
+        .children(open.repositories.iter().map(|entry| repository(s, p, entry, &hosts, open.saving(), narrow)))
         .child(if narrow { add.h(compact::TOUCH).w_full() } else { row().child(add) });
     col()
         .key("projects-form-fields")
@@ -148,6 +150,81 @@ fn fields(s: &App, p: &Pal, open: &Form, narrow: bool) -> El {
         .child(group(p, t!("projects.form.name"), name))
         .child(group(p, t!("projects.form.description"), about))
         .child(repositories)
+        .children(tracker)
+}
+
+/// The Jira project linked to this one, or the way to link it.
+fn tracker(s: &App, p: &Pal, open: &Form, jiras: &[GitHostConnection], narrow: bool) -> El {
+    let hint = if jiras.is_empty() && matches!(open.tracker, Tracker::None) { t!("projects.form.noJira") } else { t!("projects.form.jiraHint") };
+    let section = col()
+        .key("projects-form-tracker")
+        .w_full()
+        .min_w(0.0)
+        .gap(8.0)
+        .child(text(t!("projects.form.jira")).font(LABEL).color(p.text))
+        .child(text(hint).font(HINT).color(p.muted).w_full().wrap());
+    let Tracker::Linked { connection, project } = &open.tracker else {
+        let Some(first) = jiras.first().map(|host| host.id.clone()) else { return section };
+        let link = button(t!("projects.form.linkJira"), ButtonVariant::Neutral)
+            .control_size(if narrow { ControlSize::Regular } else { ControlSize::Small })
+            .icon(&ic::LINK)
+            .disabled(open.saving())
+            .on_press(move |s: &mut App, tx: &mut Tx| {
+                dispatch(s, Event::LinkTracker(first.clone()), tx);
+                tx.focus("projects-form-tracker-project", false);
+            })
+            .build(&kit(p))
+            .key("projects-form-tracker-link")
+            .cursor(if open.saving() { Cursor::NotAllowed } else { Cursor::Pointer });
+        return section.child(if narrow { link.h(compact::TOUCH).w_full() } else { row().child(link) });
+    };
+    let host = host_menu(s, p, "projects-form-tracker-host".to_owned(), jiras, connection, narrow, |s, id, tx| dispatch(s, Event::LinkTracker(id), tx));
+    let key = TextInput::new(project)
+        .width(None)
+        .spellcheck(false)
+        .disabled(open.saving())
+        .placeholder(t!("projects.form.jiraPlaceholder"))
+        .label(t!("projects.form.jiraProject"))
+        .selection_style(p.field_selection)
+        .on_edit(|s: &mut App| form(s).tracker_mut())
+        .build(&kit(p))
+        .key("projects-form-tracker-project")
+        .h(if narrow { compact::TOUCH } else { 28.0 });
+    let unlink = small(p, narrow, t!("projects.form.unlinkJira"), "projects-form-tracker-unlink".to_owned(), |s, tx| dispatch(s, Event::UnlinkTracker, tx));
+    section.child(beside(host, key, unlink, narrow))
+}
+
+/// A host's menu, what is written on it and the way back: in a row, or the field under them on a phone.
+fn beside(host: El, field: El, back: El, narrow: bool) -> El {
+    if narrow {
+        return col().w_full().min_w(0.0).gap(8.0).child(row().w_full().gap(8.0).center_y().child(host).child(spacer()).child(back)).child(field);
+    }
+    row().w_full().min_w(0.0).gap(8.0).center_y().child(host).child(field.grow(1.0).shrink().min_w(0.0)).child(back)
+}
+
+/// The menu of the saved connections, showing the one whose ID is `current`.
+fn host_menu(
+    s: &App,
+    p: &Pal,
+    anchor: String,
+    hosts: &[GitHostConnection],
+    current: &str,
+    narrow: bool,
+    pick: impl Fn(&mut App, String, &mut Tx) + Clone + 'static,
+) -> El {
+    let name = hosts.iter().find(|host| host.id == current).map_or_else(|| t!("projects.form.hostRemoved").to_owned(), |host| host.name.clone());
+    let (rows, picked, at) = (hosts.to_vec(), current.to_owned(), anchor.clone());
+    menu_box(s, p, &anchor, t!("projects.form.host"), name, narrow).max_w(180.0).menu_button(anchor, move |s: &mut App, tx: &mut Tx| {
+        let menu = rows.iter().fold(Menu::new(t!("projects.form.host")).align(Align::Start).gap(4.0), |menu, host| {
+            menu.item(Item::new(host.id.clone(), host.name.clone()).checked(host.id == picked))
+        });
+        let pick = pick.clone();
+        popup::open(s, menu, at.clone(), tx, move |s: &mut App, picked, tx| {
+            if let Some(id) = picked {
+                pick(s, id.to_owned(), tx);
+            }
+        });
+    })
 }
 
 fn group(p: &Pal, words: &str, control: El) -> El {
@@ -313,19 +390,8 @@ fn source(s: &App, p: &Pal, entry: &Entry, found: &RepositoryInspection, hosts: 
             small(p, narrow, t!("projects.form.otherSource"), format!("projects-form-source-{key}"), change)
         }));
     };
-    let anchor = format!("projects-form-host-{key}");
-    let name = hosts.iter().find(|host| host.id == *connection).map_or_else(|| t!("projects.form.hostRemoved").to_owned(), |host| host.name.clone());
-    let (rows, picked, at) = (hosts.to_vec(), connection.clone(), anchor.clone());
-    let host = menu_box(s, p, &anchor, t!("projects.form.host"), name, narrow).max_w(180.0).menu_button(anchor, move |s: &mut App, tx: &mut Tx| {
-        let menu = rows.iter().fold(Menu::new(t!("projects.form.host")).align(Align::Start).gap(4.0), |menu, host| {
-            menu.item(Item::new(host.id.clone(), host.name.clone()).checked(host.id == picked))
-        });
-        popup::open(s, menu, at.clone(), tx, move |s: &mut App, picked, tx| {
-            if let Some(id) = picked {
-                dispatch(s, Event::ChooseSource { key, connection: id.to_owned() }, tx);
-            }
-        });
-    });
+    let pick = move |s: &mut App, connection: String, tx: &mut Tx| dispatch(s, Event::ChooseSource { key, connection }, tx);
+    let host = host_menu(s, p, format!("projects-form-host-{key}"), hosts, connection, narrow, pick);
     let path = TextInput::new(project)
         .width(None)
         .spellcheck(false)
@@ -338,8 +404,5 @@ fn source(s: &App, p: &Pal, entry: &Entry, found: &RepositoryInspection, hosts: 
         .key(format!("projects-form-path-{key}"))
         .h(if narrow { compact::TOUCH } else { 28.0 });
     let origin = small(p, narrow, t!("projects.form.useOrigin"), format!("projects-form-origin-{key}"), move |s, tx| dispatch(s, Event::UseOrigin(key), tx));
-    if narrow {
-        return col().w_full().min_w(0.0).gap(8.0).child(row().w_full().gap(8.0).center_y().child(host).child(spacer()).child(origin)).child(path);
-    }
-    row().w_full().min_w(0.0).gap(8.0).center_y().child(host).child(path.grow(1.0).shrink().min_w(0.0)).child(origin)
+    beside(host, path, origin, narrow)
 }

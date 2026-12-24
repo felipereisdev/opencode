@@ -63,6 +63,7 @@ import { WebSearch } from "../websearch.js"
 import { Ripgrep } from "../ripgrep.js"
 import { RipgrepBinary } from "../ripgrep/binary.js"
 import { Automation } from "../automation.js"
+import { GitHost } from "../git-host.js"
 import { Task } from "../task.js"
 import { Wiki } from "../wiki.js"
 import { Session } from "../session.js"
@@ -98,6 +99,7 @@ import { ReadTool } from "../tool/plugin/read.js"
 import { ArtifactTools } from "../tool/plugin/artifact.js"
 import { AutomationTools } from "../tool/plugin/automation.js"
 import { BoardTools } from "../tool/plugin/board.js"
+import { JiraTools } from "../tool/plugin/jira.js"
 import { BoardOrchestratorTools } from "../tool/plugin/board-orchestrator.js"
 import { WikiTools } from "../tool/plugin/wiki.js"
 import { CrossSessionTools } from "../tool/plugin/cross-session.js"
@@ -199,6 +201,7 @@ const nodes = [
   Ripgrep.node,
   RipgrepBinary.node,
   Automation.node,
+  GitHost.node,
   Task.node,
   Wiki.node,
   Session.node,
@@ -270,6 +273,7 @@ const pre = [
   AutomationTools.Plugin,
   BoardTools.Plugin,
   BoardOrchestratorTools.Plugin,
+  JiraTools.Plugin,
   WikiTools.Plugin,
   CancelTool.Plugin,
   WaitTool.Plugin,

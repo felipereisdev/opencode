@@ -98,8 +98,8 @@ export const makeTask = Effect.gen(function* () {
         Effect.map((data) => ({ data })),
         mapErrors,
       ),
-    issueList: ({ assigned, ...query }: IssueListQuery) =>
-      tasks.issues({ ...query, assigned: assigned === "true" }).pipe(
+    issueList: ({ assigned, tracker, ...query }: IssueListQuery) =>
+      tasks.issues({ ...query, assigned: assigned === "true", tracker: tracker === "true" }).pipe(
         Effect.map((data) => ({ data })),
         mapIssueErrors,
       ),

@@ -1911,6 +1911,9 @@ pub fn experimental_registered_project_create(
         call.field("description", value);
     }
     call.field("repositories", &input.repositories);
+    if let Some(value) = &input.tracker {
+        call.field("tracker", value);
+    }
     call
 }
 
@@ -1939,6 +1942,9 @@ pub fn experimental_registered_project_update(
     }
     if let Some(value) = &input.repositories {
         call.field("repositories", value);
+    }
+    if let Some(value) = &input.tracker {
+        call.field("tracker", value);
     }
     if let Some(value) = &input.models {
         call.field("models", value);
@@ -2205,6 +2211,9 @@ pub fn experimental_task_git_host_create(
     call.field("provider", &input.provider);
     call.field("name", &input.name);
     call.field("url", &input.url);
+    if let Some(value) = &input.email {
+        call.field("email", value);
+    }
     call.field("token", &input.token);
     call
 }
@@ -2248,6 +2257,9 @@ pub fn experimental_task_issue_list(input: &ExperimentalTaskIssueListInput) -> C
     if let Some(value) = &input.assigned {
         call.query("assigned", value);
     }
+    if let Some(value) = &input.tracker {
+        call.query("tracker", value);
+    }
     if let Some(value) = &input.page {
         call.query("page", value);
     }
@@ -2265,6 +2277,9 @@ pub fn experimental_task_issue_import(
         call.field("project", value);
     }
     call.field("directory", &input.directory);
+    if let Some(value) = &input.tracker {
+        call.field("tracker", value);
+    }
     call.field("number", &input.number);
     call
 }
@@ -4118,6 +4133,7 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
                 name: field(input, "name")?,
                 description: field(input, "description")?,
                 repositories: field(input, "repositories")?,
+                tracker: field(input, "tracker")?,
             })
             .cast())
         })()),
@@ -4133,6 +4149,7 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
                 name: field(input, "name")?,
                 description: field(input, "description")?,
                 repositories: field(input, "repositories")?,
+                tracker: field(input, "tracker")?,
                 models: field(input, "models")?,
             })
             .cast())
@@ -4271,6 +4288,7 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
                 provider: field(input, "provider")?,
                 name: field(input, "name")?,
                 url: field(input, "url")?,
+                email: field(input, "email")?,
                 token: field(input, "token")?,
             })
             .cast())
@@ -4296,6 +4314,7 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
                 search: field(input, "search")?,
                 label: field(input, "label")?,
                 assigned: field(input, "assigned")?,
+                tracker: field(input, "tracker")?,
                 page: field(input, "page")?,
             })
             .cast())
@@ -4304,6 +4323,7 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
             Ok(experimental_task_issue_import(&ExperimentalTaskIssueImportInput {
                 project: field(input, "project")?,
                 directory: field(input, "directory")?,
+                tracker: field(input, "tracker")?,
                 number: field(input, "number")?,
             })
             .cast())

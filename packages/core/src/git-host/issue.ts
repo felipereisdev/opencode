@@ -16,7 +16,8 @@ export interface IssueSummary {
   readonly url: string
   readonly labels: ReadonlyArray<string>
   readonly author?: string
-  readonly comments: number
+  /** Absent when the host does not count them in a list. */
+  readonly comments?: number
 }
 
 export interface IssuePage {

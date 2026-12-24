@@ -16329,7 +16329,7 @@
             }
           }
         },
-        "description": "List saved GitHub and GitLab hosts for board tasks. Experimental: may change without compatibility guarantees.",
+        "description": "List saved GitHub, GitLab and Jira Cloud connections for board tasks. Experimental: may change without compatibility guarantees.",
         "summary": "List git host connections"
       },
       "post": {
@@ -16386,7 +16386,7 @@
             }
           }
         },
-        "description": "Test a personal access token against a GitHub or GitLab host and save the connection. The token is never returned. Experimental: may change without compatibility guarantees.",
+        "description": "Test a token against a GitHub, GitLab or Jira Cloud address and save the connection. The token is never returned. Experimental: may change without compatibility guarantees.",
         "summary": "Add git host connection",
         "requestBody": {
           "content": {
@@ -16599,6 +16599,20 @@
             "description": "`true` lists only issues assigned to the saved token's user."
           },
           {
+            "name": "tracker",
+            "in": "query",
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": ["true", "false"]
+                }
+              ]
+            },
+            "required": false,
+            "description": "`true` lists the issues of the registered project's Jira project instead of the repository's."
+          },
+          {
             "name": "page",
             "in": "query",
             "schema": {
@@ -16662,7 +16676,7 @@
             }
           }
         },
-        "description": "List the open issues of the project's GitHub or GitLab repository, most recently updated first. The repository is the one chosen when it was registered, or its origin remote. Experimental: may change without compatibility guarantees.",
+        "description": "List the open issues of the project's GitHub or GitLab repository, most recently updated first. The repository is the one chosen when it was registered, or its origin remote. With `tracker`, the issues of its Jira project. Experimental: may change without compatibility guarantees.",
         "summary": "List issues to import"
       }
     },
@@ -32229,6 +32243,9 @@
               "$ref": "#/components/schemas/RegisteredProject.RepositoryInput"
             },
             "minItems": 1
+          },
+          "tracker": {
+            "$ref": "#/components/schemas/Task.ProjectTracker"
           }
         },
         "required": ["repositories"],
@@ -32255,6 +32272,9 @@
             "items": {
               "$ref": "#/components/schemas/RegisteredProject.Repository"
             }
+          },
+          "tracker": {
+            "$ref": "#/components/schemas/Task.ProjectTracker"
           },
           "models": {
             "$ref": "#/components/schemas/RegisteredProject.Models"
@@ -32474,6 +32494,16 @@
               "$ref": "#/components/schemas/RegisteredProject.RepositoryInput"
             },
             "minItems": 1
+          },
+          "tracker": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Task.ProjectTracker"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "models": {
             "$ref": "#/components/schemas/RegisteredProject.ModelsInput"
@@ -35887,7 +35917,7 @@
             "$ref": "#/components/schemas/Task.GitHostConnectionID"
           },
           "provider": {
-            "$ref": "#/components/schemas/Task.Host"
+            "$ref": "#/components/schemas/Task.IssueHost"
           },
           "name": {
             "type": "string"
@@ -35919,7 +35949,7 @@
         "type": "object",
         "properties": {
           "provider": {
-            "$ref": "#/components/schemas/Task.Host"
+            "$ref": "#/components/schemas/Task.IssueHost"
           },
           "name": {
             "type": "string",
@@ -35928,6 +35958,9 @@
           "url": {
             "type": "string",
             "minLength": 1
+          },
+          "email": {
+            "type": "string"
           },
           "token": {
             "type": "string",
@@ -36125,8 +36158,12 @@
             "$ref": "#/components/schemas/Task.ID"
           }
         },
-        "required": ["number", "title", "url", "labels", "comments"],
+        "required": ["number", "title", "url", "labels"],
         "additionalProperties": false
+      },
+      "Task.IssueHost": {
+        "type": "string",
+        "enum": ["github", "gitlab", "jira"]
       },
       "Task.IssueImportPayload": {
         "type": "object",
@@ -36138,6 +36175,9 @@
             "type": "string",
             "minLength": 1,
             "description": "A directory inside the repository whose issue is imported."
+          },
+          "tracker": {
+            "type": "boolean"
           },
           "number": {
             "type": "integer",
@@ -36152,7 +36192,7 @@
         "type": "object",
         "properties": {
           "host": {
-            "$ref": "#/components/schemas/Task.Host"
+            "$ref": "#/components/schemas/Task.IssueHost"
           },
           "project": {
             "type": "string"
@@ -36185,6 +36225,20 @@
         "enum": ["direct", "split"]
       },
       "Task.ProjectRepository": {
+        "type": "object",
+        "properties": {
+          "connectionID": {
+            "$ref": "#/components/schemas/Task.GitHostConnectionID"
+          },
+          "project": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": ["connectionID", "project"],
+        "additionalProperties": false
+      },
+      "Task.ProjectTracker": {
         "type": "object",
         "properties": {
           "connectionID": {
@@ -36436,7 +36490,7 @@
         "type": "object",
         "properties": {
           "host": {
-            "$ref": "#/components/schemas/Task.Host"
+            "$ref": "#/components/schemas/Task.IssueHost"
           },
           "project": {
             "type": "string"
