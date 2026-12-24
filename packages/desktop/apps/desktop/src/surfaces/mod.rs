@@ -140,7 +140,7 @@ mod projects_scenes {
         ("projects-new", story::setup_new),
         ("projects-new-filled", story::setup_new_filled),
         ("projects-edit", story::setup_edit),
-        ("projects-jira", story::setup_jira),
+        ("projects-tracker", story::setup_tracker),
         ("projects-refused", story::setup_refused),
     ]);
 }

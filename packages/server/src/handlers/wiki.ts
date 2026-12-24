@@ -1,3 +1,4 @@
+import { RegisteredProject } from "@opencode/core/registered-project"
 import { Wiki } from "@opencode/core/wiki"
 import { WikiScan } from "@opencode/core/wiki/scan"
 import { InvalidRequestError, WikiNotFoundError } from "@opencode/protocol/errors"
@@ -9,7 +10,6 @@ import type {
   SearchQuery,
   SettingsPayload,
 } from "@opencode/protocol/groups/wiki"
-import type { ProjectID } from "@opencode/schema/project-id"
 import { Effect } from "effect"
 import { HttpApiSchema } from "effect/http-api"
 
@@ -22,26 +22,38 @@ export const makeWiki = Effect.gen(function* () {
       Effect.map((value) => ({ data: value })),
       mapErrors,
     )
+  const registry = yield* RegisteredProject.Service
+  /** Runs on the project's wiki, also when the request names one of its repositories. */
+  const on = <A>(
+    projectID: Wiki.Owner,
+    use: (owner: Wiki.Owner) => Effect.Effect<A, Wiki.NotFoundError | Wiki.InvalidError>,
+  ) => data(Effect.flatMap(registry.wiki(projectID), use))
   return {
     settings: () => data(wiki.settings),
     configure: (payload: SettingsPayload) => data(wiki.configure(payload)),
-    list: (projectID: ProjectID) => data(wiki.list(projectID)),
-    search: (projectID: ProjectID, query: SearchQuery) => data(wiki.search(projectID, query.query, query.limit)),
-    get: (projectID: ProjectID, slug: string) => data(wiki.get(projectID, slug)),
-    create: (projectID: ProjectID, payload: PageCreatePayload) => data(wiki.create(projectID, payload)),
-    update: (projectID: ProjectID, slug: string, payload: PageUpdatePayload) =>
-      data(wiki.update(projectID, slug, payload)),
-    remove: (projectID: ProjectID, slug: string) =>
-      wiki.remove(projectID, slug).pipe(Effect.as(HttpApiSchema.NoContent.make()), mapErrors),
-    versions: (projectID: ProjectID, slug: string) => data(wiki.versions(projectID, slug)),
-    deleted: (projectID: ProjectID) => data(wiki.deleted(projectID)),
-    restore: (projectID: ProjectID, versionID: Wiki.VersionID) => data(wiki.restore(projectID, versionID)),
-    proposals: (projectID: ProjectID, query: ProposalListQuery) => data(wiki.proposals(projectID, query.status)),
-    accept: (projectID: ProjectID, proposalID: Wiki.ProposalID) => data(wiki.accept(projectID, proposalID)),
-    reject: (projectID: ProjectID, proposalID: Wiki.ProposalID, payload: RejectPayload) =>
-      data(wiki.reject(projectID, proposalID, payload)),
-    scan: (projectID: ProjectID) => data(Effect.map(scans.get(projectID), (scan) => scan ?? null)),
-    startScan: (projectID: ProjectID) => data(scans.start(projectID)),
+    list: (projectID: Wiki.Owner) => on(projectID, wiki.list),
+    search: (projectID: Wiki.Owner, query: SearchQuery) =>
+      on(projectID, (owner) => wiki.search(owner, query.query, query.limit)),
+    get: (projectID: Wiki.Owner, slug: string) => on(projectID, (owner) => wiki.get(owner, slug)),
+    create: (projectID: Wiki.Owner, payload: PageCreatePayload) =>
+      on(projectID, (owner) => wiki.create(owner, payload)),
+    update: (projectID: Wiki.Owner, slug: string, payload: PageUpdatePayload) =>
+      on(projectID, (owner) => wiki.update(owner, slug, payload)),
+    remove: (projectID: Wiki.Owner, slug: string) =>
+      on(projectID, (owner) => wiki.remove(owner, slug)).pipe(Effect.as(HttpApiSchema.NoContent.make())),
+    versions: (projectID: Wiki.Owner, slug: string) => on(projectID, (owner) => wiki.versions(owner, slug)),
+    deleted: (projectID: Wiki.Owner) => on(projectID, wiki.deleted),
+    restore: (projectID: Wiki.Owner, versionID: Wiki.VersionID) =>
+      on(projectID, (owner) => wiki.restore(owner, versionID)),
+    proposals: (projectID: Wiki.Owner, query: ProposalListQuery) =>
+      on(projectID, (owner) => wiki.proposals(owner, query.status)),
+    accept: (projectID: Wiki.Owner, proposalID: Wiki.ProposalID) =>
+      on(projectID, (owner) => wiki.accept(owner, proposalID)),
+    reject: (projectID: Wiki.Owner, proposalID: Wiki.ProposalID, payload: RejectPayload) =>
+      on(projectID, (owner) => wiki.reject(owner, proposalID, payload)),
+    scan: (projectID: Wiki.Owner) =>
+      on(projectID, (owner) => Effect.map(scans.get(owner), (scan) => scan ?? null)),
+    startScan: (projectID: Wiki.Owner) => on(projectID, scans.start),
   }
 })
 

@@ -110,7 +110,7 @@ export interface Interface {
   readonly publish: (target: Target, input: PublishInput) => Effect.Effect<Task.PullRequest, Error>
   /** The repository a person chose on a saved host, by its path or its full address. */
   readonly target: (connectionID: Task.GitHostConnectionID, project: string) => Effect.Effect<Target, Error>
-  /** The Jira project a person wrote, by its key or an address inside it. */
+  /** Where a person keeps a project's issues on a saved connection: a repository, or a Jira project by its key or address. */
   readonly tracker: (connectionID: Task.GitHostConnectionID, project: string) => Effect.Effect<IssueTarget, Error>
   /** The open issues, most recently updated first. */
   readonly issues: (target: IssueTarget, query: IssueQuery) => Effect.Effect<IssuePage, Error>
@@ -333,8 +333,8 @@ const layer = Layer.effect(
 
     const tracker = Effect.fn("GitHost.tracker")(function* (connectionID: Task.GitHostConnectionID, project: string) {
       const connection = (yield* readConnections).find((entry) => entry.id === connectionID)
-      if (connection?.provider !== "jira")
-        return yield* new Error({ reason: "The project's Jira site is no longer saved." })
+      if (!connection) return yield* new Error({ reason: "The account of the project's task provider is no longer saved." })
+      if (isForge(connection)) return yield* target(connectionID, project)
       const key = Jira.parseProject(project)
       if (!key) return yield* new Error({ reason: "Write the Jira project's key, such as ABC." })
       return { host: "jira", connectionID, url: connection.url, projectPath: key } satisfies IssueTarget

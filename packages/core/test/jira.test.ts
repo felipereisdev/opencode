@@ -232,14 +232,15 @@ describe("Jira issues", () => {
 
   test("are named in the pull request, once in its title", () => {
     const source = { host: "jira" as const, project: "ABC", number: 7, url: "https://acme.atlassian.net/browse/ABC-7" }
+    const forge = { host: "github" as const, url: "https://github.com" }
     expect(TaskIssue.pullRequestTitle("Login fails", source)).toBe("Login fails (ABC-7)")
     expect(TaskIssue.pullRequestTitle("fix: ABC-7 login", source)).toBe("fix: ABC-7 login")
     expect(TaskIssue.pullRequestTitle("Not ABC-70", source)).toBe("Not ABC-70 (ABC-7)")
-    expect(TaskIssue.mentions(source)).toBe("Jira: [ABC-7](https://acme.atlassian.net/browse/ABC-7)")
-    expect(TaskIssue.closes(source, { host: "github", projectPath: "ABC" })).toBeUndefined()
-    const github = { ...source, host: "github" as const }
+    expect(TaskIssue.mentions(source, forge)).toBe("Jira: [ABC-7](https://acme.atlassian.net/browse/ABC-7)")
+    expect(TaskIssue.closes(source, { ...forge, projectPath: "ABC" })).toBeUndefined()
+    const github = { ...source, host: "github" as const, url: "https://github.com/acme/app/issues/7" }
     expect(TaskIssue.pullRequestTitle("Login fails", github)).toBe("Login fails")
-    expect(TaskIssue.mentions(github)).toBeUndefined()
+    expect(TaskIssue.mentions(github, forge)).toBeUndefined()
   })
 })
 

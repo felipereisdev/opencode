@@ -46,7 +46,7 @@ pub struct RegisteredProjectInput {
     pub name: String,
     pub description: String,
     pub repositories: Vec<RepositoryInput>,
-    /// `Some(None)` unlinks the Jira project; `None` keeps the one saved.
+    /// `Some(None)` unlinks the task provider; `None` keeps the one saved.
     pub tracker: Option<Option<ProjectRepository>>,
 }
 

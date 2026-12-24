@@ -3,11 +3,12 @@ export * as WikiTools from "./wiki.js"
 import { SystemPart, ToolFailure } from "@opencode/ai/effect"
 import type { Context } from "@opencode/plugin/effect/plugin"
 import type { SessionHooks } from "@opencode/plugin/effect/session"
-import type { ProjectID } from "@opencode/schema/project-id"
 import { PositiveInt, optional } from "@opencode/schema/schema"
 import { Effect, Schema } from "effect"
 import { Environment } from "../../environment/index.js"
 import { Flag } from "../../flag.js"
+import { RegisteredProject } from "../../registered-project.js"
+import { ProjectWorkspace } from "../../registered-project/workspace.js"
 import { Session } from "../../session.js"
 import type { SessionSchema } from "../../session/schema.js"
 import { Task } from "../../task.js"
@@ -41,21 +42,8 @@ export const instruction = (
 
 const failure = (error: { readonly message: string }) => new ToolFailure({ message: error.message, error })
 
-/** One wiki a Session reads: its project's, or that of each repository of its board task. */
-interface Source {
-  readonly repository?: string
-  readonly projectID: ProjectID
-}
-
-const Repository = Schema.String.pipe(optional)
-const RepositoryInput = Repository.annotate({
-  description: "Only in a board task with several repositories: the name of the one whose wiki this is about.",
-})
-
-const named = (source: Source) => (source.repository ? `[${source.repository}] ` : "")
-
-const hitText = (hit: Wiki.SearchHit, source: Source) =>
-  [`${named(source)}${hit.slug} · ${hit.title}`, hit.summary, ...(hit.section ? [`§ ${hit.section}`] : []), hit.snippet]
+const hitText = (hit: Wiki.SearchHit) =>
+  [`${hit.slug} · ${hit.title}`, hit.summary, ...(hit.section ? [`§ ${hit.section}`] : []), hit.snippet]
     .filter(Boolean)
     .join("\n")
 
@@ -78,29 +66,27 @@ export const Plugin = {
 
     const tasks = yield* Task.Service
 
-    const caller = (sessionID: SessionSchema.ID) => sessions.get(sessionID)
+    const registry = yield* RegisteredProject.Service
+    const workspace = yield* ProjectWorkspace.Service
 
-    const sourcesOf = (session: SessionSchema.Info) =>
-      Effect.gen(function* () {
-        const own: ReadonlyArray<Source> = [{ projectID: session.projectID }]
-        const id = session.metadata?.task
-        if (typeof id !== "string" || !id.startsWith("tsk_")) return own
-        const task = yield* tasks.get(Task.ID.make(id)).pipe(Effect.orElseSucceed(() => undefined))
-        if (!task || task.repositories.length <= 1) return own
-        return task.repositories.map((entry): Source => ({ repository: entry.name, projectID: entry.projectID }))
-      })
-
-    /** The wikis a call is about: the repository it names, or all of the Session's. */
-    const sources = (sessionID: SessionSchema.ID, repository?: string) =>
-      Effect.gen(function* () {
-        const all = yield* sourcesOf(yield* caller(sessionID))
-        if (!repository || all.length === 1) return all
-        const found = all.filter((entry) => entry.repository === repository.replace(/\/+$/, ""))
-        if (found.length) return found
-        return yield* new Wiki.InvalidError({
-          reason: `No repository ${repository}: use one of ${all.map((entry) => entry.repository).join(", ")}`,
-        })
-      })
+    /**
+     * The wiki a Session reads and proposes to: its project's, whichever of the repositories it runs in. A scan's says
+     * which it is for, and a board task's Sessions use the task's project.
+     */
+    const ownerOf = Effect.fnUntraced(function* (session: SessionSchema.Info) {
+      if (typeof session.metadata?.wiki === "string") return Wiki.Owner.make(session.metadata.wiki)
+      const { kind, projects } = yield* workspace.info()
+      const [project] = kind === "checkout" ? [] : projects
+      if (kind === "folder" && project) return Wiki.Owner.make(project.id)
+      const id = session.metadata?.task ?? project?.id
+      const task =
+        typeof id === "string" && id.startsWith("tsk_")
+          ? yield* tasks.get(Task.ID.make(id)).pipe(Effect.orElseSucceed(() => undefined))
+          : undefined
+      if (task) return yield* registry.wiki(task.project ?? task.projectID)
+      return yield* registry.wiki(session.projectID)
+    })
+    const owner = (sessionID: SessionSchema.ID) => Effect.flatMap(sessions.get(sessionID), ownerOf)
 
     const hook = (event: SessionHooks["context"]) =>
       Effect.gen(function* () {
@@ -113,9 +99,7 @@ export const Plugin = {
               ? (name: string) => `\`tools.wiki.${name}\` (through \`execute\`)`
               : undefined
         if (!tool) return
-        const session = yield* caller(event.sessionID)
-        const counts = yield* Effect.forEach(yield* sourcesOf(session), (source) => wiki.count(source.projectID))
-        const empty = counts.every((count) => count === 0)
+        const empty = (yield* wiki.count(yield* owner(event.sessionID))) === 0
         const proactive = yield* flags.enabled("wiki_proactive")
         // During a board task, only the wiki agent that runs after it proposes.
         const proposes = !proactive || !BoardOrchestratorTools.isBoardAgent(event.agent)
@@ -146,21 +130,15 @@ export const Plugin = {
               .annotate({ description: `Default ${WikiSearch.DEFAULT_LIMIT}.` }),
           }),
           output: Schema.Struct({
-            hits: Schema.Array(Schema.Struct({ ...Wiki.SearchHit.fields, repository: Repository })),
+            hits: Schema.Array(Wiki.SearchHit),
           }),
           options: read,
           execute: (input, context) =>
             Effect.gen(function* () {
-              const hits = (yield* Effect.forEach(yield* sources(context.sessionID), (source) =>
-                Effect.map(wiki.search(source.projectID, input.query, input.limit), (found) =>
-                  found.map((hit) => ({ hit, source })),
-                ),
-              )).flat()
+              const hits = yield* wiki.search(yield* owner(context.sessionID), input.query, input.limit)
               return {
-                output: { hits: hits.map(({ hit, source }) => ({ ...hit, repository: source.repository })) },
-                content: hits.length
-                  ? hits.map(({ hit, source }) => hitText(hit, source)).join("\n\n")
-                  : "No wiki pages match.",
+                output: { hits },
+                content: hits.length ? hits.map(hitText).join("\n\n") : "No wiki pages match.",
               }
             }).pipe(Effect.mapError(failure)),
         })
@@ -170,18 +148,12 @@ export const Plugin = {
           input: Schema.Struct({
             slug: Schema.String.check(Schema.isMinLength(1)),
             section: Schema.String.pipe(optional),
-            repository: RepositoryInput,
           }),
           output: Schema.Struct({ slug: Schema.String, version: Schema.Number, text: Schema.String }),
           options: read,
           execute: (input, context) =>
             Effect.gen(function* () {
-              const [first, ...rest] = yield* sources(context.sessionID, input.repository)
-              const page = yield* rest.reduce(
-                (found, source) =>
-                  found.pipe(Effect.catchTag("Wiki.NotFoundError", () => wiki.get(source.projectID, input.slug))),
-                wiki.get(first!.projectID, input.slug),
-              )
+              const page = yield* wiki.get(yield* owner(context.sessionID), input.slug)
               const text = WikiRead.read(page, input.section)
               return { output: { slug: page.slug, version: page.version, text }, content: text }
             }).pipe(Effect.mapError(failure)),
@@ -196,7 +168,6 @@ export const Plugin = {
                 slug: Schema.String,
                 title: Schema.String,
                 summary: Schema.String,
-                repository: Repository,
               }),
             ),
             total: Schema.Number,
@@ -204,22 +175,15 @@ export const Plugin = {
           options: read,
           execute: (_, context) =>
             Effect.gen(function* () {
-              const all = (yield* Effect.forEach(yield* sources(context.sessionID), (source) =>
-                Effect.map(wiki.list(source.projectID), (pages) => pages.map((page) => ({ ...page, ...source }))),
-              )).flat()
+              const all = yield* wiki.list(yield* owner(context.sessionID))
               const pages = all
                 .slice(0, LIST_LIMIT)
-                .map((page) => ({
-                  slug: page.slug,
-                  title: page.title,
-                  summary: page.summary,
-                  repository: page.repository,
-                }))
+                .map((page) => ({ slug: page.slug, title: page.title, summary: page.summary }))
               return {
                 output: { pages, total: all.length },
                 content: pages.length
                   ? [
-                      ...pages.map((page) => [page.repository, page.slug, page.title, page.summary].filter(Boolean).join(" · ")),
+                      ...pages.map((page) => [page.slug, page.title, page.summary].filter(Boolean).join(" · ")),
                       ...(all.length > pages.length ? [`+${all.length - pages.length} more; use wiki_search.`] : []),
                     ].join("\n")
                   : "The wiki is empty.",
@@ -228,7 +192,7 @@ export const Plugin = {
         })
         editor.add({
           name: "propose",
-          description: `Propose a wiki change for review; pages are never edited directly. Only durable knowledge: ${WikiRules.DURABLE}. Never task narration, what the code plainly shows, generic advice or secrets. At most ${WikiRules.PROPOSALS_PER_SESSION} per Session, unless your instructions give another limit. update and delete need the page's current baseVersion (from wiki_read).`,
+          description: `Propose a wiki change for review; pages are never edited directly. Only durable knowledge: ${WikiRules.DURABLE}. Never task narration, what the code plainly shows, generic advice or secrets. At most ${WikiRules.PROPOSALS_PER_SESSION} per Session, unless your instructions give another limit. The wiki covers every repository of the project: name the one a fact is about. update and delete need the page's current baseVersion (from wiki_read).`,
           input: Schema.Struct({
             kind: Wiki.ProposalKind,
             slug: Schema.String.check(Schema.isMinLength(1)).annotate({ description: "kebab-case." }),
@@ -238,7 +202,6 @@ export const Plugin = {
               description: "The whole page in Markdown, ≤8 KB; split a larger subject into pages.",
             }),
             baseVersion: PositiveInt.pipe(optional),
-            repository: RepositoryInput,
             rationale: Schema.String.check(Schema.isMinLength(1)).annotate({
               description:
                 "Why it is durable knowledge. For delete, and for anything an update drops, why it no longer holds.",
@@ -250,16 +213,11 @@ export const Plugin = {
             detail: Schema.String.pipe(optional),
           }),
           options,
-          execute: ({ repository, ...input }, context) =>
+          execute: (input, context) =>
             Effect.gen(function* () {
-              const session = yield* caller(context.sessionID)
+              const session = yield* sessions.get(context.sessionID)
               const task = session.metadata?.task
-              const [source, ...others] = yield* sources(context.sessionID, repository)
-              if (!source || others.length)
-                return yield* new Wiki.InvalidError({
-                  reason: `Name the repository whose wiki this changes: ${[source, ...others].map((entry) => entry?.repository).join(", ")}`,
-                })
-              const proposed = yield* wiki.propose(source.projectID, input, {
+              const proposed = yield* wiki.propose(yield* ownerOf(session), input, {
                 author: "agent",
                 sessionID: context.sessionID,
                 taskID: typeof task === "string" ? task : undefined,

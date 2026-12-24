@@ -101,6 +101,7 @@ import { AutomationTools } from "../tool/plugin/automation.js"
 import { BoardTools } from "../tool/plugin/board.js"
 import { JiraTools } from "../tool/plugin/jira.js"
 import { BoardOrchestratorTools } from "../tool/plugin/board-orchestrator.js"
+import { RegisteredProject } from "../registered-project.js"
 import { ProjectWorkspace } from "../registered-project/workspace.js"
 import { RepositoryTool } from "../tool/plugin/repository.js"
 import { WikiTools } from "../tool/plugin/wiki.js"
@@ -197,6 +198,7 @@ const nodes = [
   Npm.node,
   Permission.node,
   ProjectWorkspace.node,
+  RegisteredProject.node,
   Form.node,
   ProviderRefresh.node,
   Reference.node,

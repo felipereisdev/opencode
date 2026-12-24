@@ -113,9 +113,7 @@ fn switcher_story(s: &mut App, _: &mut Play<App>) {
         7 => {
             register(s);
             *s.route = Route::Wiki;
-            if let Some(id) = project_id(s, "harbor") {
-                crate::wiki::pick_project(s, id, &mut Tx::default());
-            }
+            crate::wiki::pick_project(s, "rpj_shop".to_owned(), &mut Tx::default());
         }
         // Home filtered to harbor, with the project menu open on the compact one.
         v @ (2 | 3) => {

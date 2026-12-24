@@ -2,6 +2,7 @@
 //! new page and the deleted ones. The browser's Back leaves an editor's text behind for Forward to
 //! bring back; the editor's own Cancel still drops it.
 
+use opencode_feature_projects::registered_with;
 use rune::Tx;
 
 use super::{Event, Form, Mode, Tab, Versions, WIKI_STATE, state};
@@ -81,9 +82,11 @@ pub fn current(s: &App) -> Place {
 /// Opens `place`; an editor whose text is gone opens as its page.
 pub fn show(s: &mut App, place: &Place) {
     let server = crate::servers::runtime::active(s).clone();
+    // An address may name one of the project's repositories.
+    let project = place.project.as_ref().map(|id| registered_with(s, id).map_or_else(|| id.clone(), |r| r.id.clone()));
     let st = state(s);
-    if place.project.is_some() && st.project != place.project {
-        st.project.clone_from(&place.project);
+    if project.is_some() && st.project != project {
+        st.project = project;
         st.server = Some(server);
         st.forget();
     }

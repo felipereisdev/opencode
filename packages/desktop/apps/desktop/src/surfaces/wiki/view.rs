@@ -1,6 +1,7 @@
 //! The wiki page: a header with the project, search and New page, the Pages and Proposals tabs,
 //! and the notes shown when there is no project or nothing to read.
 
+use opencode_feature_projects::offered_projects;
 use opencode_i18n::t;
 use opencode_ui::palette::{Pal, kit};
 use opencode_ui::popup::{self, Item, Menu, MenuButton as _, PopupHost as _};
@@ -63,7 +64,7 @@ pub fn page(s: &App, p: &Pal, panel_sz: [f32; 2]) -> El {
     }
     let st = s.kernel.slots.get(&WIKI_STATE);
     let mut out = col().key("wiki-panel").w_full().h_full().min_h(0.0).child(header(s, p)).child(rule(p));
-    if s.used_projects().is_empty() {
+    if offered_projects(s).is_empty() {
         return out.child(notice(p, Notice::NoProject));
     }
     let mut bar = tabs(p, st.tab, st.pending.len(), st.filter, deleted_count(st), st.mode == Mode::Deleted);
@@ -89,7 +90,7 @@ pub fn page(s: &App, p: &Pal, panel_sz: [f32; 2]) -> El {
 fn header(s: &App, p: &Pal) -> El {
     let k = &kit(p);
     let st = s.kernel.slots.get(&WIKI_STATE);
-    let has_project = !s.used_projects().is_empty();
+    let has_project = !offered_projects(s).is_empty();
     // An empty wiki's first step is the scan, so its button is the one that stands out.
     let scan_first = has_project && st.fetch == Fetch::Loaded && st.pages.is_empty() && st.mode.reads() && super::proactive(s);
     let new = button(t!("wiki.new"), if scan_first { ButtonVariant::Neutral } else { ButtonVariant::Contrast })
@@ -151,12 +152,12 @@ pub(super) fn search(st: &State, p: &Pal, width: Option<f32>, height: f32) -> El
         .border(0.5, p.border)
 }
 
-/// The project whose wiki shows, as a menu of the open projects.
+/// The project whose wiki shows, as a menu of the projects.
 pub(super) fn project_menu(s: &App, p: &Pal) -> El {
     let anchor = "wiki-project";
     let open = s.popup().open_at(anchor);
     let current = super::project_id(s);
-    let name = s.projects.iter().find(|project| Some(&project.id) == current.as_ref()).map_or_else(String::new, |project| super::wiki_name(s, project));
+    let name = offered_projects(s).iter().find(|project| Some(project.id) == current.as_deref()).map_or_else(String::new, |project| project.name.to_owned());
     row()
         .key(anchor)
         .role("button")
@@ -178,8 +179,8 @@ pub(super) fn project_menu(s: &App, p: &Pal) -> El {
         .min_w(0.0)
         .menu_button(anchor, move |s: &mut App, tx: &mut Tx| {
             let current = super::project_id(s).unwrap_or_default();
-            let menu = s.used_projects().into_iter().fold(Menu::new(t!("wiki.project")).align(Align::Start).gap(4.0), |menu, project| {
-                menu.item(Item::new(project.id.clone(), super::wiki_name(s, project)).checked(project.id == current))
+            let menu = offered_projects(s).into_iter().fold(Menu::new(t!("wiki.project")).align(Align::Start).gap(4.0), |menu, project| {
+                menu.item(Item::new(project.id.to_owned(), project.name.to_owned()).checked(project.id == current))
             });
             popup::open(s, menu, anchor, tx, |s: &mut App, picked, tx| {
                 if let Some(id) = picked {

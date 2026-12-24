@@ -6,7 +6,6 @@ import { Bus } from "@opencode/core/bus"
 import { Credential } from "@opencode/core/credential"
 import { Database } from "@opencode/core/database/database"
 import { KV } from "@opencode/core/kv"
-import { ProjectID } from "@opencode/schema/project-id"
 import { SessionID } from "@opencode/schema/session-id"
 import { LayerNode } from "@opencode/util/effect/layer-node"
 import { LayerNodePlatform } from "@opencode/util/effect/app-node-platform"
@@ -19,7 +18,7 @@ import { WikiCurate } from "../src/wiki/curate.js"
 import { instruction } from "../src/tool/plugin/wiki.js"
 import { testEffect } from "./lib/effect"
 
-const project = ProjectID.make("prj_wiki")
+const project = Wiki.Owner.make("prj_wiki")
 const now = DateTime.makeUnsafe(0)
 
 const page = (slug: string, title: string, summary: string, content: string, version = 1): Wiki.Page => ({
@@ -223,7 +222,7 @@ describe("Wiki service", () => {
       rationale: "Durable.",
     }) as const
 
-  const OTHER = ProjectID.make("prj_wiki_scan")
+  const OTHER = Wiki.Owner.make("prj_wiki_scan")
   it.effect("limits a Session to 3 proposals, and a scan to 15", () =>
     Effect.gen(function* () {
       const wiki = yield* Wiki.Service
@@ -309,7 +308,7 @@ describe("Wiki versions", () => {
       expect(yield* wiki.deleted(project)).toEqual([])
       expect((yield* wiki.search(project, "locks"))[0]!.slug).toBe("locks")
 
-      const other = yield* wiki.restore(ProjectID.make("prj_other"), versions[0]!.id).pipe(Effect.flip)
+      const other = yield* wiki.restore(Wiki.Owner.make("prj_other"), versions[0]!.id).pipe(Effect.flip)
       expect(other._tag).toBe("Wiki.NotFoundError")
     }),
   )
@@ -323,6 +322,39 @@ describe("Wiki versions", () => {
       const [deleted] = yield* wiki.deleted(project)
       expect((yield* wiki.restore(project, deleted!.id).pipe(Effect.flip)).message).toContain("already exists")
       expect((yield* wiki.get(project, "taken")).content).toBe("new")
+    }),
+  )
+
+  it.effect("moves a wiki whole into another, numbering a slug that is taken there", () =>
+    Effect.gen(function* () {
+      const wiki = yield* Wiki.Service
+      const [api, shop] = [Wiki.Owner.make("api"), Wiki.Owner.make("rpj_shop")]
+      yield* wiki.create(shop, { title: "Deploy", summary: "S.", content: "shop" })
+      yield* wiki.create(api, { title: "Deploy", summary: "S.", content: "api one" })
+      yield* wiki.update(api, "deploy", { content: "api two", baseVersion: 1 })
+      yield* wiki.create(api, { title: "Gone", summary: "S.", content: "gone" })
+      yield* wiki.remove(api, "gone")
+      const { proposal } = yield* wiki.propose(api, {
+        kind: "update",
+        slug: "deploy",
+        content: "api three",
+        baseVersion: 2,
+        rationale: "Durable.",
+      })
+      // Both are read before, so the move has to drop what was cached.
+      expect([yield* wiki.count(api), yield* wiki.count(shop)]).toEqual([1, 1])
+      expect(yield* wiki.search(shop, "api")).toEqual([])
+
+      yield* wiki.move(api, shop)
+      expect([yield* wiki.count(api), yield* wiki.count(shop)]).toEqual([0, 2])
+      expect((yield* wiki.get(shop, "deploy")).content).toBe("shop")
+      expect((yield* wiki.get(shop, "deploy-2")).content).toBe("api two")
+      expect((yield* wiki.search(shop, "api")).map((hit) => hit.slug)).toEqual(["deploy-2"])
+      expect((yield* wiki.versions(shop, "deploy-2")).map((version) => version.content)).toEqual(["api one"])
+      expect((yield* wiki.deleted(shop)).map((version) => version.slug)).toEqual(["gone"])
+      expect(yield* wiki.proposals(api)).toEqual([])
+      yield* wiki.accept(shop, proposal.id)
+      expect((yield* wiki.get(shop, "deploy-2")).content).toBe("api three")
     }),
   )
 

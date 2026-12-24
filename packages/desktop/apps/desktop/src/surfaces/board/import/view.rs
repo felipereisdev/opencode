@@ -2,7 +2,7 @@
 //! the import's progress and whatever could not be imported.
 
 use opencode_i18n::t;
-use opencode_kit::model::{TaskHost, TaskInfo, TaskIssue};
+use opencode_kit::model::{TaskInfo, TaskIssue};
 use opencode_ui::dialog::TITLE;
 use opencode_ui::focus::FocusExt as _;
 use opencode_ui::palette::{Pal, kit};
@@ -195,10 +195,10 @@ fn project_menu(s: &App, p: &Pal, import: &Import) -> El {
     })
 }
 
-/// Where the issues come from, when the project has several repositories or a Jira project too.
+/// Where the issues come from, when the project has several repositories or a task provider too.
 fn origin_menu(s: &App, p: &Pal, import: &Import) -> Option<El> {
     let project = &import.project;
-    let tracker = project.tracker.as_ref().map(|to| (Origin::Tracker, format!("{} · {}", TaskHost::Jira.label(), to.project)));
+    let tracker = project.tracker.as_ref().map(|to| (Origin::Tracker, crate::surfaces::projects::view::tracker_line(s, to)));
     let origins: Vec<(Origin, String)> =
         tracker.into_iter().chain(project.repositories.iter().map(|repository| (Origin::Repository(repository.directory.clone()), repository.name.clone()))).collect();
     if origins.len() < 2 {

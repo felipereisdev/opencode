@@ -1,4 +1,3 @@
-import { ProjectID } from "@opencode/schema/project-id"
 import { PositiveInt } from "@opencode/schema/schema"
 import { Wiki } from "@opencode/schema/wiki"
 import { Schema } from "effect"
@@ -7,10 +6,11 @@ import { InvalidRequestError, WikiNotFoundError } from "../errors.js"
 
 const EXPERIMENTAL = "Experimental: may change without compatibility guarantees."
 const errors = [WikiNotFoundError, InvalidRequestError] as const
-const project = { projectID: ProjectID }
-const page = { projectID: ProjectID, slug: Schema.String }
-const proposal = { projectID: ProjectID, proposalID: Wiki.ProposalID }
-const version = { projectID: ProjectID, versionID: Wiki.VersionID }
+/** The project's registered ID, or the ID of one of its repositories: both reach the same wiki. */
+const project = { projectID: Wiki.Owner }
+const page = { projectID: Wiki.Owner, slug: Schema.String }
+const proposal = { projectID: Wiki.Owner, proposalID: Wiki.ProposalID }
+const version = { projectID: Wiki.Owner, versionID: Wiki.VersionID }
 const annotations = (identifier: string, summary: string, description: string) =>
   OpenApi.annotations({
     identifier: `experimental.wiki.${identifier}`,
@@ -185,7 +185,7 @@ export const WikiEndpoints = [
     annotations(
       "scan.start",
       "Scan the project",
-      "Have a read-only agent read the whole project in the background and propose the pages its wiki lacks. One scan runs at a time per project.",
+      "Have a read-only agent read every repository of the project in the background and propose the pages its wiki lacks. One scan runs at a time per project.",
     ),
   ),
 ] as const

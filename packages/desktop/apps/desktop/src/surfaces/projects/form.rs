@@ -1,5 +1,5 @@
 //! The project form, new or saved: its name, what it is, and its repositories, each with the branch
-//! tasks start from and the GitHub or GitLab repository behind it, and the Jira project its issues are
+//! tasks start from and the GitHub or GitLab repository behind it, and the task provider its issues are
 //! in. One explicit machine (`step(&mut Form, Event) -> Effects`); [`super::dialog`] draws it.
 
 use opencode_kit::model::{ProjectRepository, RegisteredProject, RegisteredRepository, RepositoryInspection};
@@ -57,12 +57,12 @@ pub enum Source {
     Chosen { connection: String, project: Box<TextEdit> },
 }
 
-/// The Jira project whose issues can be imported.
+/// The task provider whose issues can be imported, besides those of the repositories.
 #[derive(Default)]
 pub enum Tracker {
     #[default]
     None,
-    /// The one the person writes, by its key or address, on a saved Jira connection.
+    /// The repository or project the person writes, on a saved connection of any provider.
     Linked { connection: String, project: Box<TextEdit> },
 }
 
@@ -91,9 +91,10 @@ pub enum Event {
     /// Writes another repository, on host `connection` when none is written yet.
     ChooseSource { key: u64, connection: String },
     UseOrigin(u64),
-    /// Links a Jira project on `connection`, or moves the one being written there.
-    LinkTracker(String),
-    UnlinkTracker,
+    /// Another provider was picked, by one of its connections; `None` goes back to the repositories alone.
+    PickTracker(Option<String>),
+    /// Another account of the same provider.
+    PickTrackerAccount(String),
     Submit,
     Saved(Result<(), String>),
     Close,
@@ -202,7 +203,7 @@ impl Form {
         }
     }
 
-    /// The field where the Jira project is written.
+    /// The field where the task provider's repository or project is written.
     pub fn tracker_mut(&mut self) -> &mut TextEdit {
         match &mut self.tracker {
             Tracker::Linked { project, .. } => project,
@@ -274,15 +275,15 @@ pub fn step(form: &mut Form, event: Event) -> Vec<Effect> {
             }
             Vec::new()
         }
-        Event::LinkTracker(to) => {
-            match &mut form.tracker {
-                Tracker::Linked { connection, .. } => *connection = to,
-                Tracker::None => form.tracker = Tracker::Linked { connection: to, project: Box::default() },
-            }
+        // One provider's project says nothing to another.
+        Event::PickTracker(to) => {
+            form.tracker = to.map_or(Tracker::None, |connection| Tracker::Linked { connection, project: Box::default() });
             Vec::new()
         }
-        Event::UnlinkTracker => {
-            form.tracker = Tracker::None;
+        Event::PickTrackerAccount(to) => {
+            if let Tracker::Linked { connection, .. } = &mut form.tracker {
+                *connection = to;
+            }
             Vec::new()
         }
         Event::Submit => {

@@ -408,11 +408,11 @@ export const ProjectRepository = Schema.Struct({
 }).annotate({ identifier: "Task.ProjectRepository" })
 export interface ProjectRepository extends Schema.Schema.Type<typeof ProjectRepository> {}
 
-/** The Jira project a registered project's issues are imported from. */
+/** Where a registered project's issues are kept, besides its repositories: a repository on a forge, or a Jira project. */
 export const ProjectTracker = Schema.Struct({
-  /** A saved Jira connection. */
+  /** A saved connection of any provider. */
   connectionID: GitHostConnectionID,
-  /** The Jira project's key, such as `ABC`. */
+  /** The repository's path on its host, such as `owner/repo`, or the Jira project's key, such as `ABC`. */
   project: Schema.String.check(Schema.isMinLength(1)),
 }).annotate({ identifier: "Task.ProjectTracker" })
 export interface ProjectTracker extends Schema.Schema.Type<typeof ProjectTracker> {}
@@ -480,7 +480,7 @@ export const IssueImportInput = Schema.Struct({
     description: "A directory inside the repository whose issue is imported.",
   }),
   tracker: Schema.Boolean.pipe(optional).annotate({
-    description: "Import from the registered project's Jira project instead of the repository.",
+    description: "Import from the registered project's task provider instead of the repository.",
   }),
   number: NonNegativeInt,
 }).annotate({ identifier: "Task.IssueImportInput" })

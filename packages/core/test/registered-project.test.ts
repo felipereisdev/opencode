@@ -10,11 +10,12 @@ import { Watcher } from "../src/filesystem/watcher.js"
 import { ModelsDev } from "../src/models-dev.js"
 import { RegisteredProject } from "../src/registered-project.js"
 import { Task } from "../src/task.js"
+import { Wiki } from "../src/wiki.js"
 import { git, initGit } from "./fixture/git.js"
 import { tmpdirScoped } from "./fixture/tmpdir.js"
 import { it } from "./lib/effect.js"
 
-const layer = AppNodeBuilder.build(LayerNode.group([Task.node, RegisteredProject.node]), [
+const layer = AppNodeBuilder.build(LayerNode.group([Task.node, RegisteredProject.node, Wiki.node]), [
   Database.node.replace(Database.configured({ path: ":memory:" })),
   ModelsDev.node.replace(ModelsDev.configured({ fetch: false })),
   Watcher.node.replace(Watcher.configured({ enabled: false })),
@@ -92,6 +93,42 @@ it.live("tasks to do follow their project, and stay when it leaves the register"
       const after = yield* tasks.get(before.id)
       expect(after.project).toBeUndefined()
       expect(after.repositories.length).toBe(2)
+    }).pipe(Effect.provide(layer))
+  }),
+)
+
+it.live("a project's wiki takes its repositories' pages, and its first repository keeps it afterwards", () =>
+  Effect.gen(function* () {
+    const tmp = yield* tmpdirScoped()
+    const api = yield* repositoryAt(tmp.path, "api")
+    const web = yield* repositoryAt(tmp.path, "web")
+    yield* Effect.gen(function* () {
+      const registry = yield* RegisteredProject.Service
+      const wiki = yield* Wiki.Service
+      const ids = {
+        api: (yield* registry.inspect(api)).projectID,
+        web: (yield* registry.inspect(web)).projectID,
+      }
+      const write = (id: string, title: string) =>
+        wiki.create(Wiki.Owner.make(id), { title, summary: "S.", content: title })
+      const slugs = (id: string) =>
+        Effect.map(wiki.list(Wiki.Owner.make(id)), (pages) => pages.map((page) => page.slug))
+      yield* write(ids.api, "Api locks")
+      yield* write(ids.web, "Web cache")
+
+      expect(yield* registry.wiki(ids.api)).toBe(Wiki.Owner.make(ids.api))
+      const project = yield* registry.create({ name: "Shop", repositories: [{ directory: api }] })
+      expect(yield* slugs(project.id)).toEqual(["api-locks"])
+      yield* registry.update(project.id, { repositories: [{ directory: api }, { directory: web }] })
+      expect(yield* slugs(project.id)).toEqual(["api-locks", "web-cache"])
+      expect([yield* registry.wiki(ids.api), yield* registry.wiki(ids.web), yield* registry.wiki(project.id)]).toEqual(
+        Array.from({ length: 3 }, () => Wiki.Owner.make(project.id)),
+      )
+
+      yield* registry.remove(project.id)
+      expect(yield* slugs(ids.api)).toEqual(["api-locks", "web-cache"])
+      const again = yield* registry.create({ name: "Shop", repositories: [{ directory: web }, { directory: api }] })
+      expect(yield* slugs(again.id)).toEqual(["api-locks", "web-cache"])
     }).pipe(Effect.provide(layer))
   }),
 )

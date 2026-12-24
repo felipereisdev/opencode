@@ -2,7 +2,7 @@
 //! tasks start from. A project opens its form; removing one asks first.
 
 use opencode_i18n::t;
-use opencode_kit::model::{GitHostConnection, RegisteredProject, RegisteredRepository};
+use opencode_kit::model::{GitHostConnection, ProjectRepository, RegisteredProject, RegisteredRepository};
 use opencode_ui::focus::FocusExt as _;
 use opencode_ui::palette::{Pal, kit};
 use opencode_ui::widgets::button;
@@ -176,6 +176,12 @@ fn repository_line(p: &Pal, repository: &RegisteredRepository, hosts: &[GitHostC
         .child(folder.truncate().grow(1.0).shrink().min_w(0.0))
         .children(source.map(|source| source.truncate().max_w(260.0)))
         .child(branch.max_w(220.0))
+}
+
+/// Where issues are kept, by its provider, such as `Jira · ABC`.
+pub(in crate::surfaces) fn tracker_line(s: &App, to: &ProjectRepository) -> String {
+    let account = hosts(s).iter().find(|host| host.id == to.connection_id);
+    account.map_or_else(|| to.project.clone(), |account| format!("{} · {}", account.provider.label(), to.project))
 }
 
 /// A repository on its host, such as `GitHub · acme/app`.

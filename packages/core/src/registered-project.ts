@@ -9,7 +9,7 @@ import type { LayerNode } from "@opencode/util/effect/layer-node"
 import { FSUtil } from "@opencode/util/fs-util"
 import { Global } from "@opencode/util/global"
 import { AppProcess } from "@opencode/util/process"
-import type { ProjectID } from "@opencode/schema/project-id"
+import { ProjectID } from "@opencode/schema/project-id"
 import type { Task } from "@opencode/schema/task"
 import {
   type CreateInput,
@@ -30,6 +30,7 @@ import { RegisteredProjectTable } from "./registered-project/sql.js"
 import { AbsolutePath } from "./schema.js"
 import { type StoredRepository, TaskTable } from "./task/sql.js"
 import { Slug } from "./util/slug.js"
+import { Wiki } from "./wiki.js"
 
 export { ID }
 export type { CreateInput, Info, Inspection, Models, ModelsInput, Repository, RepositoryInput, UpdateInput }
@@ -57,10 +58,15 @@ export interface Interface {
   readonly containing: (projectID: ProjectID) => Effect.Effect<Info | undefined>
   /** The projects of several repositories that have this one, the first registered first. */
   readonly spanning: (projectID: ProjectID) => Effect.Effect<ReadonlyArray<Info>>
+  /**
+   * Whose wiki the Sessions of a repository use: the registered project's that has it, else its own. A registered
+   * project's ID gives that project.
+   */
+  readonly wiki: (projectID: string) => Effect.Effect<Wiki.Owner>
   readonly create: (input: CreateInput) => Effect.Effect<Info, InvalidError>
   /** Tasks that have not started follow the project's repositories; those that have keep the ones they started with. */
   readonly update: (id: ID, input: UpdateInput) => Effect.Effect<Info, NotFoundError | InvalidError>
-  /** Takes the project off the register. Its folders, Sessions and tasks stay. */
+  /** Takes the project off the register. Its folders, Sessions and tasks stay; its first repository keeps its wiki. */
   readonly remove: (id: ID) => Effect.Effect<void, NotFoundError>
   /**
    * Creates the folder of a Session that must leave the registered checkouts alone. It starts empty: the agent adds a
@@ -124,6 +130,7 @@ const layer = Layer.effect(
     const processes = yield* AppProcess.Service
     const gitHost = yield* GitHost.Service
     const global = yield* Global.Service
+    const wikis = yield* Wiki.Service
     const writes = yield* Semaphore.make(1)
 
     const list = db
@@ -238,7 +245,7 @@ const layer = Layer.effect(
       return resolved.map((entry, index): Repository => ({ ...entry, name: names[index] ?? entry.directory }))
     })
 
-    /** Checks a Jira project against its site, taking its key from whatever address was written. */
+    /** Checks where the issues are against its provider, taking the path or key from whatever address was written. */
     const resolveTracker = (tracker: Task.ProjectTracker) =>
       gitHost.tracker(tracker.connectionID, tracker.project).pipe(
         Effect.tap((target) => gitHost.issues(target, {})),
@@ -291,6 +298,35 @@ const layer = Layer.effect(
       }
     })
 
+    const having = (projectID: ProjectID) =>
+      Effect.map(list, (all) =>
+        all
+          .filter((project) => project.repositories.some((entry) => entry.projectID === projectID))
+          .toSorted((a, b) => a.time.created.epochMilliseconds - b.time.created.epochMilliseconds),
+      )
+
+    const containing = (projectID: ProjectID) => Effect.map(having(projectID), (projects) => projects[0])
+
+    const spanning = (projectID: ProjectID) =>
+      Effect.map(having(projectID), (projects) => projects.filter((project) => project.repositories.length > 1))
+
+    const wiki = Effect.fn("RegisteredProject.wiki")(function* (projectID: string) {
+      if (Schema.is(ID)(projectID)) return Wiki.Owner.make(projectID)
+      const project = yield* containing(ProjectID.make(projectID))
+      return Wiki.Owner.make(project?.id ?? projectID)
+    })
+
+    /** A project's wiki takes what its repositories learned while they were in no project. */
+    const adoptWikis = (project: Info) =>
+      Effect.forEach(
+        project.repositories,
+        (repository) =>
+          Effect.flatMap(wiki(repository.projectID), (owner) =>
+            wikis.move(Wiki.Owner.make(repository.projectID), owner),
+          ),
+        { discard: true },
+      )
+
     const create = Effect.fn("RegisteredProject.create")(function* (input: CreateInput) {
       return yield* writes.withPermit(
         Effect.gen(function* () {
@@ -311,6 +347,7 @@ const layer = Layer.effect(
             .pipe(Effect.orDie)
           const project = yield* get(id).pipe(Effect.orDie)
           yield* syncTasks(project)
+          yield* adoptWikis(project)
           return project
         }),
       )
@@ -328,7 +365,7 @@ const layer = Layer.effect(
           const same =
             input.tracker?.connectionID === current.tracker?.connectionID &&
             input.tracker?.project === current.tracker?.project
-          // One nobody changed stays as it is, even while Jira does not answer.
+          // One nobody changed stays as it is, even while its provider does not answer.
           const tracker = input.tracker && !same ? yield* resolveTracker(input.tracker) : input.tracker
           yield* db
             .update(RegisteredProjectTable)
@@ -344,14 +381,17 @@ const layer = Layer.effect(
             .run()
             .pipe(Effect.orDie)
           const project = yield* get(id)
-          if (repositories) yield* syncTasks(project)
+          if (repositories) {
+            yield* syncTasks(project)
+            yield* adoptWikis(project)
+          }
           return project
         }),
       )
     })
 
     const remove = Effect.fn("RegisteredProject.remove")(function* (id: ID) {
-      yield* get(id)
+      const project = yield* get(id)
       yield* db
         .update(TaskTable)
         .set({ registered_project_id: null })
@@ -359,6 +399,9 @@ const layer = Layer.effect(
         .run()
         .pipe(Effect.orDie)
       yield* db.delete(RegisteredProjectTable).where(eq(RegisteredProjectTable.id, id)).run().pipe(Effect.orDie)
+      // Registering that repository again brings the wiki back.
+      const heir = project.repositories[0]
+      if (heir) yield* wikis.move(Wiki.Owner.make(id), yield* wiki(heir.projectID))
     })
 
     const folder = Effect.fn("RegisteredProject.folder")(function* (id: ID) {
@@ -384,24 +427,12 @@ const layer = Layer.effect(
       return yield* new InvalidError({ reason: `Could not name a folder in ${parent}` })
     })
 
-    const having = (projectID: ProjectID) =>
-      Effect.map(list, (all) =>
-        all
-          .filter((project) => project.repositories.some((entry) => entry.projectID === projectID))
-          .toSorted((a, b) => a.time.created.epochMilliseconds - b.time.created.epochMilliseconds),
-      )
-
-    const containing = (projectID: ProjectID) => Effect.map(having(projectID), (projects) => projects[0])
-
-    const spanning = (projectID: ProjectID) =>
-      Effect.map(having(projectID), (projects) => projects.filter((project) => project.repositories.length > 1))
-
-    return Service.of({ list, get, containing, spanning, create, update, remove, folder, inspect })
+    return Service.of({ list, get, containing, spanning, wiki, create, update, remove, folder, inspect })
   }),
 )
 
 export const node: LayerNode.Provider<Service, never, typeof Node.tags.values.global> = makeGlobalNode({
   service: Service,
   layer,
-  deps: [Database.node, FSUtil.node, Project.node, AppProcess.node, GitHost.node, Global.node],
+  deps: [Database.node, FSUtil.node, Project.node, AppProcess.node, GitHost.node, Global.node, Wiki.node],
 })

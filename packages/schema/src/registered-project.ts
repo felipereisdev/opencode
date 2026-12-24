@@ -47,7 +47,7 @@ export const Info = Schema.Struct({
   /** What the project is, for the agents that work on its tasks. */
   description: Schema.String.pipe(optional),
   repositories: Schema.Array(Repository),
-  /** The Jira project its issues are imported from, besides those of its repositories. */
+  /** Its task provider: where its issues are imported from, besides its repositories. */
   tracker: Task.ProjectTracker.pipe(optional),
   models: Models,
   time: Schema.Struct({ created: DateTimeUtcFromMillis, updated: DateTimeUtcFromMillis }),
@@ -68,7 +68,7 @@ export const CreateInput = Schema.Struct({
   name: Schema.String.pipe(optional),
   description: Schema.String.pipe(optional),
   repositories: Schema.Array(RepositoryInput).check(Schema.isMinLength(1)),
-  /** Checked against Jira before saving. */
+  /** Checked against its provider before saving. */
   tracker: Task.ProjectTracker.pipe(optional),
 }).annotate({ identifier: "RegisteredProject.CreateInput" })
 export interface CreateInput extends Schema.Schema.Type<typeof CreateInput> {}
@@ -90,7 +90,7 @@ export const UpdateInput = Schema.Struct({
   description: Schema.String.pipe(optional),
   /** Replaces the list, in order. */
   repositories: Schema.Array(RepositoryInput).check(Schema.isMinLength(1)).pipe(optional),
-  /** Checked against Jira before saving. Absent keeps the saved one; null removes it. */
+  /** Checked against its provider before saving. Absent keeps the saved one; null removes it. */
   tracker: Schema.NullOr(Task.ProjectTracker).pipe(optional),
   models: ModelsInput.pipe(optional),
 }).annotate({ identifier: "RegisteredProject.UpdateInput" })

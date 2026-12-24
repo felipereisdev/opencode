@@ -242,6 +242,7 @@ const makeFakeWiki = () =>
   ({
     proposals: () => Effect.succeed([]),
     proposedBy: () => Effect.succeed([]),
+    move: () => Effect.void,
   }) as unknown as Wiki.Interface
 
 const makeTestWorktrees = (worktreesRoot: string) =>

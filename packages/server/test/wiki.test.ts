@@ -78,3 +78,40 @@ it.live("serves the project wiki: pages, search, edits with a base version and p
     expect(unknown.body.message).toContain("Project not found")
   }),
 )
+
+it.live("a registered project's wiki answers under the ID of any of its repositories", () =>
+  Effect.gen(function* () {
+    const dir = (yield* tmpdirScoped("opencode-wiki-project-")).path
+    const folders = ["global", "api", "web"].map((name) => path.join(dir, name))
+    yield* Effect.promise(() => Promise.all(folders.map((folder) => fs.mkdir(folder, { recursive: true }))))
+    const handler = yield* ServerFetch.make({
+      app: { version: "test" },
+      database: { path: path.join(dir, "opencode.db") },
+      config: { directory: folders[0], project: true, claude: false },
+      models: { fetch: false },
+      fs: { filewatcher: false },
+    })
+    const call = (method: string, route: string, body?: unknown) =>
+      Effect.promise(async () => {
+        const response = await handler(
+          new Request(`http://opencode.local/api/experimental/${route}`, {
+            method,
+            headers: body === undefined ? {} : { "content-type": "application/json" },
+            body: body === undefined ? undefined : JSON.stringify(body),
+          }),
+        )
+        return (await response.json()).data
+      })
+
+    const project = yield* call("POST", "registered-project", {
+      name: "Shop",
+      repositories: folders.slice(1).map((directory) => ({ directory })),
+    })
+    const [api, web] = project.repositories.map((entry: { projectID: string }) => entry.projectID)
+    expect(api).not.toBe(web)
+    const page = { title: "Deploy order", summary: "API first.", content: "The API goes before web." }
+    expect(yield* call("POST", `wiki/${web}/page`, page)).toMatchObject({ projectID: project.id })
+    for (const id of [api, web, project.id])
+      expect(yield* call("GET", `wiki/${id}/page`)).toMatchObject([{ slug: "deploy-order", projectID: project.id }])
+  }),
+)

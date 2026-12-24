@@ -152,6 +152,9 @@ pub enum TaskHost {
 }
 
 impl TaskHost {
+    /// Every provider a connection can be of, in the order menus list them.
+    pub const ALL: [Self; 3] = [Self::GitHub, Self::GitLab, Self::Jira];
+
     pub fn parse(s: &str) -> Self {
         match s {
             "gitlab" => Self::GitLab,

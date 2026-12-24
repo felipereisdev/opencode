@@ -32,6 +32,15 @@ export const slugify = (title: string) =>
     .slice(0, SLUG_MAX)
     .replace(/^-+|-+$/g, "")
 
+/** `slug` with the first number that makes it none of `used`: `deploy` gives `deploy-2`. */
+export const freeSlug = (slug: string, used: ReadonlySet<string>) => {
+  const numbered = Array.from({ length: used.size + 1 }, (_, index) => {
+    const suffix = `-${index + 2}`
+    return slug.slice(0, SLUG_MAX - suffix.length).replace(/-+$/, "") + suffix
+  })
+  return numbered.find((entry) => !used.has(entry)) ?? slug
+}
+
 /** Why `slug` is not a valid slug, or undefined. */
 export const slugError = (slug: string) => {
   if (slug.length === 0 || slug.length > SLUG_MAX) return `The slug must have 1 to ${SLUG_MAX} characters`

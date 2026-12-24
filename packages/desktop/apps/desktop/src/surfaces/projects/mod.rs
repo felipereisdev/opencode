@@ -107,7 +107,7 @@ pub struct Choice {
     pub id: Option<String>,
     pub name: String,
     pub repositories: Vec<RegisteredRepository>,
-    /// The Jira project linked to it.
+    /// Its task provider.
     pub tracker: Option<ProjectRepository>,
 }
 

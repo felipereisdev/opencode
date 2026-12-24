@@ -13287,10 +13287,12 @@ pub struct ExperimentalWikiSettingsUpdateInput {
 /// Output of `Client::experimental_wiki_settings_update`.
 pub type ExperimentalWikiSettingsUpdateOutput = WikiSettings;
 
+string_type!(WikiOwner, "`Wiki.Owner`");
+
 /// Input of `Client::experimental_wiki_page_list`.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ExperimentalWikiPageListInput {
-    pub project_id: ProjectID,
+    pub project_id: WikiOwner,
 }
 
 string_type!(WikiPageID, "`Wiki.PageID`");
@@ -13299,7 +13301,7 @@ string_type!(WikiPageID, "`Wiki.PageID`");
 pub struct WikiPageSummary {
     pub id: WikiPageID,
     #[serde(rename = "projectID")]
-    pub project_id: ProjectID,
+    pub project_id: WikiOwner,
     pub slug: String,
     pub title: String,
     pub summary: String,
@@ -13313,7 +13315,7 @@ pub type ExperimentalWikiPageListOutput = Vec<WikiPageSummary>;
 /// Input of `Client::experimental_wiki_search`.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ExperimentalWikiSearchInput {
-    pub project_id: ProjectID,
+    pub project_id: WikiOwner,
     pub query: String,
     pub limit: Option<i64>,
 }
@@ -13335,7 +13337,7 @@ pub type ExperimentalWikiSearchOutput = Vec<WikiSearchHit>;
 /// Input of `Client::experimental_wiki_page_get`.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ExperimentalWikiPageGetInput {
-    pub project_id: ProjectID,
+    pub project_id: WikiOwner,
     pub slug: String,
 }
 
@@ -13343,7 +13345,7 @@ pub struct ExperimentalWikiPageGetInput {
 pub struct WikiPage {
     pub id: WikiPageID,
     #[serde(rename = "projectID")]
-    pub project_id: ProjectID,
+    pub project_id: WikiOwner,
     pub slug: String,
     pub title: String,
     pub summary: String,
@@ -13358,7 +13360,7 @@ pub type ExperimentalWikiPageGetOutput = WikiPage;
 /// Input of `Client::experimental_wiki_page_create`.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ExperimentalWikiPageCreateInput {
-    pub project_id: ProjectID,
+    pub project_id: WikiOwner,
     pub slug: Option<String>,
     pub title: String,
     pub summary: String,
@@ -13371,7 +13373,7 @@ pub type ExperimentalWikiPageCreateOutput = WikiPage;
 /// Input of `Client::experimental_wiki_page_update`.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ExperimentalWikiPageUpdateInput {
-    pub project_id: ProjectID,
+    pub project_id: WikiOwner,
     pub slug: String,
     pub title: Option<String>,
     pub summary: Option<String>,
@@ -13385,14 +13387,14 @@ pub type ExperimentalWikiPageUpdateOutput = WikiPage;
 /// Input of `Client::experimental_wiki_page_delete`.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ExperimentalWikiPageDeleteInput {
-    pub project_id: ProjectID,
+    pub project_id: WikiOwner,
     pub slug: String,
 }
 
 /// Input of `Client::experimental_wiki_version_list`.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ExperimentalWikiVersionListInput {
-    pub project_id: ProjectID,
+    pub project_id: WikiOwner,
     pub slug: String,
 }
 
@@ -13408,7 +13410,7 @@ pub struct WikiVersionTime {
 pub struct WikiVersion {
     pub id: WikiVersionID,
     #[serde(rename = "projectID")]
-    pub project_id: ProjectID,
+    pub project_id: WikiOwner,
     #[serde(rename = "pageID")]
     pub page_id: WikiPageID,
     pub slug: String,
@@ -13425,7 +13427,7 @@ pub type ExperimentalWikiVersionListOutput = Vec<WikiVersion>;
 /// Input of `Client::experimental_wiki_version_deleted`.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ExperimentalWikiVersionDeletedInput {
-    pub project_id: ProjectID,
+    pub project_id: WikiOwner,
 }
 
 /// Output of `Client::experimental_wiki_version_deleted`.
@@ -13434,7 +13436,7 @@ pub type ExperimentalWikiVersionDeletedOutput = Vec<WikiVersion>;
 /// Input of `Client::experimental_wiki_version_restore`.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ExperimentalWikiVersionRestoreInput {
-    pub project_id: ProjectID,
+    pub project_id: WikiOwner,
     pub version_id: WikiVersionID,
 }
 
@@ -13453,7 +13455,7 @@ WikiProposalStatus {
 /// Input of `Client::experimental_wiki_proposal_list`.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ExperimentalWikiProposalListInput {
-    pub project_id: ProjectID,
+    pub project_id: WikiOwner,
     pub status: Option<WikiProposalStatus>,
 }
 
@@ -13494,7 +13496,7 @@ pub struct WikiDecision {
 pub struct WikiProposal {
     pub id: WikiProposalID,
     #[serde(rename = "projectID")]
-    pub project_id: ProjectID,
+    pub project_id: WikiOwner,
     pub kind: WikiProposalKind,
     #[serde(rename = "pageID", default, skip_serializing_if = "Option::is_none")]
     pub page_id: Option<WikiPageID>,
@@ -13522,7 +13524,7 @@ pub type ExperimentalWikiProposalListOutput = Vec<WikiProposal>;
 /// Input of `Client::experimental_wiki_proposal_accept`.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ExperimentalWikiProposalAcceptInput {
-    pub project_id: ProjectID,
+    pub project_id: WikiOwner,
     pub proposal_id: WikiProposalID,
 }
 
@@ -13532,7 +13534,7 @@ pub type ExperimentalWikiProposalAcceptOutput = WikiProposal;
 /// Input of `Client::experimental_wiki_proposal_reject`.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ExperimentalWikiProposalRejectInput {
-    pub project_id: ProjectID,
+    pub project_id: WikiOwner,
     pub proposal_id: WikiProposalID,
     pub reason: Option<String>,
 }
@@ -13543,7 +13545,7 @@ pub type ExperimentalWikiProposalRejectOutput = WikiProposal;
 /// Input of `Client::experimental_wiki_scan_get`.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ExperimentalWikiScanGetInput {
-    pub project_id: ProjectID,
+    pub project_id: WikiOwner,
 }
 
 literal_enum! {
@@ -13582,7 +13584,7 @@ pub type ExperimentalWikiScanGetOutput = Option<WikiScan>;
 /// Input of `Client::experimental_wiki_scan_start`.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ExperimentalWikiScanStartInput {
-    pub project_id: ProjectID,
+    pub project_id: WikiOwner,
 }
 
 /// Output of `Client::experimental_wiki_scan_start`.

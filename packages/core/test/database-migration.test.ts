@@ -33,6 +33,7 @@ import automationTimeout from "@opencode/core/database/migration/20261210063519_
 import sessionAssetMigration from "@opencode/core/database/migration/20261211112203_session_asset"
 import registeredProjectMigration from "@opencode/core/database/migration/20261223234133_registered_project"
 import taskRepositoriesMigration from "@opencode/core/database/migration/20261223234135_task_repositories"
+import wikiRegisteredProjectMigration from "@opencode/core/database/migration/20261224170000_wiki_registered_project"
 import { Global } from "@opencode/util/global"
 
 const run = <A, E>(
@@ -303,6 +304,43 @@ describe("DatabaseMigration", () => {
         expect(yield* db.all(sql`SELECT id FROM migration ORDER BY time_completed, id`)).toEqual([
           { id: "first" },
           { id: "second" },
+        ])
+      }),
+    )
+  })
+
+  test("gives a registered project the wikis of its repositories, and leaves the others", async () => {
+    await run(
+      Effect.gen(function* () {
+        const db = yield* makeDb
+        yield* db.run(sql`CREATE TABLE registered_project (id text, repositories text, time_created integer)`)
+        yield* db.run(sql`CREATE TABLE wiki_page (id text PRIMARY KEY, project_id text, slug text)`)
+        yield* db.run(sql`CREATE TABLE wiki_version (page_id text, project_id text, slug text)`)
+        yield* db.run(sql`CREATE TABLE wiki_proposal (page_id text, project_id text, slug text)`)
+        const repositories = (...ids: ReadonlyArray<string>) => JSON.stringify(ids.map((projectID) => ({ projectID })))
+        yield* db.run(sql`INSERT INTO registered_project VALUES
+          ('rpj_late', ${repositories("aaaaaaaaaa")}, 2),
+          ('rpj_shop', ${repositories("aaaaaaaaaa", "BBBBBBBBBB")}, 1)`)
+        yield* db.run(sql`INSERT INTO wiki_page VALUES
+          ('one', 'aaaaaaaaaa', 'deploy'), ('two', 'BBBBBBBBBB', 'deploy'),
+          ('three', 'cccccccccc', 'deploy')`)
+        yield* db.run(sql`INSERT INTO wiki_version VALUES ('two', 'BBBBBBBBBB', 'deploy'), ('gone', 'aaaaaaaaaa', 'old')`)
+        yield* db.run(sql`INSERT INTO wiki_proposal VALUES ('two', 'BBBBBBBBBB', 'deploy'), (NULL, 'aaaaaaaaaa', 'new')`)
+
+        yield* DatabaseMigration.applyOnly(db, [wikiRegisteredProjectMigration])
+
+        expect(yield* db.all(sql`SELECT * FROM wiki_page ORDER BY rowid`)).toEqual([
+          { id: "one", project_id: "rpj_shop", slug: "deploy" },
+          { id: "two", project_id: "rpj_shop", slug: "deploy-bbbbbbbb" },
+          { id: "three", project_id: "cccccccccc", slug: "deploy" },
+        ])
+        expect(yield* db.all(sql`SELECT * FROM wiki_version ORDER BY rowid`)).toEqual([
+          { page_id: "two", project_id: "rpj_shop", slug: "deploy-bbbbbbbb" },
+          { page_id: "gone", project_id: "rpj_shop", slug: "old" },
+        ])
+        expect(yield* db.all(sql`SELECT * FROM wiki_proposal ORDER BY rowid`)).toEqual([
+          { page_id: "two", project_id: "rpj_shop", slug: "deploy-bbbbbbbb" },
+          { page_id: null, project_id: "rpj_shop", slug: "new" },
         ])
       }),
     )

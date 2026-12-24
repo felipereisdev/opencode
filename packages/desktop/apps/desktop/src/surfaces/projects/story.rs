@@ -161,8 +161,8 @@ pub(in crate::surfaces) fn setup_edit(s: &mut App) {
     state(s).form = Some(Box::new(form));
 }
 
-/// A project with one repository and its Jira project.
-pub(in crate::surfaces) fn setup_jira(s: &mut App) {
+/// A project with one repository whose issues are in Jira.
+pub(in crate::surfaces) fn setup_tracker(s: &mut App) {
     setup_default(s);
     let mut project = state(s).projects[1].clone();
     project.tracker = Some(ProjectRepository { connection_id: "ghc_3".to_owned(), project: "DOCS".to_owned() });

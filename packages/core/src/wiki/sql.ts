@@ -1,5 +1,4 @@
 import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core"
-import type { ProjectID } from "@opencode/schema/project-id"
 import type { Wiki } from "@opencode/schema/wiki"
 import { Timestamps } from "../database/schema.sql.js"
 import type { SessionSchema } from "../session/schema.js"
@@ -8,7 +7,7 @@ export const WikiPageTable = sqliteTable(
   "wiki_page",
   {
     id: text().$type<Wiki.PageID>().primaryKey(),
-    project_id: text().$type<ProjectID>().notNull(),
+    project_id: text().$type<Wiki.Owner>().notNull(),
     slug: text().notNull(),
     title: text().notNull(),
     summary: text().notNull(),
@@ -24,7 +23,7 @@ export const WikiVersionTable = sqliteTable(
   "wiki_version",
   {
     id: text().$type<Wiki.VersionID>().primaryKey(),
-    project_id: text().$type<ProjectID>().notNull(),
+    project_id: text().$type<Wiki.Owner>().notNull(),
     page_id: text().$type<Wiki.PageID>().notNull(),
     slug: text().notNull(),
     title: text().notNull(),
@@ -44,7 +43,7 @@ export const WikiProposalTable = sqliteTable(
   "wiki_proposal",
   {
     id: text().$type<Wiki.ProposalID>().primaryKey(),
-    project_id: text().$type<ProjectID>().notNull(),
+    project_id: text().$type<Wiki.Owner>().notNull(),
     kind: text().$type<Wiki.ProposalKind>().notNull(),
     page_id: text().$type<Wiki.PageID>(),
     slug: text().notNull(),

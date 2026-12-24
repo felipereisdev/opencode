@@ -63,7 +63,7 @@ export const IssueListQuery = Schema.Struct({
     description: "`true` lists only issues assigned to the saved token's user.",
   }),
   tracker: Schema.Literals(["true", "false"]).pipe(Schema.optional).annotate({
-    description: "`true` lists the issues of the registered project's Jira project instead of the repository's.",
+    description: "`true` lists the issues of the registered project's task provider instead of the repository's.",
   }),
   page: Schema.NumberFromString.check(Schema.isInt(), Schema.isBetween({ minimum: 1, maximum: 100 }))
     .pipe(Schema.optional)
@@ -253,7 +253,7 @@ export const TaskEndpoints = [
     annotations(
       "issue.list",
       "List issues to import",
-      "List the open issues of the project's GitHub or GitLab repository, most recently updated first. The repository is the one chosen when it was registered, or its origin remote. With `tracker`, the issues of its Jira project.",
+      "List the open issues of the project's GitHub or GitLab repository, most recently updated first. The repository is the one chosen when it was registered, or its origin remote. With `tracker`, the issues of its task provider.",
     ),
   ),
   HttpApiEndpoint.post("task.issue.import", "/api/experimental/board/issue/import", {
