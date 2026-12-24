@@ -1043,8 +1043,14 @@ it.live("Task.Service fails immediately before pushing on an unknown host and pu
           stage: null,
           stages: { plan: "succeeded", implement: "succeeded", review: "succeeded", qa: "succeeded" },
           worktree: fixture.source,
-          branch: "opencode/add-github",
-          base: "main",
+          repositories: created.repositories.map(({ name, directory, projectID }) => ({
+            name,
+            directory,
+            projectID,
+            worktree: fixture.source,
+            branch: "opencode/add-github",
+            base: "main",
+          })),
           report: "QA passed cleanly.",
         })
         .where(eq(TaskTable.id, created.id))
@@ -1072,7 +1078,7 @@ it.live("Task.Service fails immediately before pushing on an unknown host and pu
       const done = yield* pollUntil(tasks.get(created.id), (t) => t.status === "done")
 
       expect(done.status).toBe("done")
-      expect(done.pullRequest).toEqual({
+      expect(done.repositories[0]?.pullRequest).toEqual({
         url: `${github.url}/acme/service/pull/20`,
         number: 20,
         host: "github",

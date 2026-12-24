@@ -6,15 +6,22 @@ import type { Wiki } from "@opencode/schema/wiki"
 
 const time = { created: DateTime.makeUnsafe(0), updated: DateTime.makeUnsafe(0) }
 
+const repository = {
+  name: "repo",
+  directory: "/repo",
+  projectID: "prj_1" as Task.Info["projectID"],
+  base: "main",
+}
+
 const task = (over: Partial<Task.Info>): Task.Info => ({
   id: "tsk_1" as Task.ID,
   projectID: "prj_1" as Task.Info["projectID"],
   directory: "/repo",
+  repositories: [repository],
   title: "Update to PHP 8.4",
   status: "done",
   stages: { plan: "succeeded", implement: "succeeded", review: "succeeded", qa: "succeeded" },
   position: 0,
-  base: "main",
   subtasks: [],
   dependsOn: [],
   comments: 0,
@@ -49,7 +56,7 @@ const prompt = (over: Partial<Task.Info>, more: Partial<Parameters<typeof WikiAg
 
 describe("the wiki agent's message", () => {
   test("a done task is recorded as merged; a failed one only for what it revealed", () => {
-    expect(prompt({ pullRequest: { url: "https://example.test/pull/7" } })).toContain(
+    expect(prompt({ repositories: [{ ...repository, pullRequest: { url: "https://example.test/pull/7" } }] })).toContain(
       "It is **done**, in https://example.test/pull/7",
     )
     const failed = prompt({ status: "failed", error: "The build needs PHP 8.4" })

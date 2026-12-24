@@ -240,6 +240,17 @@ const schema: Omit<DatabaseMigration.Imperative, "id"> = {
         );
       `)
       yield* tx.run(`
+        CREATE TABLE \`registered_project\` (
+          \`id\` text PRIMARY KEY,
+          \`name\` text NOT NULL,
+          \`description\` text,
+          \`repositories\` text NOT NULL,
+          \`models\` text NOT NULL,
+          \`time_created\` integer NOT NULL,
+          \`time_updated\` integer NOT NULL
+        );
+      `)
+      yield* tx.run(`
         CREATE TABLE \`blob_ref_v2\` (
           \`session_id\` text NOT NULL,
           \`message_id\` text NOT NULL,
@@ -448,8 +459,9 @@ const schema: Omit<DatabaseMigration.Imperative, "id"> = {
       yield* tx.run(`
         CREATE TABLE \`task\` (
           \`id\` text PRIMARY KEY,
+          \`registered_project_id\` text,
           \`project_id\` text NOT NULL,
-          \`directory\` text NOT NULL,
+          \`repositories\` text DEFAULT '[]' NOT NULL,
           \`title\` text NOT NULL,
           \`description\` text,
           \`kind\` text,
@@ -460,10 +472,6 @@ const schema: Omit<DatabaseMigration.Imperative, "id"> = {
           \`position\` integer DEFAULT 0 NOT NULL,
           \`session_id\` text,
           \`worktree\` text,
-          \`branch\` text,
-          \`base\` text,
-          \`pull_request\` text,
-          \`pr_watch\` text,
           \`source\` text,
           \`error\` text,
           \`describe\` text,
@@ -614,6 +622,7 @@ const schema: Omit<DatabaseMigration.Imperative, "id"> = {
       yield* tx.run(`CREATE INDEX \`task_attachment_task_idx\` ON \`task_attachment\` (\`task_id\`);`)
       yield* tx.run(`CREATE INDEX \`task_comment_task_idx\` ON \`task_comment\` (\`task_id\`);`)
       yield* tx.run(`CREATE INDEX \`task_project_idx\` ON \`task\` (\`project_id\`);`)
+      yield* tx.run(`CREATE INDEX \`task_registered_project_idx\` ON \`task\` (\`registered_project_id\`);`)
       yield* tx.run(`CREATE INDEX \`task_status_idx\` ON \`task\` (\`status\`);`)
       yield* tx.run(`CREATE UNIQUE INDEX \`wiki_page_project_slug_idx\` ON \`wiki_page\` (\`project_id\`,\`slug\`);`)
       yield* tx.run(

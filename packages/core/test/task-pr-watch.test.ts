@@ -14,6 +14,7 @@ import { GitHub } from "@opencode/core/git-host/github"
 import { normalizeHostUrl } from "@opencode/core/git-host/remote"
 import { Job } from "@opencode/core/job"
 import { LocationServiceMap } from "@opencode/core/location-service-map"
+import { RegisteredProject } from "@opencode/core/registered-project"
 import { Session } from "@opencode/core/session"
 import { SessionSchema } from "@opencode/core/session/schema"
 import { Task } from "@opencode/core/task"
@@ -32,6 +33,12 @@ import { it } from "./lib/effect"
 const exec = promisify(execFile)
 
 const gitOut = async (cwd: string, ...args: string[]) => (await exec("git", args, { cwd })).stdout.trim()
+
+/** The fixture's repositories share their first commit, which would make them one project. */
+const ownHistory = async (source: string) => {
+  await git(source, "commit", "--amend", "-m", "another repository")
+  await git(source, "push", "--force", "origin", "main")
+}
 
 const waitFor = async <A>(check: () => Promise<A | undefined | false>, timeoutMs = 15_000, label = "condition") => {
   const deadline = Date.now() + timeoutMs
@@ -239,10 +246,12 @@ const makeFakeWiki = () =>
 
 const makeTestWorktrees = (worktreesRoot: string) =>
   ({
-    create: (input: { readonly from?: string; readonly name?: string }) =>
+    create: (input: { readonly from?: string; readonly directory?: string; readonly name?: string }) =>
       Effect.promise(async () => {
-        const dir = path.join(worktreesRoot, `${input.name ?? "wt"}-${Math.random().toString(36).slice(2, 8)}`)
-        await fs.mkdir(worktreesRoot, { recursive: true })
+        const dir = input.directory
+          ? path.join(input.directory, input.name ?? "wt")
+          : path.join(worktreesRoot, `${input.name ?? "wt"}-${Math.random().toString(36).slice(2, 8)}`)
+        await fs.mkdir(path.dirname(dir), { recursive: true })
         await git(input.from!, "worktree", "add", "--detach", dir, "HEAD")
         return { directory: AbsolutePath.make(dir) }
       }),
@@ -447,12 +456,12 @@ const makeTestGitHostLayer = (gh: FakeGhHandle) =>
         issues: () => Effect.die("unused"),
         issue: () => Effect.die("unused"),
         file: () => Effect.die("unused"),
-        resolve: () =>
+        resolve: (_directory, remote) =>
           Effect.succeed({
             host: "github" as const,
             connectionID: conn.id,
             url: gh.url,
-            projectPath: "acme/widget",
+            projectPath: remote?.includes("/web/") ? "acme/web" : "acme/widget",
           }),
         publish: (target, input) =>
           GitHub.publish(gh.url, TEST_GH_TOKEN, {
@@ -506,7 +515,7 @@ const buildTaskLayer = (options: {
   readonly dbPath?: string
 }) => {
   const globalLayer = makeGlobalLayer(options.globalRoot)
-  return AppNodeBuilder.build(LayerNode.group([Task.node, Database.node]), [
+  return AppNodeBuilder.build(LayerNode.group([Task.node, RegisteredProject.node, Database.node]), [
     Global.node.replace(globalLayer),
     ...(options.dbPath
       ? [Database.node.replace(Database.layer({ path: options.dbPath }).pipe(Layer.provide(globalLayer)))]
@@ -580,10 +589,10 @@ describe("task PR watch integration", () => {
           const published = yield* Effect.promise(() =>
             waitFor(async () => {
               const current = await Effect.runPromise(tasks.get(created.id))
-              return current.status === "done" && current.pullRequest ? current : undefined
+              return current.status === "done" && current.repositories[0]?.pullRequest ? current : undefined
             }),
           )
-          expect(published.pullRequest?.state).toBe("open")
+          expect(published.repositories[0]?.pullRequest?.state).toBe("open")
           const headSha = yield* Effect.promise(() => gitOut(published.worktree!, "rev-parse", "HEAD"))
           yield* Effect.promise(() =>
             harness.gh.setState({
@@ -601,10 +610,10 @@ describe("task PR watch integration", () => {
           yield* tasks.watchOnce({ force: true })
           const after = yield* tasks.get(created.id)
           expect(after.status).toBe("done")
-          expect(after.pullRequest?.state).toBe("open")
-          expect(after.pullRequest?.checks).toBe("passing")
-          expect(after.pullRequest?.needsAttention).toBe(false)
-          expect(after.pullRequest?.checkedAt).toBeDefined()
+          expect(after.repositories[0]?.pullRequest?.state).toBe("open")
+          expect(after.repositories[0]?.pullRequest?.checks).toBe("passing")
+          expect(after.repositories[0]?.pullRequest?.needsAttention).toBe(false)
+          expect(after.repositories[0]?.pullRequest?.checkedAt).toBeDefined()
           expect(promptCount).toBe(1)
 
           yield* Fiber.interrupt(runner)
@@ -636,7 +645,7 @@ describe("task PR watch integration", () => {
           const published = yield* Effect.promise(() =>
             waitFor(async () => {
               const current = await Effect.runPromise(tasks.get(created.id))
-              return current.status === "done" && current.pullRequest ? current : undefined
+              return current.status === "done" && current.repositories[0]?.pullRequest ? current : undefined
             }),
           )
           const sha1 = yield* Effect.promise(() => gitOut(published.worktree!, "rev-parse", "HEAD"))
@@ -655,7 +664,7 @@ describe("task PR watch integration", () => {
             }),
           )
           yield* tasks.watchOnce({ force: true })
-          expect((yield* tasks.get(created.id)).pullRequest?.checks).toBe("pending")
+          expect((yield* tasks.get(created.id)).repositories[0]?.pullRequest?.checks).toBe("pending")
           expect(promptCount).toBe(1)
 
           // Failing check triggers a direct PR fix with delimited failure log.
@@ -693,14 +702,14 @@ describe("task PR watch integration", () => {
           expect(sha2).not.toBe(sha1)
           // Verify remote branch has sha2 with sha1 as parent (fast-forward push, not force).
           const remoteSha = yield* Effect.promise(() =>
-            gitOut(path.join(harness.repo.root, "origin.git"), "rev-parse", `refs/heads/${fixed.branch}`),
+            gitOut(path.join(harness.repo.root, "origin.git"), "rev-parse", `refs/heads/${fixed.repositories[0]?.branch}`),
           )
           const remoteParent = yield* Effect.promise(() =>
-            gitOut(path.join(harness.repo.root, "origin.git"), "rev-parse", `refs/heads/${fixed.branch}^`),
+            gitOut(path.join(harness.repo.root, "origin.git"), "rev-parse", `refs/heads/${fixed.repositories[0]?.branch}^`),
           )
           expect(remoteSha).toBe(sha2)
           expect(remoteParent).toBe(sha1)
-          expect(fixed.pullRequest?.checks).toBe("pending")
+          expect(fixed.repositories[0]?.pullRequest?.checks).toBe("pending")
 
           // Verify fix prompt had untrusted delimiter + failure log.
           expect(harness.fakeSessions.prompts.length).toBe(2)
@@ -758,7 +767,7 @@ describe("task PR watch integration", () => {
           const published = yield* Effect.promise(() =>
             waitFor(async () => {
               const current = await Effect.runPromise(tasks.get(created.id))
-              return current.status === "done" && current.pullRequest ? current : undefined
+              return current.status === "done" && current.repositories[0]?.pullRequest ? current : undefined
             }),
           )
           const sha1 = yield* Effect.promise(() => gitOut(published.worktree!, "rev-parse", "HEAD"))
@@ -832,7 +841,7 @@ describe("task PR watch integration", () => {
           const published = yield* Effect.promise(() =>
             waitFor(async () => {
               const current = await Effect.runPromise(tasks.get(created.id))
-              return current.status === "done" && current.pullRequest ? current : undefined
+              return current.status === "done" && current.repositories[0]?.pullRequest ? current : undefined
             }),
           )
           const sha1 = yield* Effect.promise(() => gitOut(published.worktree!, "rev-parse", "HEAD"))
@@ -860,7 +869,7 @@ describe("task PR watch integration", () => {
           )
           yield* tasks.watchOnce({ force: true })
           expect(promptCount).toBe(1)
-          expect((yield* tasks.get(created.id)).pullRequest?.changesRequested).toBe(false)
+          expect((yield* tasks.get(created.id)).repositories[0]?.pullRequest?.changesRequested).toBe(false)
 
           // Member review triggers fix.
           yield* Effect.promise(() =>
@@ -984,7 +993,7 @@ describe("task PR watch integration", () => {
           const published = yield* Effect.promise(() =>
             waitFor(async () => {
               const current = await Effect.runPromise(tasks.get(created.id))
-              return current.status === "done" && current.pullRequest ? current : undefined
+              return current.status === "done" && current.repositories[0]?.pullRequest ? current : undefined
             }),
           )
           const sha1 = yield* Effect.promise(() => gitOut(published.worktree!, "rev-parse", "HEAD"))
@@ -1044,7 +1053,7 @@ describe("task PR watch integration", () => {
           const published = yield* Effect.promise(() =>
             waitFor(async () => {
               const current = await Effect.runPromise(tasks.get(created.id))
-              return current.status === "done" && current.pullRequest ? current : undefined
+              return current.status === "done" && current.repositories[0]?.pullRequest ? current : undefined
             }),
           )
 
@@ -1095,7 +1104,7 @@ describe("task PR watch integration", () => {
 
           const stopped = yield* tasks.get(created.id)
           expect(stopped.status).toBe("done")
-          expect(stopped.pullRequest?.needsAttention).toBe(true)
+          expect(stopped.repositories[0]?.pullRequest?.needsAttention).toBe(true)
           expect(promptCount).toBe(4) // 1 initial + 3 fix rounds, no 4th round
           const comments = yield* tasks.comments(created.id)
           const attentionComments = comments.filter((comment) => comment.body.includes("3 automatic"))
@@ -1145,7 +1154,7 @@ describe("task PR watch integration", () => {
             const published = yield* Effect.promise(() =>
               waitFor(async () => {
                 const current = await Effect.runPromise(tasks.get(created.id))
-                return current.status === "done" && current.pullRequest ? current : undefined
+                return current.status === "done" && current.repositories[0]?.pullRequest ? current : undefined
               }),
             )
             yield* Fiber.interrupt(runner)
@@ -1242,7 +1251,7 @@ describe("task PR watch integration", () => {
             waitFor(async () => {
               const a = await Effect.runPromise(tasks.get(t1.id))
               const b = await Effect.runPromise(tasks.get(t2.id))
-              return a.status === "done" && a.pullRequest && b.status === "done" && b.pullRequest
+              return a.status === "done" && a.repositories[0]?.pullRequest && b.status === "done" && b.repositories[0]?.pullRequest
                 ? ([a, b] as const)
                 : undefined
             }),
@@ -1251,15 +1260,15 @@ describe("task PR watch integration", () => {
           yield* Effect.promise(() =>
             harness.gh.setState({
               views: {
-                [p1.pullRequest!.url]: { state: "MERGED", isDraft: false, headRefOid: "m1", baseRefName: "main" },
-                [p2.pullRequest!.url]: { state: "CLOSED", isDraft: false, headRefOid: "c1", baseRefName: "main" },
+                [p1.repositories[0]?.pullRequest!.url]: { state: "MERGED", isDraft: false, headRefOid: "m1", baseRefName: "main" },
+                [p2.repositories[0]?.pullRequest!.url]: { state: "CLOSED", isDraft: false, headRefOid: "c1", baseRefName: "main" },
               },
             }),
           )
 
           yield* tasks.watchOnce({ force: true })
-          expect((yield* tasks.get(t1.id)).pullRequest?.state).toBe("merged")
-          expect((yield* tasks.get(t2.id)).pullRequest?.state).toBe("closed")
+          expect((yield* tasks.get(t1.id)).repositories[0]?.pullRequest?.state).toBe("merged")
+          expect((yield* tasks.get(t2.id)).repositories[0]?.pullRequest?.state).toBe("closed")
 
           yield* Effect.promise(() => harness.gh.clearCalls())
           yield* tasks.watchOnce({ force: true })
@@ -1295,7 +1304,7 @@ describe("task PR watch integration", () => {
           const published = yield* Effect.promise(() =>
             waitFor(async () => {
               const current = await Effect.runPromise(tasks.get(created.id))
-              return current.status === "done" && current.pullRequest ? current : undefined
+              return current.status === "done" && current.repositories[0]?.pullRequest ? current : undefined
             }),
           )
 
@@ -1307,11 +1316,11 @@ describe("task PR watch integration", () => {
               path.join(other, ".git", "config"),
               "[user]\n\temail = collab@test.local\n\tname = Collab\n[commit]\n\tgpgsign = false\n",
             )
-            await git(other, "checkout", published.branch!)
+            await git(other, "checkout", published.repositories[0]?.branch!)
             await fs.writeFile(path.join(other, "teammate.txt"), "from teammate\n")
             await git(other, "add", "teammate.txt")
             await git(other, "commit", "-m", "teammate commit")
-            await git(other, "push", "origin", published.branch!)
+            await git(other, "push", "origin", published.repositories[0]?.branch!)
           })
           const teammateSha = yield* Effect.promise(() => gitOut(other, "rev-parse", "HEAD"))
 
@@ -1339,7 +1348,7 @@ describe("task PR watch integration", () => {
           )
 
           const remoteParent = yield* Effect.promise(() =>
-            gitOut(path.join(harness.repo.root, "origin.git"), "rev-parse", `refs/heads/${published.branch}^`),
+            gitOut(path.join(harness.repo.root, "origin.git"), "rev-parse", `refs/heads/${published.repositories[0]?.branch}^`),
           )
           expect(remoteParent).toBe(teammateSha)
           const teammateText = yield* Effect.promise(() =>
@@ -1376,7 +1385,7 @@ describe("task PR watch integration", () => {
           const published = yield* Effect.promise(() =>
             waitFor(async () => {
               const current = await Effect.runPromise(tasks.get(created.id))
-              return current.status === "done" && current.pullRequest ? current : undefined
+              return current.status === "done" && current.repositories[0]?.pullRequest ? current : undefined
             }),
           )
 
@@ -1388,11 +1397,11 @@ describe("task PR watch integration", () => {
               path.join(other, ".git", "config"),
               "[user]\n\temail = collab@test.local\n\tname = Collab\n[commit]\n\tgpgsign = false\n",
             )
-            await git(other, "checkout", published.branch!)
+            await git(other, "checkout", published.repositories[0]?.branch!)
             await fs.writeFile(path.join(other, "div.txt"), "rewritten\n")
             await git(other, "add", "div.txt")
             await git(other, "commit", "--amend", "-m", "amended by human")
-            await git(other, "push", "--force", "origin", published.branch!)
+            await git(other, "push", "--force", "origin", published.repositories[0]?.branch!)
           })
           const divergedSha = yield* Effect.promise(() => gitOut(other, "rev-parse", "HEAD"))
 
@@ -1415,11 +1424,11 @@ describe("task PR watch integration", () => {
           const stopped = yield* Effect.promise(() =>
             waitFor(async () => {
               const current = await Effect.runPromise(tasks.get(created.id))
-              return current.status === "done" && current.pullRequest?.needsAttention ? current : undefined
+              return current.status === "done" && current.repositories[0]?.pullRequest?.needsAttention ? current : undefined
             }),
           )
           expect(stopped.status).toBe("done")
-          expect(stopped.pullRequest?.needsAttention).toBe(true)
+          expect(stopped.repositories[0]?.pullRequest?.needsAttention).toBe(true)
           expect(promptCount).toBe(1) // Never ran a second prompt once divergence was detected.
           const comments = yield* tasks.comments(created.id)
           expect(comments.some((comment) => comment.body.toLowerCase().includes("diverged"))).toBe(true)
@@ -1453,7 +1462,7 @@ describe("task PR watch integration", () => {
           const published = yield* Effect.promise(() =>
             waitFor(async () => {
               const current = await Effect.runPromise(tasks.get(created.id))
-              return current.status === "done" && current.pullRequest ? current : undefined
+              return current.status === "done" && current.repositories[0]?.pullRequest ? current : undefined
             }),
           )
           const sha1 = yield* Effect.promise(() => gitOut(published.worktree!, "rev-parse", "HEAD"))
@@ -1478,11 +1487,11 @@ describe("task PR watch integration", () => {
           const stopped = yield* Effect.promise(() =>
             waitFor(async () => {
               const current = await Effect.runPromise(tasks.get(created.id))
-              return current.status === "done" && current.pullRequest?.needsAttention ? current : undefined
+              return current.status === "done" && current.repositories[0]?.pullRequest?.needsAttention ? current : undefined
             }),
           )
           expect(stopped.status).toBe("done")
-          expect(stopped.pullRequest?.needsAttention).toBe(true)
+          expect(stopped.repositories[0]?.pullRequest?.needsAttention).toBe(true)
           expect(promptCount).toBe(1)
           const comments = yield* tasks.comments(created.id)
           expect(comments.some((comment) => comment.body.toLowerCase().includes("worktree"))).toBe(true)
@@ -1515,7 +1524,7 @@ describe("task PR watch integration", () => {
           yield* Effect.promise(() =>
             waitFor(async () => {
               const current = await Effect.runPromise(tasks.get(created.id))
-              return current.status === "done" && current.pullRequest ? current : undefined
+              return current.status === "done" && current.repositories[0]?.pullRequest ? current : undefined
             }),
           )
 
@@ -1523,16 +1532,16 @@ describe("task PR watch integration", () => {
           yield* tasks.watchOnce({ force: true })
           const row1 = yield* db.select().from(TaskTable).where(eq(TaskTable.id, created.id)).get().pipe(Effect.orDie)
           expect(row1?.status).toBe("done")
-          expect(row1?.pr_watch?.phase).toBe("watching")
-          const errors1 = row1?.pr_watch?.phase === "watching" ? row1.pr_watch.errors : 0
-          const next1 = row1?.pr_watch?.phase === "watching" ? row1.pr_watch.nextPollAt : 0
+          expect(row1?.repositories[0]?.watch?.phase).toBe("watching")
+          const errors1 = row1?.repositories[0]?.watch?.phase === "watching" ? row1.repositories[0].watch.errors : 0
+          const next1 = row1?.repositories[0]?.watch?.phase === "watching" ? row1.repositories[0].watch.nextPollAt : 0
           expect(errors1).toBe(1)
 
           yield* tasks.watchOnce({ force: true })
           const row2 = yield* db.select().from(TaskTable).where(eq(TaskTable.id, created.id)).get().pipe(Effect.orDie)
           expect(row2?.status).toBe("done")
-          const errors2 = row2?.pr_watch?.phase === "watching" ? row2.pr_watch.errors : 0
-          const next2 = row2?.pr_watch?.phase === "watching" ? row2.pr_watch.nextPollAt : 0
+          const errors2 = row2?.repositories[0]?.watch?.phase === "watching" ? row2.repositories[0].watch.errors : 0
+          const next2 = row2?.repositories[0]?.watch?.phase === "watching" ? row2.repositories[0].watch.nextPollAt : 0
           expect(errors2).toBe(2)
           expect(next2).toBeGreaterThan(next1)
 
@@ -1595,7 +1604,7 @@ describe("task PR watch integration", () => {
           const publishedParent = yield* Effect.promise(() =>
             waitFor(async () => {
               const current = await Effect.runPromise(tasks.get(parent.id))
-              return current.status === "done" && current.pullRequest ? current : undefined
+              return current.status === "done" && current.repositories[0]?.pullRequest ? current : undefined
             }),
           )
           const sha1 = yield* Effect.promise(() => gitOut(publishedParent.worktree!, "rev-parse", "HEAD"))
@@ -1624,11 +1633,11 @@ describe("task PR watch integration", () => {
           const finishedChild = yield* Effect.promise(() =>
             waitFor(async () => {
               const current = await Effect.runPromise(tasks.get(child.id))
-              return current.status === "done" && current.pullRequest ? current : undefined
+              return current.status === "done" && current.repositories[0]?.pullRequest ? current : undefined
             }),
           )
           expect(childPrompts).toBe(1)
-          expect(finishedChild.pullRequest?.url).toBeDefined()
+          expect(finishedChild.repositories[0]?.pullRequest?.url).toBeDefined()
 
           // Release parent fix so teardown is clean.
           releaseParentFix?.()
@@ -1644,7 +1653,7 @@ describe("task PR watch integration", () => {
     }),
   )
 
-  it.live("13. flag task_pr_watch off leaves PR without state/pr_watch and watchOnce does nothing", () =>
+  it.live("13. flag task_pr_watch off leaves PR without state or watch and watchOnce does nothing", () =>
     Effect.gen(function* () {
       const harness = yield* setupHarness({
         flagOverrides: "-task_pr_watch,-wiki_proactive",
@@ -1667,12 +1676,12 @@ describe("task PR watch integration", () => {
           const published = yield* Effect.promise(() =>
             waitFor(async () => {
               const current = await Effect.runPromise(tasks.get(created.id))
-              return current.status === "done" && current.pullRequest ? current : undefined
+              return current.status === "done" && current.repositories[0]?.pullRequest ? current : undefined
             }),
           )
-          expect(published.pullRequest?.state).toBeUndefined()
+          expect(published.repositories[0]?.pullRequest?.state).toBeUndefined()
           const row = yield* db.select().from(TaskTable).where(eq(TaskTable.id, created.id)).get().pipe(Effect.orDie)
-          expect(row?.pr_watch).toBeNull()
+          expect(row?.repositories[0]?.watch).toBeUndefined()
 
           yield* Effect.promise(() => harness.gh.clearCalls())
           yield* tasks.watchOnce({ force: true })
@@ -1684,7 +1693,7 @@ describe("task PR watch integration", () => {
     }),
   )
 
-  it.live("14. legacy unwatched PR (pr_watch: null) and unsupported host PR are never watched", () =>
+  it.live("14. legacy unwatched PR (no watch) and unsupported host PR are never watched", () =>
     Effect.gen(function* () {
       const harness = yield* setupHarness({
         ghState: { createUrl: "https://gitlab.example.com/group/proj/-/merge_requests/1" },
@@ -1707,27 +1716,31 @@ describe("task PR watch integration", () => {
           const published = yield* Effect.promise(() =>
             waitFor(async () => {
               const current = await Effect.runPromise(tasks.get(gitlabTask.id))
-              return current.status === "done" && current.pullRequest ? current : undefined
+              return current.status === "done" && current.repositories[0]?.pullRequest ? current : undefined
             }),
           )
-          expect(published.pullRequest?.url).toBe("https://gitlab.example.com/group/proj/-/merge_requests/1")
-          expect(published.pullRequest?.state).toBeUndefined()
+          expect(published.repositories[0]?.pullRequest?.url).toBe("https://gitlab.example.com/group/proj/-/merge_requests/1")
+          expect(published.repositories[0]?.pullRequest?.state).toBeUndefined()
           const gitlabRow = yield* db
             .select()
             .from(TaskTable)
             .where(eq(TaskTable.id, gitlabTask.id))
             .get()
             .pipe(Effect.orDie)
-          expect(gitlabRow?.pr_watch).toBeNull()
+          expect(gitlabRow?.repositories[0]?.watch).toBeUndefined()
 
-          // Also create a legacy GitHub task row with pr_watch: null.
+          // Also create a legacy GitHub task row without a watch.
           const legacy = yield* tasks.create({ directory: harness.repo.source, title: "Legacy PR task" })
           yield* db
             .update(TaskTable)
             .set({
               status: "done",
-              pull_request: { url: "https://github.com/acme/widget/pull/999", number: 999 },
-              pr_watch: null,
+              repositories: legacy.repositories.map(({ name, directory, projectID }) => ({
+                name,
+                directory,
+                projectID,
+                pullRequest: { url: "https://github.com/acme/widget/pull/999", number: 999 },
+              })),
             })
             .where(eq(TaskTable.id, legacy.id))
             .run()
@@ -1802,7 +1815,7 @@ describe("task PR watch integration", () => {
             waitFor(async () => {
               const a = await Effect.runPromise(tasks.get(d.id))
               const b = await Effect.runPromise(tasks.get(o.id))
-              return a.status === "done" && a.pullRequest && b.status === "done" && b.pullRequest
+              return a.status === "done" && a.repositories[0]?.pullRequest && b.status === "done" && b.repositories[0]?.pullRequest
                 ? ([a, b] as const)
                 : undefined
             }),
@@ -1813,7 +1826,7 @@ describe("task PR watch integration", () => {
           yield* Effect.promise(() =>
             harness.gh.setState({
               views: {
-                [pd.pullRequest!.url]: {
+                [pd.repositories[0]?.pullRequest!.url]: {
                   state: "OPEN",
                   isDraft: false,
                   headRefOid: shaD,
@@ -1823,7 +1836,7 @@ describe("task PR watch integration", () => {
                   ],
                   reviews: [],
                 },
-                [po.pullRequest!.url]: {
+                [po.repositories[0]?.pullRequest!.url]: {
                   state: "OPEN",
                   isDraft: false,
                   headRefOid: shaO,
@@ -1847,21 +1860,21 @@ describe("task PR watch integration", () => {
                 orchPrompts >= 2 &&
                 a.status === "done" &&
                 b.status === "done" &&
-                a.pullRequest?.needsAttention &&
-                b.pullRequest?.needsAttention
+                a.repositories[0]?.pullRequest?.needsAttention &&
+                b.repositories[0]?.pullRequest?.needsAttention
                 ? ([a, b] as const)
                 : undefined
             }),
           )
 
           expect(afterD.status).toBe("done")
-          expect(afterD.pullRequest?.url).toBe(pd.pullRequest?.url)
-          expect(afterD.pullRequest?.needsAttention).toBe(true)
+          expect(afterD.repositories[0]?.pullRequest?.url).toBe(pd.repositories[0]?.pullRequest?.url)
+          expect(afterD.repositories[0]?.pullRequest?.needsAttention).toBe(true)
           expect((yield* tasks.comments(d.id)).some((c) => c.body.includes("provider crashed"))).toBe(true)
 
           expect(afterO.status).toBe("done")
-          expect(afterO.pullRequest?.url).toBe(po.pullRequest?.url)
-          expect(afterO.pullRequest?.needsAttention).toBe(true)
+          expect(afterO.repositories[0]?.pullRequest?.url).toBe(po.repositories[0]?.pullRequest?.url)
+          expect(afterO.repositories[0]?.pullRequest?.needsAttention).toBe(true)
           expect(afterO.stages.qa).toBe("succeeded")
           expect((yield* tasks.comments(o.id)).some((c) => c.body.includes("Cannot safely fix flaky external test"))).toBe(
             true,
@@ -1905,7 +1918,7 @@ describe("task PR watch integration", () => {
           const published = yield* Effect.promise(() =>
             waitFor(async () => {
               const current = await Effect.runPromise(tasks.get(created.id))
-              return current.status === "done" && current.pullRequest ? current : undefined
+              return current.status === "done" && current.repositories[0]?.pullRequest ? current : undefined
             }),
           )
           const sha1 = yield* Effect.promise(() => gitOut(published.worktree!, "rev-parse", "HEAD"))
@@ -1928,13 +1941,167 @@ describe("task PR watch integration", () => {
 
           const stopped = yield* tasks.stop(created.id)
           expect(stopped.status).toBe("done")
-          expect(stopped.pullRequest?.url).toBe(published.pullRequest?.url)
-          expect(stopped.pullRequest?.needsAttention).toBe(true)
+          expect(stopped.repositories[0]?.pullRequest?.url).toBe(published.repositories[0]?.pullRequest?.url)
+          expect(stopped.repositories[0]?.pullRequest?.needsAttention).toBe(true)
           expect((yield* tasks.comments(created.id)).some((c) => c.body.includes("stopped"))).toBe(true)
 
           yield* Fiber.interrupt(runner)
         }).pipe(Effect.provide(harness.layer)),
       )
+    }),
+  )
+
+  it.live("a project's repositories go to the agent together, and only the changed ones get a pull request", () =>
+    Effect.gen(function* () {
+      const seen: Array<{ readonly text: string; readonly folders: ReadonlyArray<string>; readonly started: string }> = []
+      const harness = yield* setupHarness({
+        onPrompt: async (event) => {
+          const text = event.text
+          const both = text.includes("Change both")
+          seen.push({
+            text,
+            folders: (await fs.readdir(event.directory)).toSorted(),
+            started: await gitOut(path.join(event.directory, "source-2"), "log", "-1", "--format=%s"),
+          })
+          await fs.writeFile(path.join(event.directory, "source-2", "page.txt"), "v1\n")
+          if (both) await fs.writeFile(path.join(event.directory, "source", "api.txt"), "v1\n")
+          event.setAssistantText("Done")
+        },
+      })
+      const web = yield* Effect.promise(async () => {
+        const root = path.join(harness.tmp, "web")
+        await fs.mkdir(root, { recursive: true })
+        const repo = await gitRemote(root)
+        await ownHistory(repo.source)
+        // The base branch moved on in the remote after the person last pulled it.
+        await git(repo.source, "switch", "-c", "develop")
+        await git(repo.source, "commit", "--allow-empty", "-m", "ahead on develop")
+        await git(repo.source, "push", "origin", "develop")
+        await git(repo.source, "switch", "main")
+        await git(repo.source, "branch", "-f", "develop", "main")
+        return repo
+      })
+
+      yield* Effect.gen(function* () {
+        const tasks = yield* Task.Service
+        const registry = yield* RegisteredProject.Service
+        harness.bindTasks(tasks)
+        yield* tasks.configure({ autoPublish: true })
+        const project = yield* registry.create({
+          name: "Shop",
+          description: "The shop's API and site.",
+          repositories: [{ directory: harness.repo.source }, { directory: web.source, base: "develop" }],
+        })
+        expect(project.repositories.map((entry) => [entry.name, entry.base])).toEqual([
+          ["source", "main"],
+          ["source-2", "develop"],
+        ])
+        const runner = yield* Effect.forkScoped(tasks.run)
+        const finish = (title: string) =>
+          Effect.gen(function* () {
+            const created = yield* tasks.create({ project: project.id, title })
+            yield* tasks.start(created.id, { run: "direct" })
+            return yield* Effect.promise(() =>
+              waitFor(async () => {
+                const current = await Effect.runPromise(tasks.get(created.id))
+                if (current.status === "failed") throw new Error(current.error)
+                return current.status === "done" ? current : undefined
+              }),
+            )
+          })
+
+        const one = yield* finish("Change the page")
+        expect(seen[0]?.folders).toEqual(["source", "source-2"])
+        expect(seen[0]?.started).toBe("ahead on develop")
+        expect(seen[0]?.text).toContain("Project: Shop. The shop's API and site.")
+        expect(seen[0]?.text).toContain("`source/` · base branch `main`")
+        expect(seen[0]?.text).toContain("`source-2/` · base branch `develop`")
+        expect(one.repositories.map((entry) => entry.selected)).toEqual([false, true])
+        expect(one.repositories[0]?.pullRequest).toBeUndefined()
+        expect(one.repositories[1]?.pullRequest?.url).toContain("/acme/web/pull/")
+
+        const both = yield* finish("Change both")
+        expect(both.repositories.map((entry) => entry.pullRequest?.url.replace(/^.*\/(acme\/\w+)\/.*$/, "$1"))).toEqual([
+          "acme/widget",
+          "acme/web",
+        ])
+        // Asked for from an ordinary Session in one of the repositories, the task is the project's.
+        expect((yield* tasks.create({ directory: web.source, title: "From a Session" })).project).toBe(project.id)
+        expect((yield* tasks.list({ directory: harness.repo.source })).length).toBe(3)
+        yield* Fiber.interrupt(runner)
+      }).pipe(Effect.provide(harness.layer))
+    }),
+  )
+
+  it.live("failing checks in one of a task's pull requests are fixed in that repository alone", () =>
+    Effect.gen(function* () {
+      const prompts: Array<string> = []
+      const harness = yield* setupHarness({
+        onPrompt: async (event) => {
+          prompts.push(event.text)
+          for (const name of prompts.length === 1 ? ["source", "source-2"] : ["source-2"])
+            await fs.writeFile(path.join(event.directory, name, "change.txt"), `v${prompts.length}\n`)
+          event.setAssistantText("Done")
+        },
+      })
+      const web = yield* Effect.promise(async () => {
+        const root = path.join(harness.tmp, "web")
+        await fs.mkdir(root, { recursive: true })
+        const repo = await gitRemote(root)
+        await ownHistory(repo.source)
+        return repo
+      })
+      yield* Effect.gen(function* () {
+        const tasks = yield* Task.Service
+        const registry = yield* RegisteredProject.Service
+        harness.bindTasks(tasks)
+        yield* tasks.configure({ autoPublish: true })
+        const project = yield* registry.create({
+          repositories: [{ directory: harness.repo.source }, { directory: web.source }],
+        })
+        const runner = yield* Effect.forkScoped(tasks.run)
+        const created = yield* tasks.create({ project: project.id, title: "Change both" })
+        yield* tasks.start(created.id, { run: "direct" })
+        const settled = (check: (task: Task.Info) => boolean) =>
+          Effect.promise(() =>
+            waitFor(async () => {
+              const current = await Effect.runPromise(tasks.get(created.id))
+              return current.status === "done" && check(current) ? current : undefined
+            }),
+          )
+        const published = yield* settled((task) => task.repositories.every((entry) => entry.pullRequest))
+        const heads = yield* Effect.promise(() =>
+          Promise.all(published.repositories.map((entry) => gitOut(entry.worktree!, "rev-parse", "HEAD"))),
+        )
+        const view = (index: number, conclusion: string) => ({
+          state: "OPEN" as const,
+          isDraft: false,
+          headRefOid: heads[index]!,
+          baseRefName: "main",
+          statusCheckRollup: [
+            { __typename: "CheckRun", databaseId: index + 1, name: "test", status: "COMPLETED", conclusion },
+          ],
+          reviews: [],
+        })
+        yield* Effect.promise(() =>
+          harness.gh.setState({
+            views: {
+              [published.repositories[0]!.pullRequest!.url]: view(0, "SUCCESS"),
+              [published.repositories[1]!.pullRequest!.url]: view(1, "FAILURE"),
+            },
+          }),
+        )
+        yield* tasks.watchOnce({ force: true })
+        const fixed = yield* settled(() => prompts.length === 2)
+        expect(prompts[1]).toContain("Repository: `source-2/`")
+        const after = yield* Effect.promise(() =>
+          Promise.all(fixed.repositories.map((entry) => gitOut(entry.worktree!, "rev-parse", "HEAD"))),
+        )
+        expect(after[0]).toBe(heads[0]!)
+        expect(after[1]).not.toBe(heads[1]!)
+        expect(fixed.repositories[0]?.pullRequest?.checks).toBe("passing")
+        yield* Fiber.interrupt(runner)
+      }).pipe(Effect.provide(harness.layer))
     }),
   )
 })

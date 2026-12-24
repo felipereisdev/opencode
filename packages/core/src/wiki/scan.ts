@@ -109,12 +109,7 @@ const layer = Layer.effect(
           if (!enabled)
             return yield* new Wiki.InvalidError({ reason: "Scanning needs the wiki_proactive flag on for this project" })
           const name = project.name ?? directory.split(/[\\/]/).findLast(Boolean) ?? directory
-          const models = Task.mergeModels(
-            yield* tasks.settings,
-            yield* tasks.projectSettings(projectID).pipe(
-              Effect.mapError((error) => new Wiki.InvalidError({ reason: error.message })),
-            ),
-          )
+          const models = yield* tasks.modelsFor(projectID)
           const text = WikiAgent.scan({
             project: name,
             pages: yield* wiki.list(projectID),

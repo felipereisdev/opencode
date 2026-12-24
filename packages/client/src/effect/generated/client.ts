@@ -290,6 +290,15 @@ import type {
   ExperimentalAutomationRunOutput,
   ExperimentalAutomationDeleteInput,
   ExperimentalAutomationDeleteOutput,
+  ExperimentalRegisteredProjectListOutput,
+  ExperimentalRegisteredProjectCreateInput,
+  ExperimentalRegisteredProjectCreateOutput,
+  ExperimentalRegisteredProjectInspectInput,
+  ExperimentalRegisteredProjectInspectOutput,
+  ExperimentalRegisteredProjectUpdateInput,
+  ExperimentalRegisteredProjectUpdateOutput,
+  ExperimentalRegisteredProjectDeleteInput,
+  ExperimentalRegisteredProjectDeleteOutput,
   ExperimentalTaskCreateInput,
   ExperimentalTaskCreateOutput,
   ExperimentalTaskListInput,
@@ -325,10 +334,6 @@ import type {
   ExperimentalTaskSettingsGetOutput,
   ExperimentalTaskSettingsUpdateInput,
   ExperimentalTaskSettingsUpdateOutput,
-  ExperimentalTaskProjectSettingsGetInput,
-  ExperimentalTaskProjectSettingsGetOutput,
-  ExperimentalTaskProjectSettingsUpdateInput,
-  ExperimentalTaskProjectSettingsUpdateOutput,
   ExperimentalTaskGitHostListOutput,
   ExperimentalTaskGitHostCreateInput,
   ExperimentalTaskGitHostCreateOutput,
@@ -2035,11 +2040,65 @@ const EndpointExperimentalAutomationDelete =
       ),
     )
 
+const EndpointExperimentalRegisteredProjectList = (raw: RawClient["server.experimental"]) => () =>
+  preserveEffect<ExperimentalRegisteredProjectListOutput>()(
+    raw["registeredProject.list"]({}).pipe(
+      Effect.mapError(mapClientError),
+      Effect.map((value) => value.data),
+    ),
+  )
+
+const EndpointExperimentalRegisteredProjectCreate =
+  (raw: RawClient["server.experimental"]) => (input: ExperimentalRegisteredProjectCreateInput) =>
+    preserveEffect<ExperimentalRegisteredProjectCreateOutput>()(
+      raw["registeredProject.create"]({
+        payload: { name: input["name"], description: input["description"], repositories: input["repositories"] },
+      }).pipe(
+        Effect.mapError(mapClientError),
+        Effect.map((value) => value.data),
+      ),
+    )
+
+const EndpointExperimentalRegisteredProjectInspect =
+  (raw: RawClient["server.experimental"]) => (input: ExperimentalRegisteredProjectInspectInput) =>
+    preserveEffect<ExperimentalRegisteredProjectInspectOutput>()(
+      raw["registeredProject.inspect"]({ query: { directory: input["directory"] } }).pipe(
+        Effect.mapError(mapClientError),
+        Effect.map((value) => value.data),
+      ),
+    )
+
+const EndpointExperimentalRegisteredProjectUpdate =
+  (raw: RawClient["server.experimental"]) => (input: ExperimentalRegisteredProjectUpdateInput) =>
+    preserveEffect<ExperimentalRegisteredProjectUpdateOutput>()(
+      raw["registeredProject.update"]({
+        params: { registeredProjectID: input["registeredProjectID"] },
+        payload: {
+          name: input["name"],
+          description: input["description"],
+          repositories: input["repositories"],
+          models: input["models"],
+        },
+      }).pipe(
+        Effect.mapError(mapClientError),
+        Effect.map((value) => value.data),
+      ),
+    )
+
+const EndpointExperimentalRegisteredProjectDelete =
+  (raw: RawClient["server.experimental"]) => (input: ExperimentalRegisteredProjectDeleteInput) =>
+    preserveEffect<ExperimentalRegisteredProjectDeleteOutput>()(
+      raw["registeredProject.delete"]({ params: { registeredProjectID: input["registeredProjectID"] } }).pipe(
+        Effect.mapError(mapClientError),
+      ),
+    )
+
 const EndpointExperimentalTaskCreate =
   (raw: RawClient["server.experimental"]) => (input: ExperimentalTaskCreateInput) =>
     preserveEffect<ExperimentalTaskCreateOutput>()(
       raw["task.create"]({
         payload: {
+          project: input["project"],
           directory: input["directory"],
           title: input["title"],
           description: input["description"],
@@ -2056,7 +2115,7 @@ const EndpointExperimentalTaskCreate =
 
 const EndpointExperimentalTaskList = (raw: RawClient["server.experimental"]) => (input?: ExperimentalTaskListInput) =>
   preserveEffect<ExperimentalTaskListOutput>()(
-    raw["task.list"]({ query: { directory: input?.["directory"] } }).pipe(
+    raw["task.list"]({ query: { project: input?.["project"], directory: input?.["directory"] } }).pipe(
       Effect.mapError(mapClientError),
       Effect.map((value) => value.data),
     ),
@@ -2227,36 +2286,6 @@ const EndpointExperimentalTaskSettingsUpdate =
       ),
     )
 
-const EndpointExperimentalTaskProjectSettingsGet =
-  (raw: RawClient["server.experimental"]) => (input: ExperimentalTaskProjectSettingsGetInput) =>
-    preserveEffect<ExperimentalTaskProjectSettingsGetOutput>()(
-      raw["task.projectSettings.get"]({ params: { projectID: input["projectID"] } }).pipe(
-        Effect.mapError(mapClientError),
-        Effect.map((value) => value.data),
-      ),
-    )
-
-const EndpointExperimentalTaskProjectSettingsUpdate =
-  (raw: RawClient["server.experimental"]) => (input: ExperimentalTaskProjectSettingsUpdateInput) =>
-    preserveEffect<ExperimentalTaskProjectSettingsUpdateOutput>()(
-      raw["task.projectSettings.update"]({
-        params: { projectID: input["projectID"] },
-        payload: {
-          orchestratorModel: input["orchestratorModel"],
-          planModel: input["planModel"],
-          implementModel: input["implementModel"],
-          reviewModel: input["reviewModel"],
-          qaModel: input["qaModel"],
-          describeModel: input["describeModel"],
-          wikiModel: input["wikiModel"],
-          repository: input["repository"],
-        },
-      }).pipe(
-        Effect.mapError(mapClientError),
-        Effect.map((value) => value.data),
-      ),
-    )
-
 const EndpointExperimentalTaskGitHostList = (raw: RawClient["server.experimental"]) => () =>
   preserveEffect<ExperimentalTaskGitHostListOutput>()(
     raw["task.gitHost.list"]({}).pipe(
@@ -2301,6 +2330,7 @@ const EndpointExperimentalTaskIssueList =
     preserveEffect<ExperimentalTaskIssueListOutput>()(
       raw["task.issue.list"]({
         query: {
+          project: input["project"],
           directory: input["directory"],
           search: input["search"],
           label: input["label"],
@@ -2316,7 +2346,9 @@ const EndpointExperimentalTaskIssueList =
 const EndpointExperimentalTaskIssueImport =
   (raw: RawClient["server.experimental"]) => (input: ExperimentalTaskIssueImportInput) =>
     preserveEffect<ExperimentalTaskIssueImportOutput>()(
-      raw["task.issue.import"]({ payload: { directory: input["directory"], number: input["number"] } }).pipe(
+      raw["task.issue.import"]({
+        payload: { project: input["project"], directory: input["directory"], number: input["number"] },
+      }).pipe(
         Effect.mapError(mapClientError),
         Effect.map((value) => value.data),
       ),
@@ -2806,6 +2838,13 @@ const adaptGroupExperimental = (raw: RawClient["server.experimental"]) => ({
     run: EndpointExperimentalAutomationRun(raw),
     delete: EndpointExperimentalAutomationDelete(raw),
   },
+  registeredProject: {
+    list: EndpointExperimentalRegisteredProjectList(raw),
+    create: EndpointExperimentalRegisteredProjectCreate(raw),
+    inspect: EndpointExperimentalRegisteredProjectInspect(raw),
+    update: EndpointExperimentalRegisteredProjectUpdate(raw),
+    delete: EndpointExperimentalRegisteredProjectDelete(raw),
+  },
   task: {
     create: EndpointExperimentalTaskCreate(raw),
     list: EndpointExperimentalTaskList(raw),
@@ -2828,10 +2867,6 @@ const adaptGroupExperimental = (raw: RawClient["server.experimental"]) => ({
       delete: EndpointExperimentalTaskAttachmentDelete(raw),
     },
     settings: { get: EndpointExperimentalTaskSettingsGet(raw), update: EndpointExperimentalTaskSettingsUpdate(raw) },
-    projectSettings: {
-      get: EndpointExperimentalTaskProjectSettingsGet(raw),
-      update: EndpointExperimentalTaskProjectSettingsUpdate(raw),
-    },
     gitHost: {
       list: EndpointExperimentalTaskGitHostList(raw),
       create: EndpointExperimentalTaskGitHostCreate(raw),

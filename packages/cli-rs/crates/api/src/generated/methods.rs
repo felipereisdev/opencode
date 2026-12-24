@@ -195,6 +195,17 @@ impl Client {
     endpoint!(" `POST /api/experimental/automation/:automationID/resume` (`automation.resume`)", experimental_automation_resume, experimental_automation_resume_call, data, ExperimentalAutomationResumeOutput, input: ExperimentalAutomationResumeInput);
     endpoint!(" `POST /api/experimental/automation/:automationID/run` (`automation.run`)", experimental_automation_run, experimental_automation_run_call, data, ExperimentalAutomationRunOutput, input: ExperimentalAutomationRunInput);
     endpoint!(" `DELETE /api/experimental/automation/:automationID` (`automation.delete`)", experimental_automation_delete, experimental_automation_delete_call, empty, (), input: ExperimentalAutomationDeleteInput);
+    endpoint!(
+        " `GET /api/experimental/registered-project` (`registeredProject.list`)",
+        experimental_registered_project_list,
+        experimental_registered_project_list_call,
+        data,
+        ExperimentalRegisteredProjectListOutput
+    );
+    endpoint!(" `POST /api/experimental/registered-project` (`registeredProject.create`)", experimental_registered_project_create, experimental_registered_project_create_call, data, ExperimentalRegisteredProjectCreateOutput, input: ExperimentalRegisteredProjectCreateInput);
+    endpoint!(" `GET /api/experimental/registered-project/inspect` (`registeredProject.inspect`)", experimental_registered_project_inspect, experimental_registered_project_inspect_call, data, ExperimentalRegisteredProjectInspectOutput, input: ExperimentalRegisteredProjectInspectInput);
+    endpoint!(" `PATCH /api/experimental/registered-project/:registeredProjectID` (`registeredProject.update`)", experimental_registered_project_update, experimental_registered_project_update_call, data, ExperimentalRegisteredProjectUpdateOutput, input: ExperimentalRegisteredProjectUpdateInput);
+    endpoint!(" `DELETE /api/experimental/registered-project/:registeredProjectID` (`registeredProject.delete`)", experimental_registered_project_delete, experimental_registered_project_delete_call, empty, (), input: ExperimentalRegisteredProjectDeleteInput);
     endpoint!(" `POST /api/experimental/task` (`task.create`)", experimental_task_create, experimental_task_create_call, data, ExperimentalTaskCreateOutput, input: ExperimentalTaskCreateInput);
     endpoint!(" `GET /api/experimental/task` (`task.list`)", experimental_task_list, experimental_task_list_call, data, ExperimentalTaskListOutput, input: ExperimentalTaskListInput);
     endpoint!(" `GET /api/experimental/task/:taskID` (`task.get`)", experimental_task_get, experimental_task_get_call, data, ExperimentalTaskGetOutput, input: ExperimentalTaskGetInput);
@@ -219,8 +230,6 @@ impl Client {
         ExperimentalTaskSettingsGetOutput
     );
     endpoint!(" `PATCH /api/experimental/board/settings` (`task.settings.update`)", experimental_task_settings_update, experimental_task_settings_update_call, data, ExperimentalTaskSettingsUpdateOutput, input: ExperimentalTaskSettingsUpdateInput);
-    endpoint!(" `GET /api/experimental/board/project/:projectID/settings` (`task.projectSettings.get`)", experimental_task_project_settings_get, experimental_task_project_settings_get_call, data, ExperimentalTaskProjectSettingsGetOutput, input: ExperimentalTaskProjectSettingsGetInput);
-    endpoint!(" `PATCH /api/experimental/board/project/:projectID/settings` (`task.projectSettings.update`)", experimental_task_project_settings_update, experimental_task_project_settings_update_call, data, ExperimentalTaskProjectSettingsUpdateOutput, input: ExperimentalTaskProjectSettingsUpdateInput);
     endpoint!(
         " `GET /api/experimental/board/git-host` (`task.gitHost.list`)",
         experimental_task_git_host_list,

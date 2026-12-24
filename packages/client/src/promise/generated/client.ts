@@ -292,6 +292,15 @@ import type {
   ExperimentalAutomationRunOutput,
   ExperimentalAutomationDeleteInput,
   ExperimentalAutomationDeleteOutput,
+  ExperimentalRegisteredProjectListOutput,
+  ExperimentalRegisteredProjectCreateInput,
+  ExperimentalRegisteredProjectCreateOutput,
+  ExperimentalRegisteredProjectInspectInput,
+  ExperimentalRegisteredProjectInspectOutput,
+  ExperimentalRegisteredProjectUpdateInput,
+  ExperimentalRegisteredProjectUpdateOutput,
+  ExperimentalRegisteredProjectDeleteInput,
+  ExperimentalRegisteredProjectDeleteOutput,
   ExperimentalTaskCreateInput,
   ExperimentalTaskCreateOutput,
   ExperimentalTaskListInput,
@@ -327,10 +336,6 @@ import type {
   ExperimentalTaskSettingsGetOutput,
   ExperimentalTaskSettingsUpdateInput,
   ExperimentalTaskSettingsUpdateOutput,
-  ExperimentalTaskProjectSettingsGetInput,
-  ExperimentalTaskProjectSettingsGetOutput,
-  ExperimentalTaskProjectSettingsUpdateInput,
-  ExperimentalTaskProjectSettingsUpdateOutput,
   ExperimentalTaskGitHostListOutput,
   ExperimentalTaskGitHostCreateInput,
   ExperimentalTaskGitHostCreateOutput,
@@ -2037,6 +2042,71 @@ export function make(options: ClientOptions) {
             requestOptions,
           ),
       },
+      registeredProject: {
+        list: (requestOptions?: RequestOptions) =>
+          request<{ readonly data: ExperimentalRegisteredProjectListOutput }>(
+            {
+              method: "GET",
+              path: `/api/experimental/registered-project`,
+              successStatus: 200,
+              declaredStatuses: [400, 401],
+              empty: false,
+            },
+            requestOptions,
+          ).then((value) => value.data),
+        create: (input: ExperimentalRegisteredProjectCreateInput, requestOptions?: RequestOptions) =>
+          request<{ readonly data: ExperimentalRegisteredProjectCreateOutput }>(
+            {
+              method: "POST",
+              path: `/api/experimental/registered-project`,
+              body: { name: input["name"], description: input["description"], repositories: input["repositories"] },
+              successStatus: 200,
+              declaredStatuses: [400, 401, 404],
+              empty: false,
+            },
+            requestOptions,
+          ).then((value) => value.data),
+        inspect: (input: ExperimentalRegisteredProjectInspectInput, requestOptions?: RequestOptions) =>
+          request<{ readonly data: ExperimentalRegisteredProjectInspectOutput }>(
+            {
+              method: "GET",
+              path: `/api/experimental/registered-project/inspect`,
+              query: { directory: input["directory"] },
+              successStatus: 200,
+              declaredStatuses: [400, 401, 404],
+              empty: false,
+            },
+            requestOptions,
+          ).then((value) => value.data),
+        update: (input: ExperimentalRegisteredProjectUpdateInput, requestOptions?: RequestOptions) =>
+          request<{ readonly data: ExperimentalRegisteredProjectUpdateOutput }>(
+            {
+              method: "PATCH",
+              path: `/api/experimental/registered-project/${encodeURIComponent(input.registeredProjectID)}`,
+              body: {
+                name: input["name"],
+                description: input["description"],
+                repositories: input["repositories"],
+                models: input["models"],
+              },
+              successStatus: 200,
+              declaredStatuses: [400, 401, 404],
+              empty: false,
+            },
+            requestOptions,
+          ).then((value) => value.data),
+        delete: (input: ExperimentalRegisteredProjectDeleteInput, requestOptions?: RequestOptions) =>
+          request<ExperimentalRegisteredProjectDeleteOutput>(
+            {
+              method: "DELETE",
+              path: `/api/experimental/registered-project/${encodeURIComponent(input.registeredProjectID)}`,
+              successStatus: 204,
+              declaredStatuses: [400, 401, 404],
+              empty: true,
+            },
+            requestOptions,
+          ),
+      },
       task: {
         create: (input: ExperimentalTaskCreateInput, requestOptions?: RequestOptions) =>
           request<{ readonly data: ExperimentalTaskCreateOutput }>(
@@ -2044,6 +2114,7 @@ export function make(options: ClientOptions) {
               method: "POST",
               path: `/api/experimental/task`,
               body: {
+                project: input["project"],
                 directory: input["directory"],
                 title: input["title"],
                 description: input["description"],
@@ -2063,7 +2134,7 @@ export function make(options: ClientOptions) {
             {
               method: "GET",
               path: `/api/experimental/task`,
-              query: { directory: input?.["directory"] },
+              query: { project: input?.["project"], directory: input?.["directory"] },
               successStatus: 200,
               declaredStatuses: [400, 401, 404],
               empty: false,
@@ -2277,40 +2348,6 @@ export function make(options: ClientOptions) {
               requestOptions,
             ).then((value) => value.data),
         },
-        projectSettings: {
-          get: (input: ExperimentalTaskProjectSettingsGetInput, requestOptions?: RequestOptions) =>
-            request<{ readonly data: ExperimentalTaskProjectSettingsGetOutput }>(
-              {
-                method: "GET",
-                path: `/api/experimental/board/project/${encodeURIComponent(input.projectID)}/settings`,
-                successStatus: 200,
-                declaredStatuses: [400, 401, 404],
-                empty: false,
-              },
-              requestOptions,
-            ).then((value) => value.data),
-          update: (input: ExperimentalTaskProjectSettingsUpdateInput, requestOptions?: RequestOptions) =>
-            request<{ readonly data: ExperimentalTaskProjectSettingsUpdateOutput }>(
-              {
-                method: "PATCH",
-                path: `/api/experimental/board/project/${encodeURIComponent(input.projectID)}/settings`,
-                body: {
-                  orchestratorModel: input["orchestratorModel"],
-                  planModel: input["planModel"],
-                  implementModel: input["implementModel"],
-                  reviewModel: input["reviewModel"],
-                  qaModel: input["qaModel"],
-                  describeModel: input["describeModel"],
-                  wikiModel: input["wikiModel"],
-                  repository: input["repository"],
-                },
-                successStatus: 200,
-                declaredStatuses: [400, 401, 404],
-                empty: false,
-              },
-              requestOptions,
-            ).then((value) => value.data),
-        },
         gitHost: {
           list: (requestOptions?: RequestOptions) =>
             request<{ readonly data: ExperimentalTaskGitHostListOutput }>(
@@ -2366,6 +2403,7 @@ export function make(options: ClientOptions) {
                 method: "GET",
                 path: `/api/experimental/board/issue`,
                 query: {
+                  project: input["project"],
                   directory: input["directory"],
                   search: input["search"],
                   label: input["label"],
@@ -2383,7 +2421,7 @@ export function make(options: ClientOptions) {
               {
                 method: "POST",
                 path: `/api/experimental/board/issue/import`,
-                body: { directory: input["directory"], number: input["number"] },
+                body: { project: input["project"], directory: input["directory"], number: input["number"] },
                 successStatus: 200,
                 declaredStatuses: [400, 401, 409],
                 empty: false,

@@ -27,11 +27,34 @@ export interface PlanInput {
   readonly plan: string
   readonly mode: Task.Mode
   readonly subtasks: ReadonlyArray<{ readonly id: string; readonly title: string }>
+  /** The names of the repositories the plan changes. */
+  readonly repositories?: ReadonlyArray<string>
 }
 
 export interface PlanChange extends Change {
   readonly plan: string
   readonly sizing: Task.Sizing
+  /** The names of the repositories the plan changes, as the task has them. */
+  readonly repositories: ReadonlyArray<string>
+}
+
+/** The repositories a plan changes. A task with one needs no answer; with several, the plan must choose. */
+const chosenRepositories = (
+  repositories: ReadonlyArray<Pick<Task.Repository, "name">>,
+  wanted: ReadonlyArray<string>,
+): Result.Result<ReadonlyArray<string>, string> => {
+  const names = repositories.map((entry) => entry.name)
+  if (names.length <= 1) return Result.succeed(names)
+  const known = `This project's repositories are ${names.join(", ")}`
+  if (wanted.length === 0)
+    return Result.fail(`${known}: pass in repositories the names of the ones the plan changes.`)
+  const found = wanted.map((entry) => {
+    const name = entry.trim().replace(/\/+$/, "").toLowerCase()
+    return names.find((candidate) => candidate.toLowerCase() === name)
+  })
+  const missing = wanted.find((_, index) => found[index] === undefined)
+  if (missing !== undefined) return Result.fail(`${known}; got "${missing}".`)
+  return Result.succeed(names.filter((name) => found.includes(name)))
 }
 
 /** Stores the plan, its mode and its subtasks, and moves the task to the implement stage. */
@@ -56,8 +79,11 @@ export const submitPlan = (task: Task.Info, input: PlanInput): Result.Result<Pla
       return Result.fail(`${id}'s title is its commit subject: at most ${TITLE_LIMIT} characters.`)
     subtasks.push({ id, title, state: "pending" })
   }
+  const repositories = chosenRepositories(task.repositories, input.repositories ?? [])
+  if (Result.isFailure(repositories)) return Result.fail(repositories.failure)
   return Result.succeed({
     plan,
+    repositories: repositories.success,
     sizing: task.sizing ?? { mode: input.mode, by: "planner" },
     subtasks,
     stages: { ...task.stages, plan: "succeeded" },

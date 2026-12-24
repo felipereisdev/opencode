@@ -12,7 +12,7 @@ import { Environment } from "../../environment/index.js"
 import { Session } from "../../session.js"
 import type { SessionSchema } from "../../session/schema.js"
 import { Task } from "../../task.js"
-import { commentText, taskText, untrustedIssue } from "../../task/prompts.js"
+import { commentText, repositoriesText, taskText, untrustedIssue } from "../../task/prompts.js"
 
 const TaskRef = Schema.Struct({
   id: Task.ID.pipe(optional).annotate({
@@ -27,8 +27,15 @@ const TaskView = Schema.Struct({
   kind: Task.Kind.pipe(optional),
   status: Task.Status,
   stage: Task.Stage.pipe(optional),
-  branch: Schema.String.pipe(optional),
-  pullRequest: Schema.String.pipe(optional),
+  repositories: Schema.Array(
+    Schema.Struct({
+      name: Schema.String,
+      branch: Schema.String.pipe(optional),
+      pullRequest: Schema.String.pipe(optional),
+      /** Whether the task works in it. Absent until its plan decides. */
+      selected: Schema.Boolean.pipe(optional),
+    }),
+  ),
   error: Schema.String.pipe(optional),
   dependsOn: Schema.Array(Task.ID),
   comments: Schema.Number,
@@ -42,8 +49,12 @@ const view = (task: Task.Info): typeof TaskView.Type => ({
   kind: task.kind,
   status: task.status,
   stage: task.stage,
-  branch: task.branch,
-  pullRequest: task.pullRequest?.url,
+  repositories: task.repositories.map((repository) => ({
+    name: repository.name,
+    branch: repository.branch,
+    pullRequest: repository.pullRequest?.url,
+    selected: repository.selected,
+  })),
   error: task.error,
   dependsOn: task.dependsOn,
   comments: task.comments,
@@ -96,6 +107,16 @@ export const Plugin = {
         return yield* tasks.get(Task.ID.make(own))
       })
 
+    /** The project a Session is in: its task's, whose folder is the board's own, or its directory's. */
+    const place = (sessionID: SessionSchema.ID) =>
+      Effect.gen(function* () {
+        const session = yield* caller(sessionID)
+        const own = session.metadata?.task
+        if (typeof own !== "string" || !own.startsWith("tsk_")) return { directory: session.location.directory }
+        const task = yield* tasks.get(Task.ID.make(own))
+        return { project: task.project, directory: task.directory }
+      })
+
     const by = (sessionID: SessionSchema.ID): Task.By => ({ author: "agent", sessionID })
 
     /** A path from the agent, inside the calling Session's directory. */
@@ -126,8 +147,7 @@ export const Plugin = {
           options: { ...options, codemode: { idempotent: true } },
           execute: (_, context) =>
             Effect.gen(function* () {
-              const session = yield* caller(context.sessionID)
-              const list = yield* tasks.list({ directory: session.location.directory })
+              const list = yield* tasks.list(yield* place(context.sessionID))
               return {
                 output: { tasks: list.map(view) },
                 content: list.length ? list.map(line).join("\n") : "No tasks.",
@@ -168,6 +188,7 @@ export const Plugin = {
                   line(task),
                   ...(task.source ? [untrustedIssue(task.source)] : []),
                   taskText(task) || "(no description)",
+                  ...(task.repositories.length > 1 ? [repositoriesText(task)] : []),
                   ...comments.map((comment) => `[${comment.id}] (${comment.author}) ${commentText(comment)}`),
                   ...attachments.map((file) => `[${file.id}] ${file.name} (${file.mime}, ${file.size} bytes)`),
                   ...(task.usage ? [formatUsage(task.usage)] : []),
@@ -207,9 +228,8 @@ export const Plugin = {
           options,
           execute: (input, context) =>
             Effect.gen(function* () {
-              const session = yield* caller(context.sessionID)
               let task = yield* tasks.create({
-                directory: session.location.directory,
+                ...(yield* place(context.sessionID)),
                 title: input.title,
                 description: input.description,
                 kind: input.kind,

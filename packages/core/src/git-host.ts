@@ -95,7 +95,7 @@ export interface Interface {
   readonly issue: (target: Target, number: number) => Effect.Effect<Issue, Error>
   /** Opens a file an issue references, up to `limit` bytes. */
   readonly file: (target: Target, file: IssueFile, limit: number) => Effect.Effect<Download<Error>, Error>
-  readonly merged: (dep: Pick<Task.Info, "directory" | "pullRequest">) => Effect.Effect<boolean>
+  readonly merged: (dep: Pick<Task.Repository, "directory" | "pullRequest">) => Effect.Effect<boolean>
   readonly readerFor: (url: string) => Effect.Effect<PullRequestHost.Reader | undefined>
   readonly connections: HostConnections
 }
@@ -339,7 +339,7 @@ const layer = Layer.effect(
       )
     })
 
-    const merged = Effect.fn("GitHost.merged")(function* (dep: Pick<Task.Info, "directory" | "pullRequest">) {
+    const merged = Effect.fn("GitHost.merged")(function* (dep: Pick<Task.Repository, "directory" | "pullRequest">) {
       const pr = dep.pullRequest
       if (!pr) return false
       const entries = yield* readConnections

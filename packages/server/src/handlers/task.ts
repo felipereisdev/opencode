@@ -10,12 +10,10 @@ import type {
   IssueImportPayload,
   IssueListQuery,
   ListQuery,
-  ProjectSettingsPayload,
   SettingsPayload,
   StartPayload,
   UpdatePayload,
 } from "@opencode/protocol/groups/task"
-import type { ProjectID } from "@opencode/schema/project-id"
 import { Effect } from "effect"
 import { HttpApiSchema } from "effect/http-api"
 
@@ -97,16 +95,6 @@ export const makeTask = Effect.gen(function* () {
     settings: () => tasks.settings.pipe(Effect.map((data) => ({ data }))),
     configure: (payload: SettingsPayload) =>
       tasks.configure(payload).pipe(
-        Effect.map((data) => ({ data })),
-        mapErrors,
-      ),
-    projectSettings: (projectID: ProjectID) =>
-      tasks.projectSettings(projectID).pipe(
-        Effect.map((data) => ({ data })),
-        mapErrors,
-      ),
-    configureProject: (projectID: ProjectID, payload: ProjectSettingsPayload) =>
-      tasks.configureProject(projectID, payload).pipe(
         Effect.map((data) => ({ data })),
         mapErrors,
       ),

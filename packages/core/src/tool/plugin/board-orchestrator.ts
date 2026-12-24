@@ -161,6 +161,10 @@ export const Plugin = {
               description:
                 "In split mode, every `## S<n> · <title>` heading of the plan, in order. Empty in direct mode.",
             }),
+            repositories: Schema.Array(Schema.String).pipe(optional).annotate({
+              description:
+                "When the project has several repositories, the names of the ones the plan changes, from its Repositories section.",
+            }),
           }),
           output: Schema.Struct({
             verdict: Schema.Literals(["approved", "revise", "wait"]),
@@ -205,7 +209,7 @@ export const Plugin = {
         editor.add({
           name: "task_subtask_commit",
           description:
-            "Commit a subtask once its review approved it: the board commits the whole worktree with the subtask's title as the subject and marks it done. After the last subtask the task moves to QA.",
+            "Commit a subtask once its review approved it: the board commits what changed in each repository with the subtask's title as the subject and marks it done. After the last subtask the task moves to QA.",
           input: Schema.Struct({ id: Schema.String.annotate({ description: "The subtask's id, such as S1." }) }),
           output: Schema.Struct({ commit: Schema.String.pipe(optional), task: View }),
           options,

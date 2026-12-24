@@ -44,6 +44,7 @@ import { ModelsDev } from "@opencode/core/models-dev"
 import { SessionRestart } from "@opencode/core/session/execution/restart"
 import { Automation } from "@opencode/core/automation"
 import { GitHost } from "@opencode/core/git-host"
+import { RegisteredProject } from "@opencode/core/registered-project"
 import { Task } from "@opencode/core/task"
 import { Wiki } from "@opencode/core/wiki"
 import { WikiScan } from "@opencode/core/wiki/scan"
@@ -122,6 +123,7 @@ const applicationServiceNodes = [
   SessionRestart.node,
   Automation.node,
   GitHost.node,
+  RegisteredProject.node,
   Task.node,
   Wiki.node,
   WikiScan.node,

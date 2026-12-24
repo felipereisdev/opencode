@@ -368,6 +368,15 @@ export class TaskNotFoundError extends Schema.TaggedError<TaskNotFoundError>()(
   { httpApiStatus: 404 },
 ) {}
 
+export class RegisteredProjectNotFoundError extends Schema.TaggedError<RegisteredProjectNotFoundError>()(
+  "RegisteredProjectNotFoundError",
+  {
+    registeredProjectID: Schema.String,
+    message: Schema.String,
+  },
+  { httpApiStatus: 404 },
+) {}
+
 export class GitHostConnectionNotFoundError extends Schema.TaggedError<GitHostConnectionNotFoundError>()(
   "GitHostConnectionNotFoundError",
   {
