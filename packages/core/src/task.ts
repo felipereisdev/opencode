@@ -180,7 +180,7 @@ export interface IssuesInput extends IssueQuery {
   readonly project?: RegisteredProject.ID
   /** A directory of the repository that holds the issues. */
   readonly directory: string
-  /** The project's Jira issues instead of its repository's. */
+  /** The issues of the project's task provider instead of its repository's. */
   readonly tracker?: boolean
 }
 
@@ -188,7 +188,7 @@ export interface Interface {
   readonly list: (input: ListInput) => Effect.Effect<ReadonlyArray<Info>, InvalidError>
   readonly get: (id: ID) => Effect.Effect<Info, NotFoundError>
   readonly create: (input: CreateInput) => Effect.Effect<Info, InvalidError>
-  /** The open issues of the project's repository or Jira project, each with the task it was imported to. */
+  /** The open issues of the project's repository or task provider, each with the task it was imported to. */
   readonly issues: (input: IssuesInput) => Effect.Effect<IssuePage, InvalidError | RepositoryError>
   /**
    * Creates a task to do from an issue, with its comments, images and files. A file that cannot be read keeps its
@@ -219,7 +219,7 @@ export interface Interface {
   /** Saves board settings. A new Jev key is tested first and rejected if Jev refuses it. */
   readonly configure: (input: SettingsInput) => Effect.Effect<Settings, InvalidError>
   /** Every role's model for a repository's project: the registered project's own, else the board's. */
-  readonly modelsFor: (projectID: ProjectID) => Effect.Effect<RoleModels>
+  readonly modelsFor: (projectID: ProjectID, project?: RegisteredProject.ID) => Effect.Effect<RoleModels>
   /** Runs queued tasks until the server stops. */
   readonly run: Effect.Effect<void>
   /** Polls watched pull requests once, reacting to settled checks, trusted reviews, merges and closures. */
@@ -1757,8 +1757,9 @@ const layer = Layer.effect(
         const closing =
           targets.find(
             ({ target }) =>
-              target?.host === task.source?.host &&
-              target?.projectPath.toLowerCase() === task.source?.project.toLowerCase(),
+              target &&
+              TaskIssue.sameSite(task.source, target) &&
+              target.projectPath.toLowerCase() === task.source?.project.toLowerCase(),
           ) ?? targets.find(({ target }) => target)
         for (const entry of targets) {
           const { repository, worktree, target } = entry
@@ -1782,7 +1783,7 @@ const layer = Layer.effect(
               : "",
             others.length ? ["## Changes in other repositories", ...others].join("\n") : "",
             entry === closing ? (TaskIssue.closes(task.source, target) ?? "") : "",
-            TaskIssue.mentions(task.source) ?? "",
+            TaskIssue.mentions(task.source, target) ?? "",
           ]
             .filter(Boolean)
             .join("\n\n")
@@ -1986,15 +1987,12 @@ const layer = Layer.effect(
             })
             .pipe(Effect.mapError((error) => new InvalidError({ reason: `Session: ${error.message}` })))
           yield* patch(id, () => ({ wiki_session_id: session.id }))
+          const owner = yield* registry.wiki(task.project ?? task.projectID)
           const text = WikiAgent.afterTask({
             context: yield* context(task),
             reports: yield* roleReports(task),
-            pending: (yield* Effect.forEach(task.repositories, (entry) =>
-              wiki.proposals(entry.projectID, "pending"),
-            )).flat(),
-            rejected: (yield* Effect.forEach(task.repositories, (entry) =>
-              wiki.proposals(entry.projectID, "rejected"),
-            )).flat(),
+            pending: yield* wiki.proposals(owner, "pending"),
+            rejected: yield* wiki.proposals(owner, "rejected"),
           })
           return { sessionID: session.id, text }
         }).pipe(Effect.result)
@@ -2611,7 +2609,7 @@ const layer = Layer.effect(
 
     // Issues -----------------------------------------------------------------------------------------------
 
-    /** The repository or Jira project issues come from and the tasks they become, while importing is on for it. */
+    /** The repository or task provider issues come from and the tasks they become, while importing is on for it. */
     const issueSource = (input: {
       readonly project?: RegisteredProject.ID
       readonly directory: string
@@ -2640,7 +2638,7 @@ const layer = Layer.effect(
         if (input.tracker) {
           const tracker = registered?.tracker
           if (!tracker)
-            return yield* new RepositoryError({ reason: "This project has no Jira project. Choose one in Projects." })
+            return yield* new RepositoryError({ reason: "This project has no task provider. Choose one in Projects." })
           const target = yield* gitHost
             .tracker(tracker.connectionID, tracker.project)
             .pipe(Effect.mapError((error) => new InvalidError({ reason: error.message })))
@@ -2677,7 +2675,9 @@ const layer = Layer.effect(
             (rows) =>
               new Map(
                 rows.flatMap((entry) =>
-                  entry.source?.host === target.host && entry.source.project === target.projectPath
+                  entry.source &&
+                  TaskIssue.sameSite(entry.source, target) &&
+                  entry.source.project === target.projectPath
                     ? [[entry.source.number, entry.id] as const]
                     : [],
                 ),
@@ -2954,7 +2954,8 @@ const layer = Layer.effect(
       detach,
       settings,
       configure,
-      modelsFor: (projectID) => Effect.flatMap(scopeOf(projectID), modelsFor),
+      modelsFor: (projectID, project) =>
+        project ? modelsFor({ project, projectID }) : Effect.flatMap(scopeOf(projectID), modelsFor),
       run,
       watchOnce,
       orchestration: {

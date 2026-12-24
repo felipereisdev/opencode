@@ -45,7 +45,7 @@ pub struct RegisteredProject {
     /// What the project is, for the agents that work on its tasks.
     pub description: String,
     pub repositories: Vec<RegisteredRepository>,
-    /// The Jira project its issues can also be imported from.
+    /// Its task provider: where its issues can also be imported from.
     pub tracker: Option<ProjectRepository>,
     pub models: RegisteredProjectModels,
 }

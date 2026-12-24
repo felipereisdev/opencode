@@ -508,6 +508,8 @@ export type WikiSettings = { autoCurate: boolean }
 
 export type WikiPageID = string
 
+export type WikiOwner = string
+
 export type WikiSearchHit = {
   slug: string
   title: string
@@ -1459,7 +1461,7 @@ export type TaskAttachment = {
 
 export type WikiPageSummary = {
   id: WikiPageID
-  projectID: ProjectID
+  projectID: WikiOwner
   slug: string
   title: string
   summary: string
@@ -1469,7 +1471,7 @@ export type WikiPageSummary = {
 
 export type WikiPage = {
   id: WikiPageID
-  projectID: ProjectID
+  projectID: WikiOwner
   slug: string
   title: string
   summary: string
@@ -1480,7 +1482,7 @@ export type WikiPage = {
 
 export type WikiVersion = {
   id: WikiVersionID
-  projectID: ProjectID
+  projectID: WikiOwner
   pageID: WikiPageID
   slug: string
   title: string
@@ -1492,7 +1494,7 @@ export type WikiVersion = {
 
 export type WikiProposal = {
   id: WikiProposalID
-  projectID: ProjectID
+  projectID: WikiOwner
   kind: WikiProposalKind
   pageID?: WikiPageID
   slug: string

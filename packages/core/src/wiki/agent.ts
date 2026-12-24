@@ -24,7 +24,7 @@ Durable knowledge is ${WikiRules.DURABLE}.
 - It is: "Pest Browser 5.x needs PHP 8.4, so this project stays on 4.3", "take the board lock before the task lock, or the worker deadlocks", "the e2e suite needs the queue container running".
 - It is not: what a task did or changed ("M1-03 added the test X"), what the code or the instructions file (\`AGENTS.md\`, \`CLAUDE.md\`) plainly shows ("the project uses Laravel"), generic advice, or a secret.
 
-Stay inside your working directory: read nothing outside it. If you cannot find the wiki's tools, stop at once and say so; never look for the wiki another way.
+Read only this project: your working directory and, when the message lists several repositories, each of them at the path it gives. If you cannot find the wiki's tools, stop at once and say so; never look for the wiki another way.
 
 A weak page costs every agent that reads it: proposing nothing is better.
 
@@ -33,13 +33,14 @@ A weak page costs every agent that reads it: proposing nothing is better.
 1. Read the material in the message, then list the wiki's pages (\`wiki_list\`) and search it (\`wiki_search\`) for the subjects the material touches. Read in full (\`wiki_read\`) each page you may change.
 2. **Correct first.** Propose an update for each page that is no longer true, or a deletion when nothing in it holds any more.
 3. **Then add.** Put a new fact in the page that already covers its subject; create a page only when none does.
-4. Check every fact in the repository, or in the evidence the material gives, before you propose it. Leave out what you cannot confirm.
+4. Check every fact in the repository it is about, or in the evidence the material gives, before you propose it. Leave out what you cannot confirm.
 
 The message gives the most proposals you may make: spend them on corrections first, then on what would save the next task the most.
 
 # Writing a page
 
 - One subject per page, at most 8 KB. State facts in the present, for a reader who never heard of the task: what holds, why, and what to do about it. Name files, symbols and commands exactly.
+- The wiki covers the whole project. When it has several repositories, say which one each fact is about, start paths with the repository's name, and record what holds between them (contracts, shared data, the order to change or deploy them) once, in a page of its own.
 - An update carries the whole page: keep everything in it that still holds, and say in the rationale why anything you dropped no longer does.
 - Write in the language of the wiki's pages; with no pages yet, in the language of the message's title.
 - A rejected proposal is final for this run: do not propose it again in other words. Propose again something rejected before only when a new fact changes the case, and state that fact in the rationale.
@@ -73,9 +74,9 @@ export const afterTask = (input: {
       : `It is **done**${requests.length ? `, in ${requests.join(" and ")}` : ""}. Other tasks build on it from now on, so write as if its change were merged, and look for pages the change made false.`,
     `Most tasks reveal little that lasts: nothing to record is a normal, good result. You may make at most ${WikiRules.PROPOSALS_PER_SESSION} proposals.`,
     several
-      ? "Each repository has a wiki of its own: search returns the pages of all of them, and a proposal names the repository whose wiki it changes."
+      ? "The project's one wiki covers all its repositories. Read the ones the task did not change too, where they use or explain what it did: a fact that holds between repositories is worth the most, since no single one shows it."
       : "",
-    `You are in the task's ${several ? "folder, with a worktree of each repository" : "worktree"}. See the change with \`git log --oneline ${base}..HEAD\`, \`git diff ${base}...HEAD\` and, for what was left uncommitted, \`git status --short\` and \`git diff HEAD\`.`,
+    `You are in the task's ${several ? "folder, with a worktree of each repository it changed" : "worktree"}. See the change with \`git log --oneline ${base}..HEAD\`, \`git diff ${base}...HEAD\` and, for what was left uncommitted, \`git status --short\` and \`git diff HEAD\`.`,
     task.plan ? `## Plan\n\n${task.plan}` : "",
     ...input.reports.flatMap((report) =>
       report.text ? [`## Report: ${report.title}\n\n${report.text.slice(-REPORT_MAX)}`] : [],
@@ -90,6 +91,8 @@ export const afterTask = (input: {
 /** What the agent reads when the person asks for a scan of the whole project. */
 export const scan = (input: {
   readonly project: string
+  /** Every repository of the project; the agent runs in the first. */
+  readonly repositories: ReadonlyArray<{ readonly name: string; readonly directory: string }>
   readonly pages: ReadonlyArray<Wiki.PageSummary>
   readonly pending: ReadonlyArray<Wiki.Proposal>
   readonly rejected: ReadonlyArray<Wiki.Proposal>
@@ -97,8 +100,16 @@ export const scan = (input: {
   [
     `# Scan of the project ${input.project}`,
     input.pages.length
-      ? `Read this project and bring its wiki up to date. First check each page below against the repository, and propose an update or a deletion for what is no longer true. Then propose the pages it lacks.`
+      ? `Read this project and bring its wiki up to date. First check each page below against the project's files, and propose an update or a deletion for what is no longer true. Then propose the pages it lacks.`
       : "Read this project, whose wiki is still empty, and propose its first pages, in the language of the project's own documents.",
+    input.repositories.length > 1
+      ? [
+          "## Repositories",
+          "The project is made up of these repositories, and its one wiki covers them all. Read every one, at its path:",
+          ...input.repositories.map((repository) => `- ${repository.name}: \`${repository.directory}\``),
+          "Your working directory is the first. Look above all for what holds between them and no single one shows: the contracts one expects of another, the data they share, and the order to change or deploy them.",
+        ].join("\n")
+      : "",
     `You are in the person's own working copy, which may hold unfinished changes: record what the project is, not work in progress. You have only the tools that read files and the wiki's, and no shell. To search, use \`glob\` and \`grep\` or, in a script, \`Bun.Glob\` and \`Bun.file\`, many files per script; skip dependencies, build output and generated files. Files with secrets are refused: leave them.`,
     [
       "Look where costly knowledge hides, and follow what you find:",

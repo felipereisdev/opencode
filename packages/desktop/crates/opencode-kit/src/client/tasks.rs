@@ -195,7 +195,7 @@ impl Server {
 
     /// `GET /api/experimental/board/issue` (`experimental.task.issue.list`): a page, from 1, of the open
     /// issues of the repository at `directory`, one of the registered `project`'s, or of the project's
-    /// Jira project when `tracker`.
+    /// task provider when `tracker`.
     #[allow(clippy::too_many_arguments)]
     pub async fn task_issues(&self, project: Option<&str>, directory: &str, tracker: bool, search: &str, label: Option<&str>, assigned: bool, page: u32) -> Result<TaskIssuePage, WireError> {
         let mut path = format!("/api/experimental/board/issue?directory={}&page={page}", encode_component(directory));
@@ -222,7 +222,7 @@ impl Server {
     }
 
     /// `POST /api/experimental/board/issue/import` (`experimental.task.issue.import`): a task from issue
-    /// `number` of the repository at `directory`, or of the Jira project when `tracker`, with its comments and files; the server downloads them first, which can take minutes.
+    /// `number` of the repository at `directory`, or of the task provider when `tracker`, with its comments and files; the server downloads them first, which can take minutes.
     pub async fn import_task_issue(&self, project: Option<&str>, directory: &str, tracker: bool, number: u64) -> Result<Option<TaskInfo>, WireError> {
         let mut body = json!({ "directory": directory, "number": number });
         if tracker {

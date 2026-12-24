@@ -1,9 +1,9 @@
 //! The project form's dialog: the name, what the project is, its repositories, and
-//! the Jira project its issues are in. Choosing a folder reads its branches, one of which becomes the base, and finds its GitHub or GitLab
+//! the task provider its issues are in. Choosing a folder reads its branches, one of which becomes the base, and finds its GitHub or GitLab
 //! repository from `origin`.
 
 use opencode_i18n::t;
-use opencode_kit::model::{GitHostConnection, RepositoryInspection};
+use opencode_kit::model::{GitHostConnection, RepositoryInspection, TaskHost};
 use opencode_ui::dialog::TITLE;
 use opencode_ui::focus::FocusExt as _;
 use opencode_ui::palette::{Pal, kit};
@@ -130,9 +130,10 @@ fn fields(s: &App, p: &Pal, open: &Form, narrow: bool) -> El {
         .build(k)
         .key("projects-form-add")
         .cursor(if open.saving() { Cursor::NotAllowed } else { Cursor::Pointer });
-    // A repository is never on Jira, and only Jira is a project's tracker.
-    let (jiras, hosts): (Vec<_>, Vec<_>) = super::view::hosts(s).iter().cloned().partition(|host| host.provider.is_jira());
-    let tracker = (crate::surfaces::board::import::enabled(s) || matches!(open.tracker, Tracker::Linked { .. })).then(|| tracker(s, p, open, &jiras, narrow));
+    let accounts = super::view::hosts(s);
+    // A repository is never on Jira.
+    let hosts: Vec<_> = accounts.iter().filter(|host| !host.provider.is_jira()).cloned().collect();
+    let tracker = (crate::surfaces::board::import::enabled(s) || matches!(open.tracker, Tracker::Linked { .. })).then(|| tracker(s, p, open, accounts, narrow));
     let repositories = col()
         .w_full()
         .min_w(0.0)
@@ -153,45 +154,81 @@ fn fields(s: &App, p: &Pal, open: &Form, narrow: bool) -> El {
         .children(tracker)
 }
 
-/// The Jira project linked to this one, or the way to link it.
-fn tracker(s: &App, p: &Pal, open: &Form, jiras: &[GitHostConnection], narrow: bool) -> El {
-    let hint = if jiras.is_empty() && matches!(open.tracker, Tracker::None) { t!("projects.form.noJira") } else { t!("projects.form.jiraHint") };
+/// Where the project's issues are: a provider, one of its saved accounts, and the repository or project there.
+fn tracker(s: &App, p: &Pal, open: &Form, accounts: &[GitHostConnection], narrow: bool) -> El {
+    let none = accounts.is_empty() && matches!(open.tracker, Tracker::None);
     let section = col()
         .key("projects-form-tracker")
         .w_full()
         .min_w(0.0)
         .gap(8.0)
-        .child(text(t!("projects.form.jira")).font(LABEL).color(p.text))
-        .child(text(hint).font(HINT).color(p.muted).w_full().wrap());
+        .child(text(t!("projects.form.tracker")).font(LABEL).color(p.text))
+        .child(text(if none { t!("projects.form.noTrackers") } else { t!("projects.form.trackerHint") }).font(HINT).color(p.muted).w_full().wrap());
+    if none {
+        return section;
+    }
+    let fill = |menu: El| if narrow { menu.w_full().max_w(f32::INFINITY).justify_between() } else { menu };
     let Tracker::Linked { connection, project } = &open.tracker else {
-        let Some(first) = jiras.first().map(|host| host.id.clone()) else { return section };
-        let link = button(t!("projects.form.linkJira"), ButtonVariant::Neutral)
-            .control_size(if narrow { ControlSize::Regular } else { ControlSize::Small })
-            .icon(&ic::LINK)
-            .disabled(open.saving())
-            .on_press(move |s: &mut App, tx: &mut Tx| {
-                dispatch(s, Event::LinkTracker(first.clone()), tx);
-                tx.focus("projects-form-tracker-project", false);
-            })
-            .build(&kit(p))
-            .key("projects-form-tracker-link")
-            .cursor(if open.saving() { Cursor::NotAllowed } else { Cursor::Pointer });
-        return section.child(if narrow { link.h(compact::TOUCH).w_full() } else { row().child(link) });
+        let menu = provider_menu(s, p, accounts, None, t!("projects.form.trackerNone"), narrow);
+        return section.child(line(p, narrow, t!("projects.form.trackerProvider"), fill(menu)));
     };
-    let host = host_menu(s, p, "projects-form-tracker-host".to_owned(), jiras, connection, narrow, |s, id, tx| dispatch(s, Event::LinkTracker(id), tx));
-    let key = TextInput::new(project)
+    let provider = accounts.iter().find(|account| account.id == *connection).map(|account| account.provider);
+    let menu = provider_menu(s, p, accounts, provider, provider.map_or(t!("projects.form.hostRemoved"), TaskHost::label), narrow);
+    let same: Vec<_> = accounts.iter().filter(|account| Some(account.provider) == provider).cloned().collect();
+    let account = host_menu(s, p, ("projects-form-tracker-host".to_owned(), t!("projects.form.trackerAccount")), &same, connection, narrow, |s, id, tx| {
+        dispatch(s, Event::PickTrackerAccount(id), tx);
+    });
+    let (label, placeholder) = if provider.is_some_and(TaskHost::is_jira) {
+        (t!("projects.form.trackerProject"), t!("projects.form.jiraPlaceholder"))
+    } else {
+        (t!("projects.form.trackerRepository"), t!("projects.form.sourcePlaceholder"))
+    };
+    let field = TextInput::new(project)
         .width(None)
         .spellcheck(false)
         .disabled(open.saving())
-        .placeholder(t!("projects.form.jiraPlaceholder"))
-        .label(t!("projects.form.jiraProject"))
+        .placeholder(placeholder)
+        .label(label)
         .selection_style(p.field_selection)
         .on_edit(|s: &mut App| form(s).tracker_mut())
         .build(&kit(p))
         .key("projects-form-tracker-project")
-        .h(if narrow { compact::TOUCH } else { 28.0 });
-    let unlink = small(p, narrow, t!("projects.form.unlinkJira"), "projects-form-tracker-unlink".to_owned(), |s, tx| dispatch(s, Event::UnlinkTracker, tx));
-    section.child(beside(host, key, unlink, narrow))
+        .h(if narrow { compact::TOUCH } else { 28.0 })
+        .grow(1.0)
+        .shrink()
+        .min_w(0.0);
+    section
+        .child(line(p, narrow, t!("projects.form.trackerProvider"), fill(menu)))
+        // An account that was removed leaves nothing to pick from: another provider starts over.
+        .children(provider.is_some().then(|| line(p, narrow, t!("projects.form.trackerAccount"), fill(account))))
+        .child(line(p, narrow, label, if narrow { row().w_full().child(field) } else { field }))
+}
+
+/// The providers with a saved account, and none.
+fn provider_menu(s: &App, p: &Pal, accounts: &[GitHostConnection], current: Option<TaskHost>, words: &str, narrow: bool) -> El {
+    let anchor = "projects-form-tracker-provider";
+    let linked = matches!(s.kernel.slots.get(&PROJECTS_STATE).form.as_deref(), Some(Form { tracker: Tracker::Linked { .. }, .. }));
+    // Each provider stands for its first account, which the next menu changes.
+    let rows: Vec<(TaskHost, String)> =
+        TaskHost::ALL.into_iter().filter_map(|provider| Some((provider, accounts.iter().find(|account| account.provider == provider)?.id.clone()))).collect();
+    menu_box(s, p, anchor, t!("projects.form.trackerProvider"), words.to_owned(), narrow).menu_button(anchor, move |s: &mut App, tx: &mut Tx| {
+        let none = Menu::new(t!("projects.form.trackerProvider")).align(Align::Start).gap(4.0).item(Item::new("", t!("projects.form.trackerNone")).checked(!linked));
+        let menu = rows.iter().fold(none, |menu, (provider, _)| menu.item(Item::new(provider.key(), provider.label()).checked(current == Some(*provider))));
+        let rows = rows.clone();
+        popup::open(s, menu, anchor, tx, move |s: &mut App, picked, tx| {
+            let Some(picked) = picked else { return };
+            // The one already picked keeps its account and what was written.
+            if current.is_some_and(|provider| provider.key() == picked) {
+                return;
+            }
+            let account = rows.iter().find(|(provider, _)| provider.key() == picked).map(|(_, account)| account.clone());
+            let linked = account.is_some();
+            dispatch(s, Event::PickTracker(account), tx);
+            if linked {
+                tx.focus("projects-form-tracker-project", false);
+            }
+        });
+    })
 }
 
 /// A host's menu, what is written on it and the way back: in a row, or the field under them on a phone.
@@ -202,11 +239,11 @@ fn beside(host: El, field: El, back: El, narrow: bool) -> El {
     row().w_full().min_w(0.0).gap(8.0).center_y().child(host).child(field.grow(1.0).shrink().min_w(0.0)).child(back)
 }
 
-/// The menu of the saved connections, showing the one whose ID is `current`.
+/// The menu of the saved connections, by its key and label, showing the one whose ID is `current`.
 fn host_menu(
     s: &App,
     p: &Pal,
-    anchor: String,
+    (anchor, label): (String, &'static str),
     hosts: &[GitHostConnection],
     current: &str,
     narrow: bool,
@@ -214,8 +251,8 @@ fn host_menu(
 ) -> El {
     let name = hosts.iter().find(|host| host.id == current).map_or_else(|| t!("projects.form.hostRemoved").to_owned(), |host| host.name.clone());
     let (rows, picked, at) = (hosts.to_vec(), current.to_owned(), anchor.clone());
-    menu_box(s, p, &anchor, t!("projects.form.host"), name, narrow).max_w(180.0).menu_button(anchor, move |s: &mut App, tx: &mut Tx| {
-        let menu = rows.iter().fold(Menu::new(t!("projects.form.host")).align(Align::Start).gap(4.0), |menu, host| {
+    menu_box(s, p, &anchor, label, name, narrow).max_w(180.0).menu_button(anchor, move |s: &mut App, tx: &mut Tx| {
+        let menu = rows.iter().fold(Menu::new(label).align(Align::Start).gap(4.0), |menu, host| {
             menu.item(Item::new(host.id.clone(), host.name.clone()).checked(host.id == picked))
         });
         let pick = pick.clone();
@@ -283,7 +320,7 @@ fn repository(s: &App, p: &Pal, entry: &Entry, hosts: &[GitHostConnection], savi
         .children(body)
 }
 
-/// A labelled control of a repository: beside its label, or under it on a phone.
+/// A labelled control: beside its label, or under it on a phone.
 fn line(p: &Pal, narrow: bool, words: &str, control: El) -> El {
     let label = text(words.to_owned()).font(HINT).color(p.muted);
     if narrow {
@@ -391,7 +428,7 @@ fn source(s: &App, p: &Pal, entry: &Entry, found: &RepositoryInspection, hosts: 
         }));
     };
     let pick = move |s: &mut App, connection: String, tx: &mut Tx| dispatch(s, Event::ChooseSource { key, connection }, tx);
-    let host = host_menu(s, p, format!("projects-form-host-{key}"), hosts, connection, narrow, pick);
+    let host = host_menu(s, p, (format!("projects-form-host-{key}"), t!("projects.form.host")), hosts, connection, narrow, pick);
     let path = TextInput::new(project)
         .width(None)
         .spellcheck(false)

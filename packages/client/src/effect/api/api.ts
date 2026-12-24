@@ -2913,14 +2913,14 @@ export type ExperimentalWikiSettingsUpdateOperation<E = never> = (
   input?: ExperimentalWikiSettingsUpdateInput,
 ) => Effect.Effect<ExperimentalWikiSettingsUpdateOutput, E>
 
-export type ExperimentalWikiPageListInput = { readonly projectID: Project.ID }
+export type ExperimentalWikiPageListInput = { readonly projectID: Wiki.Owner }
 export type ExperimentalWikiPageListOutput = ReadonlyArray<Wiki.PageSummary>
 export type ExperimentalWikiPageListOperation<E = never> = (
   input: ExperimentalWikiPageListInput,
 ) => Effect.Effect<ExperimentalWikiPageListOutput, E>
 
 export type ExperimentalWikiSearchInput = {
-  readonly projectID: Project.ID
+  readonly projectID: Wiki.Owner
   readonly query: string
   readonly limit?: number | undefined
 }
@@ -2929,14 +2929,14 @@ export type ExperimentalWikiSearchOperation<E = never> = (
   input: ExperimentalWikiSearchInput,
 ) => Effect.Effect<ExperimentalWikiSearchOutput, E>
 
-export type ExperimentalWikiPageGetInput = { readonly projectID: Project.ID; readonly slug: string }
+export type ExperimentalWikiPageGetInput = { readonly projectID: Wiki.Owner; readonly slug: string }
 export type ExperimentalWikiPageGetOutput = Wiki.Page
 export type ExperimentalWikiPageGetOperation<E = never> = (
   input: ExperimentalWikiPageGetInput,
 ) => Effect.Effect<ExperimentalWikiPageGetOutput, E>
 
 export type ExperimentalWikiPageCreateInput = {
-  readonly projectID: Project.ID
+  readonly projectID: Wiki.Owner
   readonly slug?: string | undefined
   readonly title: string
   readonly summary: string
@@ -2948,7 +2948,7 @@ export type ExperimentalWikiPageCreateOperation<E = never> = (
 ) => Effect.Effect<ExperimentalWikiPageCreateOutput, E>
 
 export type ExperimentalWikiPageUpdateInput = {
-  readonly projectID: Project.ID
+  readonly projectID: Wiki.Owner
   readonly slug: string
   readonly title?: string | undefined
   readonly summary?: string | undefined
@@ -2960,32 +2960,32 @@ export type ExperimentalWikiPageUpdateOperation<E = never> = (
   input: ExperimentalWikiPageUpdateInput,
 ) => Effect.Effect<ExperimentalWikiPageUpdateOutput, E>
 
-export type ExperimentalWikiPageDeleteInput = { readonly projectID: Project.ID; readonly slug: string }
+export type ExperimentalWikiPageDeleteInput = { readonly projectID: Wiki.Owner; readonly slug: string }
 export type ExperimentalWikiPageDeleteOutput = void
 export type ExperimentalWikiPageDeleteOperation<E = never> = (
   input: ExperimentalWikiPageDeleteInput,
 ) => Effect.Effect<ExperimentalWikiPageDeleteOutput, E>
 
-export type ExperimentalWikiVersionListInput = { readonly projectID: Project.ID; readonly slug: string }
+export type ExperimentalWikiVersionListInput = { readonly projectID: Wiki.Owner; readonly slug: string }
 export type ExperimentalWikiVersionListOutput = ReadonlyArray<Wiki.Version>
 export type ExperimentalWikiVersionListOperation<E = never> = (
   input: ExperimentalWikiVersionListInput,
 ) => Effect.Effect<ExperimentalWikiVersionListOutput, E>
 
-export type ExperimentalWikiVersionDeletedInput = { readonly projectID: Project.ID }
+export type ExperimentalWikiVersionDeletedInput = { readonly projectID: Wiki.Owner }
 export type ExperimentalWikiVersionDeletedOutput = ReadonlyArray<Wiki.Version>
 export type ExperimentalWikiVersionDeletedOperation<E = never> = (
   input: ExperimentalWikiVersionDeletedInput,
 ) => Effect.Effect<ExperimentalWikiVersionDeletedOutput, E>
 
-export type ExperimentalWikiVersionRestoreInput = { readonly projectID: Project.ID; readonly versionID: Wiki.VersionID }
+export type ExperimentalWikiVersionRestoreInput = { readonly projectID: Wiki.Owner; readonly versionID: Wiki.VersionID }
 export type ExperimentalWikiVersionRestoreOutput = Wiki.Page
 export type ExperimentalWikiVersionRestoreOperation<E = never> = (
   input: ExperimentalWikiVersionRestoreInput,
 ) => Effect.Effect<ExperimentalWikiVersionRestoreOutput, E>
 
 export type ExperimentalWikiProposalListInput = {
-  readonly projectID: Project.ID
+  readonly projectID: Wiki.Owner
   readonly status?: Wiki.ProposalStatus | undefined
 }
 export type ExperimentalWikiProposalListOutput = ReadonlyArray<Wiki.Proposal>
@@ -2994,7 +2994,7 @@ export type ExperimentalWikiProposalListOperation<E = never> = (
 ) => Effect.Effect<ExperimentalWikiProposalListOutput, E>
 
 export type ExperimentalWikiProposalAcceptInput = {
-  readonly projectID: Project.ID
+  readonly projectID: Wiki.Owner
   readonly proposalID: Wiki.ProposalID
 }
 export type ExperimentalWikiProposalAcceptOutput = Wiki.Proposal
@@ -3003,7 +3003,7 @@ export type ExperimentalWikiProposalAcceptOperation<E = never> = (
 ) => Effect.Effect<ExperimentalWikiProposalAcceptOutput, E>
 
 export type ExperimentalWikiProposalRejectInput = {
-  readonly projectID: Project.ID
+  readonly projectID: Wiki.Owner
   readonly proposalID: Wiki.ProposalID
   readonly reason?: string | undefined
 }
@@ -3012,13 +3012,13 @@ export type ExperimentalWikiProposalRejectOperation<E = never> = (
   input: ExperimentalWikiProposalRejectInput,
 ) => Effect.Effect<ExperimentalWikiProposalRejectOutput, E>
 
-export type ExperimentalWikiScanGetInput = { readonly projectID: Project.ID }
+export type ExperimentalWikiScanGetInput = { readonly projectID: Wiki.Owner }
 export type ExperimentalWikiScanGetOutput = Wiki.Scan | null
 export type ExperimentalWikiScanGetOperation<E = never> = (
   input: ExperimentalWikiScanGetInput,
 ) => Effect.Effect<ExperimentalWikiScanGetOutput, E>
 
-export type ExperimentalWikiScanStartInput = { readonly projectID: Project.ID }
+export type ExperimentalWikiScanStartInput = { readonly projectID: Wiki.Owner }
 export type ExperimentalWikiScanStartOutput = Wiki.Scan
 export type ExperimentalWikiScanStartOperation<E = never> = (
   input: ExperimentalWikiScanStartInput,

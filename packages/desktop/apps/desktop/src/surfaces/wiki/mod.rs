@@ -23,6 +23,7 @@ use std::collections::HashMap;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
+use opencode_feature_projects::{offered_projects, registered_with};
 use opencode_kernel::{CommandEntry, Feature, KernelBuilder, OverlayRegistration, Slot};
 use opencode_kit::model::{WikiPage, WikiPageSummary, WikiProposal, WikiScan, WikiScanState, WikiSearchHit, WikiVersion};
 use opencode_kit::servers::ServerKey;
@@ -300,20 +301,25 @@ pub fn toggle(s: &mut App, tx: &mut Tx) {
     tx.instant();
 }
 
-/// The project the wiki shows: the one picked before while it is still open, else the last used.
+/// The project the wiki shows: the one picked before while it is still offered, else the last used.
+/// A wiki covers all the repositories of a registered project, so one of them stands for it.
 pub fn project_id(s: &App) -> Option<String> {
-    let picked = s.kernel.slots.get(&WIKI_STATE).project.as_ref();
-    if let Some(id) = picked.filter(|id| s.used_projects().iter().any(|p| &p.id == *id)) {
+    let offered = offered_projects(s);
+    let find = |id: &str| {
+        let id = registered_with(s, id).map_or(id, |r| &r.id);
+        offered.iter().find(|p| p.id == id)
+    };
+    let st = s.kernel.slots.get(&WIKI_STATE);
+    // An address may name the project before the server's register is read.
+    if s.project_state.registered.is_none()
+        && let Some(id) = st.project.as_ref().filter(|id| id.starts_with("rpj_"))
+        && st.server.as_ref().is_some_and(|key| crate::servers::runtime::same_peer_key(key, crate::servers::runtime::active(s)))
+    {
         return Some(id.clone());
     }
-    s.last_used_project().or_else(|| s.used_projects().into_iter().next()).map(|p| p.id.clone())
-}
-
-/// How the menu names a wiki. Each repository has its own, so one of several goes under its
-/// project's name.
-pub(super) fn wiki_name(s: &App, project: &opencode_kit::model::Project) -> String {
-    let (_, name) = opencode_feature_projects::shown(s, project);
-    if opencode_feature_projects::is_one_of_several(s, &project.id) { format!("{name} / {}", project.name) } else { name.to_owned() }
+    let picked = st.project.as_deref().and_then(find);
+    let project = picked.or_else(|| s.last_used_project().and_then(|p| find(&p.id))).or(offered.first())?;
+    Some(project.id.to_owned())
 }
 
 pub fn pick_project(s: &mut App, id: String, tx: &mut Tx) {

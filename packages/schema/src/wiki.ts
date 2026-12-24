@@ -2,9 +2,15 @@ export * as Wiki from "./wiki.js"
 
 import { Schema } from "effect"
 import { ascending } from "./identifier.js"
-import { ProjectID } from "./project-id.js"
 import { DateTimeUtcFromMillis, PositiveInt, optional, statics } from "./schema.js"
 import { SessionID } from "./session-id.js"
+
+/**
+ * The project a wiki belongs to: a registered project's ID, whose wiki covers all its repositories. A repository in no
+ * registered project has a wiki of its own, under its `Project` ID, until a project takes it.
+ */
+export const Owner = Schema.String.pipe(Schema.brand("Wiki.Owner"), Schema.annotate({ identifier: "Wiki.Owner" }))
+export type Owner = typeof Owner.Type
 
 export const PageID = Schema.String.check(Schema.isStartingWith("wpg_")).pipe(
   Schema.brand("Wiki.PageID"),
@@ -37,7 +43,7 @@ const Time = Schema.Struct({ created: DateTimeUtcFromMillis, updated: DateTimeUt
 
 export const PageSummary = Schema.Struct({
   id: PageID,
-  projectID: ProjectID,
+  projectID: Owner,
   /** Kebab-case, unique in the project. */
   slug: Schema.String,
   title: Schema.String,
@@ -59,7 +65,7 @@ export interface Page extends Schema.Schema.Type<typeof Page> {}
 /** What a page said before a change replaced it or a deletion removed it. */
 export const Version = Schema.Struct({
   id: VersionID,
-  projectID: ProjectID,
+  projectID: Owner,
   pageID: PageID,
   slug: Schema.String,
   title: Schema.String,
@@ -109,7 +115,7 @@ export interface Decision extends Schema.Schema.Type<typeof Decision> {}
 
 export const Proposal = Schema.Struct({
   id: ProposalID,
-  projectID: ProjectID,
+  projectID: Owner,
   kind: ProposalKind,
   /** The page it changes; for `create`, the page it created once accepted. */
   pageID: PageID.pipe(optional),

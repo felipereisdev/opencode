@@ -32,7 +32,7 @@ const task = (over: Partial<Task.Info>): Task.Info => ({
 
 const proposal = (over: Partial<Wiki.Proposal>): Wiki.Proposal => ({
   id: "wpp_1" as Wiki.ProposalID,
-  projectID: "prj_1" as Wiki.Proposal["projectID"],
+  projectID: "prj_1" as Wiki.Owner,
   kind: "create",
   slug: "pest-browser",
   title: "Pest Browser",
@@ -86,7 +86,7 @@ describe("a scan's message", () => {
   const page = (slug: string) =>
     ({
       id: `wpg_${slug}` as Wiki.PageID,
-      projectID: "prj_1" as Wiki.Proposal["projectID"],
+      projectID: "prj_1" as Wiki.Owner,
       slug,
       title: "Locks",
       summary: "Board first.",
@@ -95,17 +95,20 @@ describe("a scan's message", () => {
     }) satisfies Wiki.PageSummary
 
   test("asks an empty wiki for its first pages, and one with pages to check them first", () => {
-    const first = WikiAgent.scan({ project: "shop", pages: [], pending: [], rejected: [] })
+    const first = WikiAgent.scan({ project: "shop", repositories: [repository], pages: [], pending: [], rejected: [] })
     expect(first).toContain("still empty")
     expect(first).toContain("at most 15 proposals")
     expect(first).not.toContain("## Pages")
+    expect(first).not.toContain("## Repositories")
     const again = WikiAgent.scan({
       project: "shop",
+      repositories: [repository, { ...repository, name: "web", directory: "/web" }],
       pages: [page("locks")],
       pending: [],
       rejected: [proposal({ status: "rejected", decision: { by: "jev", detail: "generic advice" } })],
     })
     expect(again).toContain("First check each page below")
+    expect(again).toContain("- repo: `/repo`\n- web: `/web`")
     expect(again).toContain("- `locks` · Locks · Board first.")
     expect(again).toContain("Decision: generic advice")
   })

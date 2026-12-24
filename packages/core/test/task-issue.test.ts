@@ -99,11 +99,19 @@ describe("issue text", () => {
   })
 
   test("the pull request closes the issue only on the issue's own host", () => {
-    const source = { host: "github" as const, project: "acme/app", number: 7, url: "" }
-    expect(TaskIssue.closes(source, { host: "github", projectPath: "Acme/App" })).toBe("Closes #7")
-    expect(TaskIssue.closes(source, { host: "github", projectPath: "fork/app" })).toBe("Closes acme/app#7")
-    expect(TaskIssue.closes(source, { host: "gitlab", projectPath: "acme/app" })).toBeUndefined()
-    expect(TaskIssue.closes(undefined, { host: "github", projectPath: "acme/app" })).toBeUndefined()
+    const source = { host: "github" as const, project: "acme/app", number: 7, url: "https://github.com/acme/app/issues/7" }
+    const github = { host: "github" as const, url: "https://github.com" }
+    const gitlab = { host: "gitlab" as const, url: "https://git.acme.test" }
+    expect(TaskIssue.closes(source, { ...github, projectPath: "Acme/App" })).toBe("Closes #7")
+    expect(TaskIssue.closes(source, { ...github, projectPath: "fork/app" })).toBe("Closes acme/app#7")
+    expect(TaskIssue.closes(source, { ...gitlab, projectPath: "acme/app" })).toBeUndefined()
+    expect(TaskIssue.closes(undefined, { ...github, projectPath: "acme/app" })).toBeUndefined()
+    // Another server of the same kind may have a project of that name, whose issue 7 is not this one.
+    const enterprise = { host: "github" as const, url: "https://github.acme.test" }
+    expect(TaskIssue.closes(source, { ...enterprise, projectPath: "acme/app" })).toBeUndefined()
+    expect(TaskIssue.mentions(source, github)).toBeUndefined()
+    for (const target of [gitlab, enterprise])
+      expect(TaskIssue.mentions(source, target)).toBe("Issue: [acme/app#7](https://github.com/acme/app/issues/7)")
   })
 
   test("imported files replace their references wherever the text has them", () => {
@@ -323,6 +331,48 @@ it.live("a project's chosen repository wins over its origin remote", () =>
 
       yield* registry.update(project.id, { repositories: [{ directory, source: null }] })
       expect((yield* tasks.issues({ directory })).project).toBe("me/fork")
+    }).pipe(Effect.provide(layer))
+  }),
+)
+
+it.live("a project imports issues from its task provider, whose account need not be its repository's", () =>
+  Effect.gen(function* () {
+    const code = yield* fakeHost(() => ({ "/api/v3/user": () => Response.json({ login: "me" }) }))
+    const api = "/api/v4/projects/team%2Fbacklog"
+    const planning = yield* fakeHost((origin) => {
+      const issue = { iid: 3, title: "Add export", web_url: `${origin}/team/backlog/-/issues/3`, labels: [], description: "" }
+      return {
+        "/api/v4/user": () => Response.json({ username: "me" }),
+        [`${api}/labels`]: () => Response.json([]),
+        [`${api}/issues`]: () => Response.json([issue]),
+        [`${api}/issues/3`]: () => Response.json(issue),
+        [`${api}/issues/3/notes`]: () => Response.json([]),
+      }
+    })
+    const directory = yield* projectAt(`${code.url}/me/app.git`)
+    yield* Effect.gen(function* () {
+      const tasks = yield* Task.Service
+      const hosts = yield* GitHost.Service
+      const registry = yield* RegisteredProject.Service
+      yield* hosts.connections.create({ provider: "github", name: "Code", url: code.url, token: TOKEN })
+      const gitlab = yield* hosts.connections.create({
+        provider: "gitlab",
+        name: "Planning",
+        url: planning.url,
+        token: TOKEN,
+      })
+      const project = yield* registry.create({
+        repositories: [{ directory }],
+        tracker: { connectionID: gitlab.id, project: `${planning.url}/team/backlog/-/issues` },
+      })
+      expect(project.tracker).toEqual({ connectionID: gitlab.id, project: "team/backlog" })
+
+      const from = { project: project.id, directory, tracker: true }
+      expect(yield* tasks.issues(from)).toMatchObject({ host: "gitlab", project: "team/backlog", issues: [{ number: 3 }] })
+      expect(yield* tasks.importIssue({ ...from, number: 3 })).toMatchObject({
+        project: project.id,
+        source: { host: "gitlab", project: "team/backlog", number: 3, url: `${planning.url}/team/backlog/-/issues/3` },
+      })
     }).pipe(Effect.provide(layer))
   }),
 )

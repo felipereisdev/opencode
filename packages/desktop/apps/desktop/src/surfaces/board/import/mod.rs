@@ -1,5 +1,5 @@
-//! Importing issues: the open issues of a project's GitHub or GitLab repository, or of its Jira
-//! project, picked and turned into tasks one by one. The dialog is one explicit machine (`step(&mut Import, Event) -> Effects`);
+//! Importing issues: the open issues of a project's GitHub or GitLab repository, or of its task
+//! provider, picked and turned into tasks one by one. The dialog is one explicit machine (`step(&mut Import, Event) -> Effects`);
 //! [`view`] draws it.
 
 pub(super) mod view;
@@ -28,12 +28,12 @@ const SETTLE: std::time::Duration = std::time::Duration::from_millis(450);
 pub enum Origin {
     /// One of the project's repositories, by its folder.
     Repository(String),
-    /// The Jira project linked to it.
+    /// Its task provider.
     Tracker,
 }
 
 impl Origin {
-    /// A project linked to Jira keeps its issues there.
+    /// A project with a task provider keeps its issues there.
     fn first(project: &Choice) -> Self {
         if project.tracker.is_some() { Self::Tracker } else { Self::Repository(project.directory().to_owned()) }
     }
@@ -48,7 +48,7 @@ pub struct Import {
     pub label: Option<String>,
     /// Only issues assigned to the token's user.
     pub assigned: bool,
-    /// The repository or Jira project the issues come from, once the server named it.
+    /// The repository or project the issues come from, once the server named it.
     pub repository: Option<(TaskHost, String)>,
     /// Its labels, to filter by.
     pub labels: Vec<String>,
@@ -194,7 +194,7 @@ impl Import {
         self.repository.as_ref().map_or_else(|| format!("#{number}"), |(host, project)| host.issue(project, number))
     }
 
-    /// The folder the server finds the project by, and whether the issues are the Jira project's.
+    /// The folder the server finds the project by, and whether the issues are its task provider's.
     fn place(&self) -> (String, bool) {
         match &self.origin {
             Origin::Repository(directory) => (directory.clone(), false),
@@ -351,6 +351,8 @@ pub fn open(s: &mut App, tx: &mut Tx) {
     let mut import = Import::new(project);
     let effects = import.reload();
     s.kernel.slots.get_mut(&BOARD_STATE).import = Some(Box::new(import));
+    // Their names tell where the issues can come from.
+    source::load_git_hosts(s, tx);
     tx.focus("board-import-search", false);
     tx.instant();
     run(s, effects, tx);
@@ -374,7 +376,7 @@ pub fn watch_search(s: &mut App, tx: &mut Tx) {
     }
 }
 
-/// The project's form, where its repositories' hosts and its Jira project are chosen.
+/// The project's form, where its repositories' hosts and its task provider are chosen.
 pub fn choose_origin(s: &mut App, tx: &mut Tx) {
     let project = s.kernel.slots.get(&BOARD_STATE).import.as_deref().and_then(|import| import.project.id.clone());
     dispatch(s, Event::Close, tx);

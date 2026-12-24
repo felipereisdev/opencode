@@ -3,6 +3,7 @@
 //! editor, a page's earlier versions, or the deleted pages. [`Mode`] tells which one shows. A
 //! window with room for it ([`Shape::Open`]) keeps the list beside the page it opens.
 
+use opencode_feature_projects::offered_projects;
 use opencode_i18n::t;
 use opencode_kit::model::WikiPage;
 use opencode_ui::palette::Pal;
@@ -72,7 +73,7 @@ enum Body<'a> {
 
 fn body<'a>(s: &App, st: &'a State) -> Body<'a> {
     match (&st.fetch, st.tab) {
-        _ if s.used_projects().is_empty() => Body::Note(Notice::NoProject),
+        _ if offered_projects(s).is_empty() => Body::Note(Notice::NoProject),
         (Fetch::Unsupported, _) => Body::Note(Notice::Unsupported),
         (Fetch::Failed(_), _) => Body::Note(Notice::Failed),
         (Fetch::Idle | Fetch::Pending, _) => Body::Note(Notice::Loading),
@@ -87,7 +88,7 @@ fn body<'a>(s: &App, st: &'a State) -> Body<'a> {
 fn home(s: &App, p: &Pal, width: f32) -> El {
     let st = s.kernel.slots.get(&WIKI_STATE);
     let body = body(s, st);
-    let has_project = !s.used_projects().is_empty();
+    let has_project = !offered_projects(s).is_empty();
     let first = matches!(body, Body::FirstPage(_));
     let searches = has_project && !first && st.tab == Tab::Pages;
     // The project's name gives way in the bar, never the title.
@@ -263,7 +264,7 @@ fn list_menu(s: &App, p: &Pal) -> Option<El> {
     let st = s.kernel.slots.get(&WIKI_STATE);
     let scan = st.fetch == Fetch::Loaded && super::proactive(s) && !st.pages.is_empty() && !super::scanning(st);
     let deleted = deleted_count(st);
-    if s.used_projects().is_empty() || (!scan && deleted == 0) {
+    if offered_projects(s).is_empty() || (!scan && deleted == 0) {
         return None;
     }
     Some(more(s, p, LIST_MENU, move || {

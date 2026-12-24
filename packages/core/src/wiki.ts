@@ -6,10 +6,10 @@ import { HttpClient } from "effect/http"
 import { Node, makeGlobalNode } from "@opencode/util/effect/app-node"
 import { httpClient } from "@opencode/util/effect/app-node-platform"
 import { LayerNode } from "@opencode/util/effect/layer-node"
-import type { ProjectID } from "@opencode/schema/project-id"
 import {
   Author,
   Decision,
+  Owner,
   Page,
   PageCreateInput,
   PageID,
@@ -39,6 +39,7 @@ import { WikiPageTable, WikiProposalTable, WikiVersionTable } from "./wiki/sql.j
 export {
   Author,
   Decision,
+  Owner,
   Page,
   PageCreateInput,
   PageID,
@@ -91,37 +92,42 @@ export interface Interface {
   readonly settings: Effect.Effect<Settings>
   readonly configure: (input: SettingsInput) => Effect.Effect<Settings>
   /** The project's pages, by title. */
-  readonly list: (projectID: ProjectID) => Effect.Effect<ReadonlyArray<PageSummary>>
+  readonly list: (projectID: Owner) => Effect.Effect<ReadonlyArray<PageSummary>>
   /** How many pages the project has, cached until the next write. */
-  readonly count: (projectID: ProjectID) => Effect.Effect<number>
-  readonly search: (projectID: ProjectID, query: string, limit?: number) => Effect.Effect<ReadonlyArray<SearchHit>>
-  readonly get: (projectID: ProjectID, slug: string) => Effect.Effect<Page, NotFoundError>
-  readonly create: (projectID: ProjectID, input: PageCreateInput) => Effect.Effect<Page, InvalidError>
+  readonly count: (projectID: Owner) => Effect.Effect<number>
+  readonly search: (projectID: Owner, query: string, limit?: number) => Effect.Effect<ReadonlyArray<SearchHit>>
+  readonly get: (projectID: Owner, slug: string) => Effect.Effect<Page, NotFoundError>
+  readonly create: (projectID: Owner, input: PageCreateInput) => Effect.Effect<Page, InvalidError>
   /** Applies the person's edit; a `baseVersion` other than the page's is refused. */
   readonly update: (
-    projectID: ProjectID,
+    projectID: Owner,
     slug: string,
     input: PageUpdateInput,
   ) => Effect.Effect<Page, NotFoundError | InvalidError>
-  readonly remove: (projectID: ProjectID, slug: string) => Effect.Effect<void, NotFoundError>
+  readonly remove: (projectID: Owner, slug: string) => Effect.Effect<void, NotFoundError>
   /** What the page said before each change, newest first; the most recent `WikiRules.VERSIONS_PER_PAGE`. */
-  readonly versions: (projectID: ProjectID, slug: string) => Effect.Effect<ReadonlyArray<Version>, NotFoundError>
+  readonly versions: (projectID: Owner, slug: string) => Effect.Effect<ReadonlyArray<Version>, NotFoundError>
   /** The last version of each deleted page, most recently deleted first. */
-  readonly deleted: (projectID: ProjectID) => Effect.Effect<ReadonlyArray<Version>>
+  readonly deleted: (projectID: Owner) => Effect.Effect<ReadonlyArray<Version>>
   /** Puts a version back as the page's newest one; a deleted page comes back. */
-  readonly restore: (projectID: ProjectID, id: VersionID) => Effect.Effect<Page, NotFoundError | InvalidError>
+  readonly restore: (projectID: Owner, id: VersionID) => Effect.Effect<Page, NotFoundError | InvalidError>
   /** Proposals with the status, newest first. */
-  readonly proposals: (projectID: ProjectID, status?: ProposalStatus) => Effect.Effect<ReadonlyArray<Proposal>>
+  readonly proposals: (projectID: Owner, status?: ProposalStatus) => Effect.Effect<ReadonlyArray<Proposal>>
   /** The proposals a Session made, oldest first. */
   readonly proposedBy: (sessionID: SessionSchema.ID) => Effect.Effect<ReadonlyArray<Proposal>>
-  readonly propose: (projectID: ProjectID, input: ProposalInput, by?: By) => Effect.Effect<Proposed, InvalidError>
+  /**
+   * Hands everything one wiki has to another: its pages, their versions and its proposals. A page whose slug is taken
+   * there gets a numbered one.
+   */
+  readonly move: (from: Owner, to: Owner) => Effect.Effect<void>
+  readonly propose: (projectID: Owner, input: ProposalInput, by?: By) => Effect.Effect<Proposed, InvalidError>
   /**
    * Applies a proposal that is pending or was rejected (by Jev, say); one written against a page that changed since is
    * refused.
    */
-  readonly accept: (projectID: ProjectID, id: ProposalID) => Effect.Effect<Proposal, NotFoundError | InvalidError>
+  readonly accept: (projectID: Owner, id: ProposalID) => Effect.Effect<Proposal, NotFoundError | InvalidError>
   readonly reject: (
-    projectID: ProjectID,
+    projectID: Owner,
     id: ProposalID,
     input: RejectInput,
   ) => Effect.Effect<Proposal, NotFoundError | InvalidError>
@@ -215,16 +221,16 @@ const layer = Layer.effect(
     const http = yield* HttpClient.HttpClient
     const writes = yield* Semaphore.make(1)
     /** Per project, cached until the next write to its pages. Filled only under `writes`, so a write never races it. */
-    const counts = new Map<ProjectID, number>()
-    const indexes = new Map<ProjectID, WikiSearch.Index>()
+    const counts = new Map<Owner, number>()
+    const indexes = new Map<Owner, WikiSearch.Index>()
     /** When Jev may be asked again about a pending proposal; one absent was not judged since the server started. */
     const retries = new Map<ProposalID, { readonly failures: number; readonly at: number }>()
-    const touched = (projectID: ProjectID) => {
+    const touched = (projectID: Owner) => {
       counts.delete(projectID)
       indexes.delete(projectID)
     }
 
-    const pageRow = (projectID: ProjectID, slug: string) =>
+    const pageRow = (projectID: Owner, slug: string) =>
       db
         .select()
         .from(WikiPageTable)
@@ -232,19 +238,19 @@ const layer = Layer.effect(
         .get()
         .pipe(Effect.orDie)
 
-    const pageRows = (projectID: ProjectID) =>
+    const pageRows = (projectID: Owner) =>
       db.select().from(WikiPageTable).where(eq(WikiPageTable.project_id, projectID)).all().pipe(Effect.orDie)
 
     const proposalRow = (id: ProposalID) =>
       db.select().from(WikiProposalTable).where(eq(WikiProposalTable.id, id)).get().pipe(Effect.orDie)
 
-    const get = Effect.fn("Wiki.get")(function* (projectID: ProjectID, slug: string) {
+    const get = Effect.fn("Wiki.get")(function* (projectID: Owner, slug: string) {
       const row = yield* pageRow(projectID, slug)
       if (!row) return yield* new NotFoundError({ kind: "page", id: slug })
       return toPage(row)
     })
 
-    const ownProposal = (projectID: ProjectID, id: ProposalID) =>
+    const ownProposal = (projectID: Owner, id: ProposalID) =>
       Effect.gen(function* () {
         const row = yield* proposalRow(id)
         if (!row || row.project_id !== projectID) return yield* new NotFoundError({ kind: "proposal", id })
@@ -298,7 +304,7 @@ const layer = Layer.effect(
       })
 
     const insertPage = (
-      projectID: ProjectID,
+      projectID: Owner,
       page: { slug: string; title: string; summary: string; content: string },
       /** A deleted page coming back keeps its identity and counts on from its last version. */
       from: { readonly id: PageID; readonly version: number } = { id: PageID.create(), version: 1 },
@@ -350,7 +356,49 @@ const layer = Layer.effect(
         touched(row.project_id)
       })
 
-    const pageCount = (projectID: ProjectID) =>
+    const move = Effect.fn("Wiki.move")(function* (from: Owner, to: Owner) {
+      if (from === to) return
+      yield* writes.withPermit(
+        db
+          .transaction((tx) =>
+            Effect.gen(function* () {
+              const slugs = (owner: Owner) =>
+                tx
+                  .select({ id: WikiPageTable.id, slug: WikiPageTable.slug })
+                  .from(WikiPageTable)
+                  .where(eq(WikiPageTable.project_id, owner))
+                  .orderBy(asc(WikiPageTable.time_created))
+                  .all()
+              const own = yield* slugs(from)
+              const taken = new Set((yield* slugs(to)).map((page) => page.slug))
+              for (const page of own.filter((page) => taken.has(page.slug))) {
+                const used = new Set([...taken, ...own.map((entry) => entry.slug)])
+                const slug = WikiRules.freeSlug(page.slug, used)
+                taken.add(slug)
+                yield* tx.update(WikiPageTable).set({ slug }).where(eq(WikiPageTable.id, page.id)).run()
+                yield* tx.update(WikiVersionTable).set({ slug }).where(eq(WikiVersionTable.page_id, page.id)).run()
+                yield* tx.update(WikiProposalTable).set({ slug }).where(eq(WikiProposalTable.page_id, page.id)).run()
+              }
+              yield* tx.update(WikiPageTable).set({ project_id: to }).where(eq(WikiPageTable.project_id, from)).run()
+              yield* tx
+                .update(WikiVersionTable)
+                .set({ project_id: to })
+                .where(eq(WikiVersionTable.project_id, from))
+                .run()
+              yield* tx
+                .update(WikiProposalTable)
+                .set({ project_id: to })
+                .where(eq(WikiProposalTable.project_id, from))
+                .run()
+            }),
+          )
+          .pipe(Effect.orDie),
+      )
+      touched(from)
+      touched(to)
+    })
+
+    const pageCount = (projectID: Owner) =>
       Effect.suspend(() => {
         const cached = counts.get(projectID)
         if (cached !== undefined) return Effect.succeed(cached)
@@ -368,7 +416,7 @@ const layer = Layer.effect(
         )
       })
 
-    const index = (projectID: ProjectID) =>
+    const index = (projectID: Owner) =>
       Effect.suspend(() => {
         const cached = indexes.get(projectID)
         if (cached) return Effect.succeed(cached)
@@ -502,7 +550,7 @@ const layer = Layer.effect(
     })
 
     const propose = Effect.fn("Wiki.propose")(function* (
-      projectID: ProjectID,
+      projectID: Owner,
       input: ProposalInput,
       by: By = { author: "agent" },
     ) {
@@ -764,6 +812,7 @@ const layer = Layer.effect(
             Effect.orDie,
             Effect.map((rows) => rows.map(toProposal)),
           ),
+      move,
       propose,
       accept: (projectID, id) =>
         writes.withPermit(

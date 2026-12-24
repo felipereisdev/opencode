@@ -20,12 +20,22 @@ export const kindOf = (labels: ReadonlyArray<string>): Task.Kind | undefined => 
   return undefined
 }
 
+/** Where a pull request goes, or issues come from. */
+interface Site {
+  readonly host: Task.IssueHost
+  readonly url: string
+}
+
+/** Whether the issue is on this site: two servers of one kind may each have a project of the same name. */
+export const sameSite = (source: Task.Source | undefined, site: Site) =>
+  source?.host === site.host && new URL(source.url).hostname === new URL(site.url).hostname
+
 /** The line that has the host close the issue once the pull request merges into the default branch. */
 export const closes = (
   source: Task.Source | undefined,
-  target: { readonly host: Task.Host; readonly projectPath: string },
+  target: Site & { readonly projectPath: string },
 ) => {
-  if (!source || source.host !== target.host) return undefined
+  if (!source || !sameSite(source, target)) return undefined
   if (source.project.toLowerCase() === target.projectPath.toLowerCase()) return `Closes #${source.number}`
   return `Closes ${source.project}#${source.number}`
 }
@@ -41,10 +51,11 @@ export const pullRequestTitle = (title: string, source: Task.Source | undefined)
   return `${title} (${key})`
 }
 
-/** The line that names the Jira issue in the pull request, which leaves the issue itself as it is. */
-export const mentions = (source: Task.Source | undefined) => {
+/** The line that names an issue kept elsewhere in the pull request, which leaves the issue itself as it is. */
+export const mentions = (source: Task.Source | undefined, target: Site) => {
+  if (!source || sameSite(source, target)) return undefined
   const key = jiraKey(source)
-  return source && key ? `Jira: [${key}](${source.url})` : undefined
+  return key ? `Jira: [${key}](${source.url})` : `Issue: [${source.project}#${source.number}](${source.url})`
 }
 
 const EXTENSIONS: Record<string, string> = {

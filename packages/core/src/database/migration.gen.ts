@@ -92,6 +92,7 @@ import m89 from "./migration/20261223223905_task_issue.js"
 import m90 from "./migration/20261223234133_registered_project.js"
 import m91 from "./migration/20261223234135_task_repositories.js"
 import m92 from "./migration/20261224135746_registered_project_tracker.js"
+import m93 from "./migration/20261224170000_wiki_registered_project.js"
 
 export const migrations = [
   m00,
@@ -187,4 +188,5 @@ export const migrations = [
   m90,
   m91,
   m92,
+  m93,
 ] satisfies DatabaseMigration.Migration[]
