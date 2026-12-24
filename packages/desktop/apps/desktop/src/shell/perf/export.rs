@@ -177,6 +177,7 @@ fn build_meta(app: &App, slot: &WindowPerf) -> ExportMeta {
             Route::Session { .. } => "session",
             Route::Automations => "automations",
             Route::Board => "board",
+            Route::Projects => "projects",
             Route::Wiki => "wiki",
         }
     };

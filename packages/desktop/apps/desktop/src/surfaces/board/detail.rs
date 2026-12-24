@@ -2,6 +2,8 @@
 //! Attachments as tabs. A narrow window scrolls the title and trail away with the text, holds
 //! the tabs at the top and puts the one thing to do next in a foot.
 
+use std::rc::Rc;
+
 use opencode_i18n::t;
 use opencode_kit::model::{TaskAttachment, TaskAuthor, TaskComment, TaskDescribe, TaskInfo, TaskStatus};
 use opencode_ui::focus::FocusExt as _;
@@ -118,12 +120,12 @@ fn header(s: &App, p: &Pal, task: Option<&TaskInfo>, busy: bool) -> El {
                 .no_window_drag(),
         );
     }
-    if let Some(url) = task.pull_request.clone() {
+    if let Some(links) = super::pr::Links::of(task) {
         bar = bar.child(
-            button(super::card::open_pr_label(task), ButtonVariant::GhostMuted)
+            button(links.label(), ButtonVariant::GhostMuted)
                 .control_size(ControlSize::Small)
                 .icon(&ic::ARROW_UP_RIGHT)
-                .on_press(move |_: &mut App, tx: &mut Tx| super::open_pr(&url, tx))
+                .on_press(links.opener("board-detail-pr".to_owned()))
                 .build(k)
                 .key("board-detail-pr")
                 .cursor(Cursor::Pointer)
@@ -177,10 +179,6 @@ fn action(s: &App, p: &Pal, task: &TaskInfo, busy: bool, touch: bool) -> Option<
     Some(sized(b, &kit(p), touch).key(KEY).cursor(if busy { Cursor::NotAllowed } else { Cursor::Pointer }))
 }
 
-fn project_name(s: &App, task: &TaskInfo) -> String {
-    s.projects.iter().find(|project| project.directory == task.directory).map_or_else(|| task.directory.clone(), |project| project.name.to_string())
-}
-
 fn kind_picker(s: &App, p: &Pal, task: &TaskInfo, align: Align) -> El {
     let id = task.id.clone();
     super::kind::picker(s, p, "board-detail-kind", task.kind, align, move |s, kind, tx| super::set_task_kind(s, &id, kind, tx))
@@ -199,14 +197,16 @@ fn dependencies(task: &TaskInfo, tasks: &[TaskInfo]) -> Option<String> {
     (!deps.is_empty()).then(|| [t!("board.detail.dependsOn"), " ", &deps.join(", ")].concat())
 }
 
+/// The branch of a task of one repository; the lines of several name their own.
+fn only_branch(task: &TaskInfo) -> Option<String> {
+    if let [only] = task.repositories.as_slice() { only.branch.clone() } else { None }
+}
+
 /// The stage trail, where the task runs, its model, and the tabs.
 fn summary(s: &App, p: &Pal, task: &TaskInfo, detail: &Detail) -> El {
-    let mut meta = row().w_full().gap(12.0).center_y().flex_wrap().child(text(project_name(s, task)).font(META).color(p.muted));
-    if let Some(branch) = &task.branch {
-        meta = meta.child(text(branch.clone()).font(MONO).color(p.muted).truncate());
-    }
-    if let Some(reference) = super::card::pull_reference(task) {
-        meta = meta.child(text(reference).font(MONO).color(p.muted));
+    let mut meta = row().w_full().gap(12.0).center_y().flex_wrap().child(text(crate::surfaces::projects::task_project(s, task)).font(META).color(p.muted));
+    if let Some(branch) = only_branch(task) {
+        meta = meta.child(text(branch).font(MONO).color(p.muted).truncate());
     }
     if let Some(link) = super::import::view::source_link(p, task, false) {
         meta = meta.child(link);
@@ -329,29 +329,28 @@ fn narrow_bar(s: &App, p: &Pal, task: Option<&TaskInfo>, busy: bool, actions: Ve
     compact::page_bar(s, "board-detail-header", p, items)
 }
 
-/// The overflow menu: the pull request, then Delete.
+/// The overflow menu: the pull requests, then Delete.
 fn more(p: &Pal, task: &TaskInfo, busy: bool) -> Option<El> {
     const KEY: &str = "board-detail-more";
-    let (id, url, deletable) = (task.id.clone(), task.pull_request.clone(), deletable(task, busy));
-    if url.is_none() && !deletable {
+    let (id, links, deletable) = (task.id.clone(), super::pr::Links::of(task).map(Rc::new), deletable(task, busy));
+    if links.is_none() && !deletable {
         return None;
     }
-    let open_label = super::card::open_pr_label(task);
     let open = move |s: &mut App, tx: &mut Tx| {
         let mut menu = Menu::new(t!("common.moreOptions")).align(rune::Align::End).gap(4.0);
-        if url.is_some() {
-            menu = menu.item(Item::new("pr", open_label).icon(&ic::ARROW_UP_RIGHT));
-        }
-        if url.is_some() && deletable {
-            menu = menu.separator();
+        if let Some(links) = &links {
+            menu = links.items(menu);
+            if deletable {
+                menu = menu.separator();
+            }
         }
         if deletable {
             menu = menu.item(Item::new("delete", t!("board.action.delete")).icon(&ic::OUTLINE_TRASH).danger(true));
         }
-        let (id, url) = (id.clone(), url.clone());
-        popup::open(s, menu, KEY, tx, move |s: &mut App, picked, tx| match (picked, &url) {
-            (Some("pr"), Some(url)) => super::open_pr(url, tx),
+        let (id, links) = (id.clone(), links.clone());
+        popup::open(s, menu, KEY, tx, move |s: &mut App, picked, tx| match (picked, &links) {
             (Some("delete"), _) => super::delete(s, &id, tx),
+            (Some(link), Some(links)) => links.open_item(link, tx),
             _ => {}
         });
     };
@@ -366,9 +365,8 @@ fn narrow_summary(s: &App, p: &Pal, task: &TaskInfo) -> El {
     let place = col()
         .w_full()
         .gap(2.0)
-        .child(text(project_name(s, task)).font(META).color(p.muted).truncate())
-        .children(task.branch.as_ref().map(|branch| text(branch.clone()).font(MONO).color(p.muted).w_full().wrap_anywhere()))
-        .children(super::card::pull_reference(task).map(|reference| text(reference).font(MONO).color(p.muted)))
+        .child(text(crate::surfaces::projects::task_project(s, task)).font(META).color(p.muted).truncate())
+        .children(only_branch(task).map(|branch| text(branch).font(MONO).color(p.muted).w_full().wrap_anywhere()))
         .children(super::import::view::source_link(p, task, true));
     col()
         .key("board-detail-summary")

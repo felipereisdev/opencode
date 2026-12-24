@@ -132,15 +132,18 @@ apps/desktop/src/surfaces/board/modal.rs | Pointer+NotAllowed | 1 | fork convent
 apps/desktop/src/surfaces/board/modal.rs | Pointer | 3 | fork convention: the project menu, the describe checkbox and Cancel
 apps/desktop/src/surfaces/board/models.rs | Pointer | 1 | fork convention: the model and effort menu button
 apps/desktop/src/surfaces/board/plan.rs | Pointer | 1 | fork convention: open a subtask's implementation or review session
-apps/desktop/src/surfaces/board/projects.rs | Pointer+NotAllowed | 1 | fork convention: a project's actions and the repository form's buttons, not-allowed while a change is in flight
-apps/desktop/src/surfaces/board/projects.rs | Pointer | 1 | fork convention: Add project
 apps/desktop/src/surfaces/board/settings.rs | NotAllowed+Pointer | 1 | fork convention: Remove key, not-allowed while saving
 apps/desktop/src/surfaces/board/settings.rs | Pointer+NotAllowed | 2 | fork convention: Save key and the wiki curation switch, not-allowed without a key or while saving
 apps/desktop/src/surfaces/board/settings.rs | Pointer | 6 | fork convention: the tabs, the autopilot switches, the autonomy and scope menus, and clearing a project's model override
 apps/desktop/src/surfaces/board/view.rs | Pointer+NotAllowed | 1 | fork convention: New task, not-allowed without a project
-apps/desktop/src/surfaces/board/view.rs | Pointer | 1 | fork convention: Import issues
+apps/desktop/src/surfaces/board/view.rs | Pointer | 2 | fork convention: Import issues, and an empty board's New project
 features/narrow/src/tabs.rs | Pointer | 2 | fork convention: the tabs drawer's places, and its New session, Search, Settings and Help
 apps/desktop/src/surfaces/compact.rs | Pointer | 2 | fork convention: the narrow Board's and Wiki's icon buttons and line tabs
+apps/desktop/src/surfaces/projects/delete.rs | Pointer | 2 | fork convention: Cancel and Remove in the remove-project confirmation
+apps/desktop/src/surfaces/projects/dialog.rs | NotAllowed+Pointer | 2 | fork convention: Add repository and Remove repository, not-allowed while the project is being saved
+apps/desktop/src/surfaces/projects/dialog.rs | Pointer+NotAllowed | 1 | fork convention: Create project or Save, not-allowed until every repository can be saved
+apps/desktop/src/surfaces/projects/dialog.rs | Pointer | 3 | fork convention: Cancel, a repository's small actions (Try again, Use another, Use origin), and the branch and host menus
+apps/desktop/src/surfaces/projects/view.rs | Pointer | 3 | fork convention: New project, Remove project, and the card that opens the project's form
 apps/desktop/src/surfaces/wiki/dialog.rs | Pointer | 2 | fork convention: Cancel and Delete in the delete-page confirmation
 apps/desktop/src/surfaces/wiki/editor.rs | Pointer+NotAllowed | 1 | fork convention: Save or Create page, not-allowed without a title, with a long summary or while saving
 apps/desktop/src/surfaces/wiki/editor.rs | Pointer | 4 | fork convention: the Write/Preview switch, Reload page after a conflict (wide and narrow), and Cancel

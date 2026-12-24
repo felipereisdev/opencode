@@ -512,7 +512,7 @@ pub fn desired(s: &App) -> ServerKey {
     match &*s.route {
         Route::Session { server, .. } => server.clone(),
         Route::Draft(id) => s.tabs.iter().find(|t| t.id == *id).map_or_else(|| crate::projects::home::server(s), |t| t.server.clone()),
-        Route::Home | Route::Automations | Route::Board | Route::Wiki => crate::projects::home::server(s),
+        Route::Home | Route::Automations | Route::Board | Route::Projects | Route::Wiki => crate::projects::home::server(s),
     }
 }
 
@@ -657,7 +657,7 @@ fn new_half(s: &mut App, key: &ServerKey, adopt: bool) -> (Meta, Half) {
         source: Tracked::new(Source::Live { server, requests: None, writes: None, allow_send }),
         store, media: Tracked::default(), inbox: Tracked::default(), pages: Tracked::default(),
         opening: Tracked::default(), jobs: Default::default(), request_reads: Tracked::default(),
-        used: Tracked::default(), closed: Tracked::default(), pickers: Tracked::default(), branches: Tracked::default(),
+        used: Tracked::default(), closed: Tracked::default(), registered: Tracked::default(), pickers: Tracked::default(), branches: Tracked::default(),
         new_worktree: Tracked::default(),
     })
 }

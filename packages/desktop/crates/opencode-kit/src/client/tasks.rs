@@ -3,7 +3,7 @@
 use serde_json::{Value, json};
 
 use super::{Server, encode_component};
-use crate::model::{self, BoardSettings, GitHostConnection, ModelRef, ProjectSettings, TaskAttachment, TaskComment, TaskHost, TaskInfo, TaskIssuePage, TaskKind, WikiSettings};
+use crate::model::{self, BoardSettings, GitHostConnection, ModelRef, TaskAttachment, TaskComment, TaskHost, TaskInfo, TaskIssuePage, TaskKind, WikiSettings};
 use crate::wire_error::{WireError, WireKind};
 
 /// Outcome of listing tasks on a server that may not offer the board.
@@ -67,11 +67,14 @@ impl Server {
         }
     }
 
-    /// `POST /api/experimental/task` (`experimental.task.create`) in the project owning `directory`.
+    /// `POST /api/experimental/task` (`experimental.task.create`) in the registered `project`, or in the
+    /// repository at `directory` for a server without projects.
     /// `kind` optionally classifies the task; `model` overrides the board's model for this task;
     /// `describe` has an agent write the functional description from `description` as notes.
+    #[allow(clippy::too_many_arguments)]
     pub async fn create_task(
         &self,
+        project: Option<&str>,
         directory: &str,
         title: &str,
         description: &str,
@@ -79,7 +82,11 @@ impl Server {
         model: Option<&ModelRef>,
         describe: bool,
     ) -> Result<Option<TaskInfo>, WireError> {
-        let mut body = json!({ "directory": directory, "title": title, "describe": describe });
+        let mut body = json!({ "title": title, "describe": describe });
+        match project {
+            Some(project) => body["project"] = Value::from(project),
+            None => body["directory"] = Value::from(directory),
+        }
         if !description.trim().is_empty() {
             body["description"] = Value::from(description);
         }
@@ -186,26 +193,15 @@ impl Server {
             .map(|v| model::parse_board_settings(&v))
     }
 
-    /// `GET /api/experimental/board/project/:projectID/settings` (`task.projectSettings.get`).
-    pub async fn project_board_settings(&self, project: &str) -> Result<ProjectSettings, WireError> {
-        let path = format!("/api/experimental/board/project/{}/settings", encode_component(project));
-        self.get(&path).await.map(|v| model::parse_project_settings(&v))
-    }
-
-    /// `PATCH /api/experimental/board/project/:projectID/settings` with the changed fields
-    /// (`Task.ProjectSettingsInput`); `null` clears a model or the repository. The server reads a new
-    /// repository's issues before it saves it.
-    pub async fn update_project_board_settings(&self, project: &str, changes: Value) -> Result<ProjectSettings, WireError> {
-        let path = format!("/api/experimental/board/project/{}/settings", encode_component(project));
-        self.write_within("PATCH", &path, Some(changes), std::time::Duration::from_secs(45))
-            .await
-            .map(|v| model::parse_project_settings(&v))
-    }
-
     /// `GET /api/experimental/board/issue` (`experimental.task.issue.list`): a page, from 1, of the open
-    /// issues of the repository behind the project at `directory`.
-    pub async fn task_issues(&self, directory: &str, search: &str, label: Option<&str>, assigned: bool, page: u32) -> Result<TaskIssuePage, WireError> {
+    /// issues of the repository at `directory`, one of the registered `project`'s.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn task_issues(&self, project: Option<&str>, directory: &str, search: &str, label: Option<&str>, assigned: bool, page: u32) -> Result<TaskIssuePage, WireError> {
         let mut path = format!("/api/experimental/board/issue?directory={}&page={page}", encode_component(directory));
+        if let Some(project) = project {
+            path.push_str("&project=");
+            path.push_str(&encode_component(project));
+        }
         if !search.is_empty() {
             path.push_str("&search=");
             path.push_str(&encode_component(search));
@@ -222,9 +218,12 @@ impl Server {
     }
 
     /// `POST /api/experimental/board/issue/import` (`experimental.task.issue.import`): a task from issue
-    /// `number`, with its comments and files; the server downloads them first, which can take minutes.
-    pub async fn import_task_issue(&self, directory: &str, number: u64) -> Result<Option<TaskInfo>, WireError> {
-        let body = json!({ "directory": directory, "number": number });
+    /// `number` of the repository at `directory`, with its comments and files; the server downloads them first, which can take minutes.
+    pub async fn import_task_issue(&self, project: Option<&str>, directory: &str, number: u64) -> Result<Option<TaskInfo>, WireError> {
+        let mut body = json!({ "directory": directory, "number": number });
+        if let Some(project) = project {
+            body["project"] = Value::from(project);
+        }
         self.write_within("POST", "/api/experimental/board/issue/import", Some(body), std::time::Duration::from_secs(600))
             .await
             .map(|v| model::parse_task(&v))

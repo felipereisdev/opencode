@@ -147,6 +147,7 @@ pub(super) fn titlebar(s: &App, p: &Pal, cx: &mut Cx<App>) -> Option<El> {
     let home_open = *route == Route::Home && *s.gestures.home_open && !settings_open;
     let auto_open = *route == Route::Automations && !settings_open;
     let board_open = *route == Route::Board && !settings_open;
+    let projects_open = *route == Route::Projects && !settings_open;
     let wiki_open = *route == Route::Wiki && !settings_open;
     let nav_ver = (
         (p.theme, p.generation, p.dark, p.forced, p.readable, opencode_ui::readability::stamp()),
@@ -155,6 +156,7 @@ pub(super) fn titlebar(s: &App, p: &Pal, cx: &mut Cx<App>) -> Option<El> {
         home_open,
         auto_open,
         board_open,
+        projects_open,
         wiki_open,
     );
     let nav = rune::memo("titlebar-nav", nav_ver, || {
@@ -165,6 +167,7 @@ pub(super) fn titlebar(s: &App, p: &Pal, cx: &mut Cx<App>) -> Option<El> {
             .child(home_button(p, home_open))
             .child(search_button(p))
             .child(automations_button(p, auto_open))
+            .child(projects_button(p, projects_open))
             .child(board_button(p, board_open))
             .child(wiki_button(p, wiki_open))
     });
@@ -235,6 +238,13 @@ fn automations_button(p: &Pal, open: bool) -> El {
         .help(t!("automations.title"))
         .matched(NAV_AUTOMATIONS).matched_crop().motion(GLIDE)
         .on_press(|s: &mut App, tx: &mut Tx| crate::automations::toggle(s, tx))
+}
+
+fn projects_button(p: &Pal, open: bool) -> El {
+    nav_button(p, "projects", t!("projects.title"), &crate::surfaces::projects::PROJECTS, open)
+        .help(t!("projects.title"))
+        .motion(GLIDE)
+        .on_press(|s: &mut App, tx: &mut Tx| crate::surfaces::projects::toggle(s, tx))
 }
 
 fn board_button(p: &Pal, open: bool) -> El {

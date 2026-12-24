@@ -1,5 +1,5 @@
 //! The query parameters a page's address names its place with: `?session=<id>`, `?board=<task>`,
-//! `?wiki=<page>&project=<id>`, `?automations=`, and `settings=` over any of them.
+//! `?wiki=<page>&project=<id>`, `?projects=`, `?automations=`, and `settings=` over any of them.
 
 use super::history::Place;
 use super::screen::Screen;
@@ -7,7 +7,7 @@ use crate::surfaces::{board, wiki};
 use crate::{App, Route};
 
 /// Every parameter [`params`] writes; the rest of a page's query is the page's own.
-pub const KEYS: [&str; 6] = ["session", "board", "wiki", "project", "automations", "settings"];
+pub const KEYS: [&str; 7] = ["session", "board", "wiki", "project", "projects", "automations", "settings"];
 
 /// The parameters naming where the app is.
 pub fn params(s: &App) -> Vec<(&'static str, String)> {
@@ -15,6 +15,7 @@ pub fn params(s: &App) -> Vec<(&'static str, String)> {
     let mut out = match (&place.route, &place.screen) {
         (Route::Session { id, .. }, _) => vec![("session", id.clone())],
         (Route::Automations, _) => vec![("automations", String::new())],
+        (Route::Projects, _) => vec![("projects", String::new())],
         (Route::Board, Screen::Board(screen)) => vec![("board", screen.task().unwrap_or_default().to_owned())],
         (Route::Wiki, Screen::Wiki(place)) => {
             let page = ("wiki", place.screen.page().unwrap_or_default().to_owned());
@@ -38,6 +39,8 @@ pub fn place(s: &App, param: impl Fn(&str) -> Option<String>) -> Place {
         (Route::Board, Screen::Board(board::screen::Screen::at(named("board"))))
     } else if param("wiki").is_some() {
         (Route::Wiki, Screen::Wiki(wiki::screen::Place::at(named("project"), named("wiki"))))
+    } else if param("projects").is_some() {
+        (Route::Projects, Screen::Whole)
     } else if param("automations").is_some() {
         (Route::Automations, Screen::Whole)
     } else {

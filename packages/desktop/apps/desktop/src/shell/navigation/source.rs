@@ -552,7 +552,7 @@ fn resolve_selected_with(
         {
             Some(format!("draft:{id}"))
         }
-        Route::Session { .. } | Route::Draft(_) | Route::Home | Route::Automations | Route::Board | Route::Wiki => None,
+        Route::Session { .. } | Route::Draft(_) | Route::Home | Route::Automations | Route::Board | Route::Projects | Route::Wiki => None,
     }
 }
 

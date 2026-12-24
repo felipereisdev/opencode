@@ -57,7 +57,7 @@ mod native {
             is_sidecar,
             crate::session_cost::sessions_structural_version(s),
             rune::Tracked::version(&s.projects),
-            rune::Tracked::version(&s.project_state.used),
+            rune::Tracked::version(&s.project_state.used) ^ rune::Tracked::version(&s.project_state.registered).rotate_left(32),
             rune::Tracked::version(&s.recent_page),
             rune::Tracked::version(&s.appearance_state.language),
         );

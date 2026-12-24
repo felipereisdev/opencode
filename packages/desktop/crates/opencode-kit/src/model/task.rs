@@ -3,7 +3,12 @@
 
 use serde_json::{Map, Value};
 
-use super::task_issue::{ProjectRepository, TaskSource, parse_project_repository, parse_task_source};
+pub(super) mod issue;
+pub(super) mod repository;
+
+use issue::{TaskSource, parse_task_source};
+use repository::{TaskPull, TaskRepository, parse_task_repository};
+
 use super::{ModelRef, Tokens};
 
 /// The four stages a task runs through, in order; the board card draws one trail bar each.
@@ -119,44 +124,6 @@ impl TaskStatus {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TaskPullRequestState {
-    Open,
-    Merged,
-    Closed,
-}
-
-impl TaskPullRequestState {
-    pub fn parse(s: &str) -> Option<Self> {
-        Some(match s {
-            "open" => Self::Open,
-            "merged" => Self::Merged,
-            "closed" => Self::Closed,
-            _ => return None,
-        })
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TaskPullRequestChecks {
-    None,
-    Pending,
-    Passing,
-    Failing,
-}
-
-impl TaskPullRequestChecks {
-    pub fn parse(s: &str) -> Option<Self> {
-        Some(match s {
-            "none" => Self::None,
-            "pending" => Self::Pending,
-            "passing" => Self::Passing,
-            "failing" => Self::Failing,
-            _ => return None,
-        })
-    }
-}
-
 /// Spend and token totals accumulated across a task's sessions and subtasks.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct TaskUsage {
@@ -223,6 +190,9 @@ pub struct GitHostConnection {
 #[derive(Clone, Debug, PartialEq)]
 pub struct TaskInfo {
     pub id: String,
+    /// The registered project it belongs to; `None` once that project was removed.
+    pub project: Option<String>,
+    /// Its first repository's.
     pub project_id: String,
     pub directory: String,
     pub title: String,
@@ -235,21 +205,10 @@ pub struct TaskInfo {
     pub stages: [TaskStageState; 4],
     pub position: u64,
     pub session_id: Option<String>,
+    /// The project's repositories the task may work in; one with [`TaskRepository::selected`] false
+    /// is one the plan left out.
+    pub repositories: Vec<TaskRepository>,
     pub worktree: Option<String>,
-    pub branch: Option<String>,
-    pub base: Option<String>,
-    pub pull_request: Option<String>,
-    pub pull_number: Option<u64>,
-    /// The pull request opened as a draft: QA reported a blocker, or Jev doubted it.
-    pub pull_draft: bool,
-    /// The forge hosting the pull or merge request. Absent on the wire means GitHub.
-    pub pull_host: TaskHost,
-    /// Watched pull request state (`None` when the PR is not watched).
-    pub pull_state: Option<TaskPullRequestState>,
-    pub pull_checks: Option<TaskPullRequestChecks>,
-    pub pull_changes_requested: bool,
-    pub pull_checked_at: Option<i64>,
-    pub pull_needs_attention: bool,
     /// The issue the task was imported from.
     pub source: Option<TaskSource>,
     pub error: Option<String>,
@@ -348,13 +307,23 @@ pub struct TaskSubtask {
 }
 
 impl TaskInfo {
-    /// Whether this task has a watched pull request that is still open.
-    pub const fn pr_open(&self) -> bool {
-        matches!(self.pull_state, Some(TaskPullRequestState::Open))
+    /// The pull requests the task opened, one per repository it changed.
+    pub fn pulls(&self) -> impl Iterator<Item = &TaskPull> {
+        self.repositories.iter().filter_map(|repository| repository.pull.as_ref())
     }
 
-    /// Whether this task is currently fixing its open pull request.
-    pub const fn pr_fixing(&self) -> bool {
+    /// The repositories the task works in: the ones its plan chose, or all of them before it does.
+    pub fn working(&self) -> impl Iterator<Item = &TaskRepository> {
+        self.repositories.iter().filter(|repository| repository.selected != Some(false))
+    }
+
+    /// Whether one of its watched pull requests is still open.
+    pub fn pr_open(&self) -> bool {
+        self.pulls().any(TaskPull::open)
+    }
+
+    /// Whether this task is currently fixing an open pull request.
+    pub fn pr_fixing(&self) -> bool {
         self.pr_open() && matches!(self.status, TaskStatus::Queued | TaskStatus::Running | TaskStatus::Publishing)
     }
 
@@ -366,7 +335,7 @@ impl TaskInfo {
         }
         self.depends_on
             .iter()
-            .find_map(|id| tasks.iter().find(|task| task.id == *id && task.status != TaskStatus::Done && task.pull_request.is_none()))
+            .find_map(|id| tasks.iter().find(|task| task.id == *id && task.status != TaskStatus::Done && task.pulls().next().is_none()))
     }
 
     /// Stages that succeeded, for the trail's "n/4" count.
@@ -448,9 +417,9 @@ pub fn parse_task(v: &Value) -> Option<TaskInfo> {
             .map(TaskStageState::parse)
             .unwrap_or_default()
     };
-    let pr = v.get("pullRequest");
     Some(TaskInfo {
         id: string(v, "id")?,
+        project: string(v, "project"),
         project_id: string(v, "projectID").unwrap_or_default(),
         directory: string(v, "directory").unwrap_or_default(),
         title: string(v, "title")?,
@@ -461,18 +430,8 @@ pub fn parse_task(v: &Value) -> Option<TaskInfo> {
         stages: TASK_STAGES.map(stage_state),
         position: v.get("position").and_then(Value::as_u64).unwrap_or(0),
         session_id: string(v, "sessionID"),
+        repositories: v.get("repositories").and_then(Value::as_array).map(|list| list.iter().filter_map(parse_task_repository).collect()).unwrap_or_default(),
         worktree: string(v, "worktree"),
-        branch: string(v, "branch"),
-        base: string(v, "base"),
-        pull_request: pr.and_then(|p| string(p, "url")),
-        pull_number: pr.and_then(|p| p.get("number")).and_then(Value::as_u64),
-        pull_draft: pr.and_then(|p| p.get("draft")).and_then(Value::as_bool).unwrap_or(false),
-        pull_host: pr.and_then(|p| p["host"].as_str()).map(TaskHost::parse).unwrap_or_default(),
-        pull_state: pr.and_then(|p| p.get("state")).and_then(Value::as_str).and_then(TaskPullRequestState::parse),
-        pull_checks: pr.and_then(|p| p.get("checks")).and_then(Value::as_str).and_then(TaskPullRequestChecks::parse),
-        pull_changes_requested: pr.and_then(|p| p.get("changesRequested")).and_then(Value::as_bool).unwrap_or(false),
-        pull_checked_at: pr.and_then(|p| p.get("checkedAt")).and_then(Value::as_i64),
-        pull_needs_attention: pr.and_then(|p| p.get("needsAttention")).and_then(Value::as_bool).unwrap_or(false),
         source: v.get("source").and_then(parse_task_source),
         error: string(v, "error"),
         model: v.get("model").filter(|m| m.is_object()).map(ModelRef::parse).filter(|m| !m.is_empty()),
@@ -659,37 +618,6 @@ pub fn parse_board_settings(v: &Value) -> BoardSettings {
         auto_approve_plan: flag("autoApprovePlan"),
         auto_publish: flag("autoPublish"),
         jev_key: flag("jevKey"),
-    }
-}
-
-/// A project's override of the board's role models (`Task.ProjectSettings`); `None` inherits the
-/// board's global setting for that role.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct ProjectSettings {
-    pub project_id: String,
-    pub orchestrator_model: Option<ModelRef>,
-    /// Each stage's override, in `TASK_STAGES` order.
-    pub stage_models: [Option<ModelRef>; 4],
-    pub describe_model: Option<ModelRef>,
-    pub wiki_model: Option<ModelRef>,
-    /// The repository chosen for the project's issues.
-    pub repository: Option<ProjectRepository>,
-    /// The repository its `origin` remote points at, used when none is chosen.
-    pub detected: Option<ProjectRepository>,
-}
-
-/// Parses `{ data: Task.ProjectSettings }` or the bare value.
-pub fn parse_project_settings(v: &Value) -> ProjectSettings {
-    let v = v.get("data").filter(|d| d.is_object()).unwrap_or(v);
-    let model = |key: &str| v.get(key).filter(|m| m.is_object()).map(ModelRef::parse).filter(|m| !m.is_empty());
-    ProjectSettings {
-        project_id: v.get("projectID").and_then(Value::as_str).unwrap_or_default().to_owned(),
-        orchestrator_model: model("orchestratorModel"),
-        stage_models: TASK_STAGES.map(|stage| model(&format!("{}Model", stage.key()))),
-        describe_model: model("describeModel"),
-        wiki_model: model("wikiModel"),
-        repository: v.get("repository").and_then(parse_project_repository),
-        detected: v.get("detected").and_then(parse_project_repository),
     }
 }
 

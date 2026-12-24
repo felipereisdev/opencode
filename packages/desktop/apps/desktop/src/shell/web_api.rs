@@ -145,6 +145,9 @@ pub fn close_over(s: &mut App, tx: &mut Tx) -> bool {
         crate::surfaces::wiki::cancel_delete(s, tx);
         return true;
     }
+    if crate::surfaces::projects::close_over(s, tx) {
+        return true;
+    }
     let (tabs, more) = (s.layout.narrow.tabs.is_open(), s.layout.narrow.more.is_open());
     if tabs {
         crate::narrow::tabs_drawer(s, TabsEvent::Close, tx);
@@ -159,17 +162,17 @@ pub fn navigate_beside(s: &mut App, param: impl Fn(&str) -> Option<String>, forw
     let place = crate::shell::nav::address::place(s, param);
     s.navigate_beside(place, forward, tx);
 }
-/// Starts the app on the Board, the Wiki or Automations when the page's address names one. A
+/// Starts the app on the Board, the Wiki, Projects or Automations when the page's address names one. A
 /// session's opens through `--session`, and Settings over any of them.
 pub fn launch_at(s: &mut App, param: impl Fn(&str) -> Option<String>) {
     let place = crate::shell::nav::address::place(s, param);
-    if matches!(place.route, Route::Board | Route::Wiki | Route::Automations) {
+    if matches!(place.route, Route::Board | Route::Projects | Route::Wiki | Route::Automations) {
         *s.route = place.route;
         place.screen.show(s);
     }
 }
 /// Every query parameter [`address_params`] may write.
-pub const ADDRESS_KEYS: [&str; 6] = crate::shell::nav::address::KEYS;
+pub const ADDRESS_KEYS: [&str; 7] = crate::shell::nav::address::KEYS;
 /// The query parameters naming where the app is.
 pub fn address_params(s: &App) -> Vec<(&'static str, String)> {
     crate::shell::nav::address::params(s)

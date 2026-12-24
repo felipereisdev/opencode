@@ -14,7 +14,9 @@ use rune::{TextEdit, Tx};
 
 use crate::App;
 
-use super::{BOARD_STATE, Column, IMPORT_OVERLAY_ID, SettingsTab, source};
+use crate::surfaces::projects::{self, Choice, choices, default_choice};
+
+use super::{BOARD_STATE, Column, IMPORT_OVERLAY_ID, source};
 
 /// The server's flag for importing.
 pub const FLAG: &str = "task_import";
@@ -24,6 +26,8 @@ const SETTLE: std::time::Duration = std::time::Duration::from_millis(450);
 /// The open import dialog.
 pub struct Import {
     /// The project the tasks will belong to.
+    pub project: Choice,
+    /// The one of its repositories whose issues show.
     pub directory: String,
     pub search: TextEdit,
     pub label: Option<String>,
@@ -45,7 +49,7 @@ pub struct Import {
 pub enum Phase {
     Loading,
     Listed(Listed),
-    /// The project has no repository to import from: the person chooses one in Settings.
+    /// The project has no repository to import from: the person chooses one in its form.
     NoRepository(String),
     Failed(String),
     Importing(Run),
@@ -103,7 +107,9 @@ pub enum ListError {
 }
 
 pub enum Event {
-    PickProject(String),
+    PickProject(Choice),
+    /// Another of the project's repositories, by its folder.
+    PickRepository(String),
     PickLabel(Option<String>),
     ToggleAssigned,
     Typed(String),
@@ -131,11 +137,12 @@ pub enum Effect {
 }
 
 impl Import {
-    pub(super) fn new(directory: String) -> Self {
+    pub(super) fn new(project: Choice) -> Self {
         let mut search = TextEdit::default();
         search.focused = true;
         Self {
-            directory,
+            directory: project.directory().to_owned(),
+            project,
             search,
             label: None,
             assigned: false,
@@ -152,6 +159,15 @@ impl Import {
         self.asked += 1;
         self.phase = Phase::Loading;
         vec![Effect::List { asked: self.asked, page: 1 }]
+    }
+
+    /// Shows the issues of the repository in `directory`, whose labels are its own.
+    fn turn_to(&mut self, directory: String) -> Vec<Effect> {
+        self.directory = directory;
+        self.label = None;
+        self.labels.clear();
+        self.repository = None;
+        self.reload()
     }
 
     /// Whether the filters can change: not while an import runs or its result shows.
@@ -181,13 +197,12 @@ impl Listed {
 /// Pure state transition; the caller runs the returned [`Effect`]s in order.
 pub fn step(state: &mut Import, event: Event) -> Vec<Effect> {
     match event {
-        Event::PickProject(directory) if state.browsing() && directory != state.directory => {
-            state.directory = directory;
-            state.label = None;
-            state.labels.clear();
-            state.repository = None;
-            state.reload()
+        Event::PickProject(project) if state.browsing() && project != state.project => {
+            let directory = project.directory().to_owned();
+            state.project = project;
+            state.turn_to(directory)
         }
+        Event::PickRepository(directory) if state.browsing() && directory != state.directory => state.turn_to(directory),
         Event::PickLabel(label) if state.browsing() && label != state.label => {
             state.label = label;
             state.reload()
@@ -296,12 +311,12 @@ fn imported(state: &mut Import, number: u64, res: Result<(), String>) -> Vec<Eff
 
 /// Whether the board offers the import: the server's flag is on.
 pub fn offered(s: &App) -> bool {
-    !s.used_projects().is_empty() && crate::session::meta::flags::server_flag_state(s, crate::servers::runtime::active(s), FLAG) == Some(true)
+    !choices(s).is_empty() && crate::session::meta::flags::server_flag_state(s, crate::servers::runtime::active(s), FLAG) == Some(true)
 }
 
 pub fn open(s: &mut App, tx: &mut Tx) {
-    let Some(directory) = super::default_directory(s) else { return };
-    let mut import = Import::new(directory);
+    let Some(project) = default_choice(s) else { return };
+    let mut import = Import::new(project);
     let effects = import.reload();
     s.kernel.slots.get_mut(&BOARD_STATE).import = Some(Box::new(import));
     tx.focus("board-import-search", false);
@@ -327,11 +342,14 @@ pub fn watch_search(s: &mut App, tx: &mut Tx) {
     }
 }
 
-/// Settings › Board › Projects, where the project's repository is chosen.
+/// The project's form, where the repository on its git host is chosen.
 pub fn choose_repository(s: &mut App, tx: &mut Tx) {
+    let project = s.kernel.slots.get(&BOARD_STATE).import.as_deref().and_then(|import| import.project.id.clone());
     dispatch(s, Event::Close, tx);
-    super::settings::open_tab(s, SettingsTab::Projects, tx);
-    s.open_settings_at(opencode_feature_settings::pages::Page::Plugin(source::SETTINGS_PAGE.to_owned()));
+    projects::open(s, tx);
+    if let Some(id) = project {
+        projects::open_edit(s, &id, tx);
+    }
 }
 
 fn run(s: &mut App, effects: Vec<Effect>, tx: &mut Tx) {
@@ -368,12 +386,12 @@ fn settle(s: &mut App, text: String, tx: &mut Tx) {
 
 fn list(s: &mut App, asked: u64, page: u32, tx: &mut Tx) {
     let Some(import) = s.kernel.slots.untracked(&BOARD_STATE).import.as_deref() else { return };
-    let (directory, search) = (import.directory.clone(), import.search.text.trim().to_owned());
+    let (project, directory, search) = (import.project.id.clone(), import.directory.clone(), import.search.text.trim().to_owned());
     let (label, assigned) = (import.label.clone(), import.assigned);
     let Some(server) = source::server(s) else { return };
     let (deliver, asked_of) = (s.deliverer(), crate::servers::runtime::active(s).clone());
     let started = opencode_kit::async_task::spawn_async("board-issues", async move {
-        let res = server.task_issues(&directory, &search, label.as_deref(), assigned, page).await.map_err(|wire| {
+        let res = server.task_issues(project.as_deref(), &directory, &search, label.as_deref(), assigned, page).await.map_err(|wire| {
             let message = source::git_host_error_message(&wire);
             if is_task_repository_missing(&wire) { ListError::NoRepository(message) } else { ListError::Other(message) }
         });
@@ -391,11 +409,11 @@ fn list(s: &mut App, asked: u64, page: u32, tx: &mut Tx) {
 
 fn import_one(s: &mut App, number: u64, tx: &mut Tx) {
     let Some(import) = s.kernel.slots.untracked(&BOARD_STATE).import.as_deref() else { return };
-    let directory = import.directory.clone();
+    let (project, directory) = (import.project.id.clone(), import.directory.clone());
     let Some(server) = source::server(s) else { return };
     let deliver = s.deliverer();
     let started = opencode_kit::async_task::spawn_async("board-issue-import", async move {
-        let res = server.import_task_issue(&directory, number).await.map(|_| ()).map_err(|wire| source::git_host_error_message(&wire));
+        let res = server.import_task_issue(project.as_deref(), &directory, number).await.map(|_| ()).map_err(|wire| source::git_host_error_message(&wire));
         deliver(Box::new(move |s: &mut App, tx: &mut Tx| dispatch(s, Event::Imported { number, res }, tx)));
     });
     if started.is_err() {

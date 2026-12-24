@@ -21,7 +21,7 @@ impl Screen {
         match *s.route {
             Route::Board => Screen::Board(board::screen::current(s)),
             Route::Wiki => Screen::Wiki(wiki::screen::current(s)),
-            Route::Home | Route::Automations | Route::Session { .. } | Route::Draft(_) => Screen::Whole,
+            Route::Home | Route::Automations | Route::Projects | Route::Session { .. } | Route::Draft(_) => Screen::Whole,
         }
     }
 

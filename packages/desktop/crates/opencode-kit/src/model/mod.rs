@@ -27,10 +27,10 @@ mod plugin;
 pub mod preview;
 mod prose;
 mod reasoning;
+mod registered_project;
 pub(crate) mod secret;
 mod session;
 mod task;
-mod task_issue;
 mod wiki;
 mod tool;
 pub(crate) mod transcript;
@@ -40,11 +40,16 @@ pub use assistant::{Assistant, AssistantCold};
 pub use attachment::{Attachment, base64_decode, has_user_files, media_hash, parse_attachment, prompt_extras_generation, retain_user_files_grace_detached, set_user_files, user_file_mentions, user_files, user_files_bytes};
 pub use task::{
     BoardAutonomy, BoardSettings, GitHostConnection, SubtaskState, TASK_STAGES, TaskAttachment, TaskAuthor, TaskComment, TaskDescribe, TaskHost, TaskInfo,
-    TaskKind, TaskMode, TaskPullRequestChecks, TaskPullRequestState, TaskRun, TaskSizing, TaskStage, TaskStageState, TaskStatus, TaskSubtask, TaskUsage,
+    TaskKind, TaskMode, TaskRun, TaskSizing, TaskStage, TaskStageState, TaskStatus, TaskSubtask, TaskUsage,
     parse_board_settings, parse_git_host_connection, parse_git_host_connections, parse_task, parse_task_attachments, parse_task_comments, parse_tasks,
-    ProjectSettings, WikiSettings, parse_project_settings, parse_wiki_settings,
+    WikiSettings, parse_wiki_settings,
 };
-pub use task_issue::{ProjectRepository, TaskIssue, TaskIssuePage, TaskSource, parse_task_issues};
+pub use registered_project::{
+    RegisteredProject, RegisteredProjectModels, RegisteredRepository, RepositoryInspection, parse_registered_project, parse_registered_projects,
+    parse_repository_inspection,
+};
+pub use task::repository::{TaskPull, TaskPullRequestChecks, TaskPullRequestState, TaskRepository};
+pub use task::issue::{ProjectRepository, TaskIssue, TaskIssuePage, TaskSource, parse_task_issues};
 pub use wiki::{
     WikiDecider, WikiDecision, WikiPage, WikiPageEdit, WikiPageSummary, WikiProposal, WikiProposalKind, WikiProposalStatus, WikiScan, WikiScanState, WikiSearchHit, WikiVersion, parse_wiki_hits,
     parse_wiki_page, parse_wiki_pages, parse_wiki_proposal, parse_wiki_proposals, parse_wiki_scan, parse_wiki_versions,

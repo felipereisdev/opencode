@@ -58,7 +58,7 @@ impl McpHost for App {
                 .map(|t| t.directory.clone())
                 .unwrap_or_default(),
             crate::Route::Session { .. } => String::new(),
-            crate::Route::Home | crate::Route::Automations | crate::Route::Board | crate::Route::Wiki => {
+            crate::Route::Home | crate::Route::Automations | crate::Route::Board | crate::Route::Projects | crate::Route::Wiki => {
                 if !self.live() || crate::servers::runtime::is_local_sidecar(active) {
                     self.draft_dir().to_owned()
                 } else {

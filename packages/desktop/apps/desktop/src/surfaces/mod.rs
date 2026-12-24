@@ -9,6 +9,7 @@ pub mod glitch;
 pub mod mcp_apps;
 #[cfg(feature = "office")]
 pub mod office;
+pub mod projects;
 pub mod review;
 pub(crate) mod split;
 pub mod terminal;
@@ -104,9 +105,40 @@ mod board_scenes {
         ("board-import-running", import_story::setup_importing),
         ("board-import-partial", import_story::setup_partial),
         ("board-detail-issue", import_story::setup_detail),
-        ("board-settings-projects", import_story::setup_projects_list),
-        ("board-settings-projects-choosing", import_story::setup_projects_choosing),
-        ("board-settings-projects-no-hosts", import_story::setup_projects_no_hosts),
+        ("board-import-repositories", import_story::setup_repositories),
+        ("board-repositories", story::setup_repositories),
+        ("board-detail-repositories", story::setup_detail_repositories),
+        ("board-new-repositories", story::setup_new_repositories),
+    ]);
+}
+
+#[cfg(all(not(target_arch = "wasm32"), feature = "stories"))]
+mod projects_scenes {
+    use super::projects::{story, view};
+    use crate::stories::{Story, stage};
+
+    rune_register::register!(crate::stories::STORY_LIST: Story = [
+        Story {
+            path: "Shell/Projects",
+            scene: |s| {
+                story::setup_default(s);
+                stage(s, view::page);
+            },
+            knobs: &[],
+            keys: &[],
+            variants: &[],
+        },
+    ]);
+    rune_register::register!(crate::scenes::SCENE_LIST: crate::scenes::Scene = [
+        ("projects", story::setup_default),
+        ("projects-empty", story::setup_empty),
+        ("projects-loading", story::setup_loading),
+        ("projects-failed", story::setup_failed),
+        ("projects-delete", story::setup_delete),
+        ("projects-new", story::setup_new),
+        ("projects-new-filled", story::setup_new_filled),
+        ("projects-edit", story::setup_edit),
+        ("projects-refused", story::setup_refused),
     ]);
 }
 

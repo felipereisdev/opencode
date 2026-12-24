@@ -2,8 +2,8 @@
 //! with `--scene board --snap`.
 
 use opencode_kit::model::{
-    GitHostConnection, SubtaskState, TaskAttachment, TaskAuthor, TaskComment, TaskHost, TaskInfo, TaskKind, TaskMode,
-    TaskPullRequestChecks, TaskPullRequestState, TaskRun, TaskSizing, TaskStage, TaskStageState as S, TaskStatus,
+    GitHostConnection, SubtaskState, TaskAttachment, TaskAuthor, TaskComment, TaskHost, TaskInfo, TaskKind, TaskMode, TaskPull,
+    TaskPullRequestChecks, TaskPullRequestState, TaskRepository, TaskRun, TaskSizing, TaskStage, TaskStageState as S, TaskStatus,
     TaskSubtask, TaskUsage, Tokens,
 };
 use opencode_kit::servers::ServerKey;
@@ -27,17 +27,12 @@ fn task(id: &str, title: &str, project: (&str, &str), status: TaskStatus, stage:
         position: 0,
         session_id: (status != TaskStatus::Todo).then(|| format!("ses_{id}")),
         worktree: None,
-        branch: (status != TaskStatus::Todo).then(|| format!("opencode/{id}")),
-        base: Some("dev".to_owned()),
-        pull_request: (status == TaskStatus::Done).then(|| "https://github.com/acme/lumen/pull/412".to_owned()),
-        pull_number: (status == TaskStatus::Done).then_some(412),
-        pull_draft: false,
-        pull_host: TaskHost::GitHub,
-        pull_state: None,
-        pull_checks: None,
-        pull_changes_requested: false,
-        pull_checked_at: None,
-        pull_needs_attention: false,
+        project: None,
+        repositories: vec![TaskRepository {
+            branch: (status != TaskStatus::Todo).then(|| format!("opencode/{id}")),
+            pull: (status == TaskStatus::Done).then(|| github(412, None, None, 0)),
+            ..repository(project.1, None)
+        }],
         source: None,
         error: (status == TaskStatus::Failed).then(|| "The review stage failed: tests still fail in checkout.test.ts".to_owned()),
         model: None,
@@ -51,6 +46,42 @@ fn task(id: &str, title: &str, project: (&str, &str), status: TaskStatus, stage:
         attachments: 0,
         usage: None,
         updated: 0,
+    }
+}
+
+/// A repository of a task, in `directory`; `selected` is what the plan decided of it.
+fn repository(directory: &str, selected: Option<bool>) -> TaskRepository {
+    TaskRepository {
+        name: directory.rsplit('/').next().unwrap_or_default().to_owned(),
+        directory: directory.to_owned(),
+        project_id: format!("prj_{directory}"),
+        base: Some("dev".to_owned()),
+        branch: None,
+        worktree: None,
+        selected,
+        pull: None,
+    }
+}
+
+/// A pull request on GitHub, last read at `checked` (0: never).
+fn github(number: u64, state: Option<TaskPullRequestState>, checks: Option<TaskPullRequestChecks>, checked: i64) -> TaskPull {
+    TaskPull {
+        url: format!("https://github.com/acme/lumen/pull/{number}"),
+        number: Some(number),
+        draft: false,
+        host: TaskHost::GitHub,
+        state,
+        checks,
+        changes_requested: false,
+        checked_at: (checked > 0).then_some(checked),
+        needs_attention: false,
+    }
+}
+
+/// Puts `pull` on a task's only repository.
+fn publish(task: &mut TaskInfo, pull: TaskPull) {
+    if let Some(repository) = task.repositories.first_mut() {
+        repository.pull = Some(pull);
     }
 }
 
@@ -108,56 +139,28 @@ pub(in crate::surfaces) fn setup_default(s: &mut App) {
         };
         match task.id.as_str() {
             "tsk_pr_pending" => {
-                task.pull_request = Some("https://github.com/acme/lumen/pull/415".to_owned());
-                task.pull_number = Some(415);
-                task.pull_state = Some(TaskPullRequestState::Open);
-                task.pull_checks = Some(TaskPullRequestChecks::Pending);
-                task.pull_checked_at = Some(now - 60_000);
+                publish(task, github(415, Some(TaskPullRequestState::Open), Some(TaskPullRequestChecks::Pending), now - 60_000));
             }
             "tsk_pr_pass" => {
-                task.pull_request = Some("https://github.com/acme/lumen/pull/416".to_owned());
-                task.pull_number = Some(416);
-                task.pull_state = Some(TaskPullRequestState::Open);
-                task.pull_checks = Some(TaskPullRequestChecks::Passing);
-                task.pull_checked_at = Some(now - 180_000);
+                publish(task, github(416, Some(TaskPullRequestState::Open), Some(TaskPullRequestChecks::Passing), now - 180_000));
             }
             "tsk_pr_fix" => {
-                task.pull_request = Some("https://github.com/acme/lumen/pull/417".to_owned());
-                task.pull_number = Some(417);
-                task.pull_state = Some(TaskPullRequestState::Open);
-                task.pull_checks = Some(TaskPullRequestChecks::Failing);
-                task.pull_checked_at = Some(now - 90_000);
+                publish(task, github(417, Some(TaskPullRequestState::Open), Some(TaskPullRequestChecks::Failing), now - 90_000));
             }
             "tsk_pr_attn" => {
-                task.pull_request = Some("https://github.com/acme/lumen/pull/418".to_owned());
-                task.pull_number = Some(418);
-                task.pull_draft = true;
-                task.pull_state = Some(TaskPullRequestState::Open);
-                task.pull_checks = Some(TaskPullRequestChecks::Failing);
-                task.pull_changes_requested = true;
-                task.pull_needs_attention = true;
-                task.pull_checked_at = Some(now - 120_000);
+                publish(task, TaskPull { draft: true, changes_requested: true, needs_attention: true, ..github(418, Some(TaskPullRequestState::Open), Some(TaskPullRequestChecks::Failing), now - 120_000) });
                 task.comments = 3;
             }
             "tsk_pr_merged" => {
-                task.pull_request = Some("https://github.com/acme/lumen/pull/410".to_owned());
-                task.pull_number = Some(410);
-                task.pull_state = Some(TaskPullRequestState::Merged);
-                task.pull_checks = Some(TaskPullRequestChecks::Passing);
-                task.pull_checked_at = Some(now - 900_000);
+                publish(task, github(410, Some(TaskPullRequestState::Merged), Some(TaskPullRequestChecks::Passing), now - 900_000));
             }
             "tsk_pr_closed" => {
-                task.pull_request = Some("https://github.com/acme/lumen/pull/411".to_owned());
-                task.pull_number = Some(411);
-                task.pull_state = Some(TaskPullRequestState::Closed);
-                task.pull_checks = Some(TaskPullRequestChecks::Failing);
-                task.pull_checked_at = Some(now - 720_000);
+                publish(task, github(411, Some(TaskPullRequestState::Closed), Some(TaskPullRequestChecks::Failing), now - 720_000));
                 task.comments = 1;
             }
             "tsk_k" => {
-                task.pull_host = TaskHost::GitLab;
-                task.pull_number = Some(18);
-                task.pull_request = Some("https://gitlab.example.com/acme/api/-/merge_requests/18".to_owned());
+                let url = "https://gitlab.example.com/acme/api/-/merge_requests/18".to_owned();
+                publish(task, TaskPull { url, host: TaskHost::GitLab, ..github(18, None, None, 0) });
             }
             _ => {}
         }
@@ -208,15 +211,14 @@ pub(in crate::surfaces) fn setup_long(s: &mut App) {
             "tsk_a" => title.clone_into(&mut task.title),
             "tsk_b" => {
                 task.depends_on = vec!["tsk_a".to_owned()];
-                task.branch = Some("opencode/export-invoices-as-csv-with-localized-number-and-date-formats".to_owned());
+                task.repositories[0].branch = Some("opencode/export-invoices-as-csv-with-localized-number-and-date-formats".to_owned());
                 task.directory = "/workspace/harbor-internal-billing-and-reconciliation-platform".to_owned();
                 task.project_id = "prj_unknown".to_owned();
                 (task.comments, task.attachments) = (128, 14);
             }
             "tsk_f" => {
                 title.clone_into(&mut task.title);
-                task.pull_request = Some("https://github.com/acme/lumen/pull/413".to_owned());
-                task.pull_number = Some(413);
+                publish(task, github(413, None, None, 0));
                 task.error = Some(format!("The review stage failed: {title}, and tests still fail in packages/checkout/src/components/checkout.integration.test.ts"));
             }
             _ => {}
@@ -332,9 +334,9 @@ pub(in crate::surfaces) fn setup_detail_attachments(s: &mut App) {
 
 pub(in crate::surfaces) fn setup_new(s: &mut App) {
     setup_default(s);
-    let directory = s.projects.first().map(|p| p.directory.clone()).unwrap_or_default();
+    let project = crate::surfaces::projects::default_choice(s).unwrap_or_default();
     let st = s.kernel.slots.get_mut(&BOARD_STATE);
-    st.draft = Some(super::Draft { directory, kind: None, describe: true, model: None, files: Vec::new() });
+    st.draft = Some(super::Draft { project, kind: None, describe: true, model: None, files: Vec::new() });
     st.title = rune::TextEdit::new("Retry webhook deliveries with backoff");
     st.description = rune::TextEdit::new("Receivers that are down for a minute lose events. Retry with **backoff** and show the attempts in the dashboard.\n\n- [ ] Retry 5 times\n- [ ] Show attempts\n\n[receiver-logs.txt](attachments/blob_1/receiver-logs.txt)");
 }
@@ -386,7 +388,6 @@ pub(in crate::surfaces) fn setup_settings_project(s: &mut App) {
     let catalog: Vec<(String, String)> =
         s.composer_ext.pickers.catalog.models.iter().map(|m| (m.provider().to_owned(), m.id().to_owned())).collect();
     let pick = |i: usize, provider: &str, id: &str| catalog.get(i).map_or_else(|| model(provider, id, ""), |(p, m)| model(p, m, ""));
-    let project = s.projects.first().map_or_else(|| "prj_lumen".to_owned(), |p| p.id.clone());
     let st = s.kernel.slots.get_mut(&BOARD_STATE);
     if let Some(value) = st.settings.value.as_mut() {
         value.stage_models[0] = Some(pick(0, "anthropic", "claude-opus-4-5"));
@@ -396,21 +397,11 @@ pub(in crate::surfaces) fn setup_settings_project(s: &mut App) {
     }
     let mut review = pick(2, "anthropic", "claude-sonnet-4-5");
     review.variant = "high".to_owned();
-    st.settings.scope = Some(super::ProjectScope {
-        id: project.clone(),
-        value: Some(opencode_kit::model::ProjectSettings {
-            project_id: project,
-            orchestrator_model: None,
-            stage_models: [None, None, Some(review), None],
-            describe_model: None,
-            wiki_model: None,
-            repository: None,
-            detected: None,
-        }),
-        loading: false,
-        failed: false,
-    });
+    st.settings.scope = Some("rpj_lumen".to_owned());
     st.settings.wiki = Some(opencode_kit::model::WikiSettings { auto_curate: true });
+    crate::surfaces::projects::story::register(s);
+    let projects = &mut s.kernel.slots.get_mut(&crate::surfaces::projects::PROJECTS_STATE).projects;
+    projects[0].models.stages[2] = Some(review);
 }
 
 /// Settings › Board › Autopilot with a Jev key saved.
@@ -427,7 +418,7 @@ pub(in crate::surfaces) fn setup_detail_long(s: &mut App) {
     let st = s.kernel.slots.get_mut(&BOARD_STATE);
     let Some(task) = st.tasks.iter_mut().find(|t| t.id == "tsk_f") else { return };
     task.title = "Retry webhook deliveries with exponential backoff and show every attempt, with its status and response time, in the dashboard".to_owned();
-    task.branch = Some("opencode/retry-webhook-deliveries-with-exponential-backoff-and-dashboard".to_owned());
+    task.repositories[0].branch = Some("opencode/retry-webhook-deliveries-with-exponential-backoff-and-dashboard".to_owned());
     task.error = Some("The review stage failed: packages/webhooks/test/integration/deliveries/retry-with-exponential-backoff.test.ts still fails after 3 rounds".to_owned());
     task.model = choice;
     task.depends_on = vec!["tsk_d".to_owned(), "tsk_h".to_owned()];
@@ -443,6 +434,56 @@ pub(in crate::surfaces) fn setup_detail_start(s: &mut App) {
     open_other(s, "tsk_a");
 }
 
+/// Tasks of a project with several repositories: one before its plan, one at work in two of three,
+/// and one with a pull request in each repository it changed.
+pub(in crate::surfaces) fn setup_repositories(s: &mut App) {
+    setup_default(s);
+    crate::surfaces::projects::story::register(s);
+    let now = *s.now_ms;
+    let of = |name: &str, selected| repository(&format!("/workspace/{name}"), selected);
+    let st = s.kernel.slots.get_mut(&BOARD_STATE);
+    for task in &mut st.tasks {
+        task.repositories = match task.id.as_str() {
+            "tsk_a" => vec![of("lumen-api", None), of("lumen-web", None), of("lumen-infra", None)],
+            "tsk_e" => vec![
+                TaskRepository { branch: Some("opencode/cache-project-icons".to_owned()), ..of("lumen-api", Some(true)) },
+                TaskRepository { branch: Some("opencode/cache-project-icons".to_owned()), ..of("lumen-web", Some(true)) },
+                of("lumen-infra", Some(false)),
+            ],
+            "tsk_pr_attn" => {
+                let open = Some(TaskPullRequestState::Open);
+                let failing = TaskPull { needs_attention: true, ..github(418, open, Some(TaskPullRequestChecks::Failing), now - 120_000) };
+                let branch = || Some("opencode/preserve-filter-state".to_owned());
+                vec![
+                    TaskRepository { branch: branch(), pull: Some(failing), ..of("lumen-api", Some(true)) },
+                    TaskRepository {
+                        branch: branch(),
+                        pull: Some(github(96, open, Some(TaskPullRequestChecks::Passing), now - 120_000)),
+                        ..of("lumen-web", Some(true))
+                    },
+                    of("lumen-infra", Some(false)),
+                ]
+            }
+            _ => continue,
+        };
+        task.project = Some("rpj_lumen".to_owned());
+    }
+}
+
+/// The page of a task that published a pull request in two of its project's three repositories.
+pub(in crate::surfaces) fn setup_detail_repositories(s: &mut App) {
+    setup_repositories(s);
+    let st = s.kernel.slots.get_mut(&BOARD_STATE);
+    st.detail = Some(super::Detail { id: "tsk_pr_attn".to_owned(), loaded: true, ..super::Detail::default() });
+    st.next_detail.set(f64::MAX);
+}
+
+/// The new-task dialog on a project with several repositories.
+pub(in crate::surfaces) fn setup_new_repositories(s: &mut App) {
+    crate::surfaces::projects::story::register(s);
+    setup_new(s);
+}
+
 /// The page of a published task: no action left, its pull request in the overflow menu.
 pub(in crate::surfaces) fn setup_detail_done(s: &mut App) {
     setup_detail(s, super::Tab::Comments);
@@ -455,7 +496,6 @@ pub(in crate::surfaces) fn setup_detail_pr(s: &mut App) {
     let now = *s.now_ms;
     let st = s.kernel.slots.get_mut(&BOARD_STATE);
     if let Some(task) = st.tasks.iter_mut().find(|t| t.id == "tsk_pr_attn") {
-        task.pull_checked_at = Some(now - 120_000);
         task.description = Some(
             "## Goal\n\nKeep the active sidebar filter across project switches and window reloads so users do not lose their filtered list.\n\n## Acceptance criteria\n\n- [x] Persist the filter string per workspace.\n- [ ] Restore focus without re-fetching sessions."
                 .to_owned(),
@@ -483,7 +523,6 @@ pub(in crate::surfaces) fn setup_detail_pr_closed(s: &mut App) {
     let now = *s.now_ms;
     let st = s.kernel.slots.get_mut(&BOARD_STATE);
     if let Some(task) = st.tasks.iter_mut().find(|t| t.id == "tsk_pr_closed") {
-        task.pull_checked_at = Some(now - 720_000);
         task.description = Some(
             "## Goal\n\nStream audit log exports as newline-delimited JSON so large workspaces export without buffering the whole payload in memory."
                 .to_owned(),

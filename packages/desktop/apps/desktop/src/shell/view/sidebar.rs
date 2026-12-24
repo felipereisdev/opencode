@@ -346,6 +346,7 @@ pub(super) fn region_inputs(s: &App, p: &Pal) -> impl std::hash::Hash {
         (
             matches!(rune::Tracked::untracked(&s.route), Route::Automations),
             matches!(rune::Tracked::untracked(&s.route), Route::Board),
+            matches!(rune::Tracked::untracked(&s.route), Route::Projects),
             matches!(rune::Tracked::untracked(&s.route), Route::Wiki),
         ),
         // Native gutters are measured after layout, outside Tracked state. A list must
@@ -372,20 +373,21 @@ fn contents(s: &App, p: &Pal, top: f32, peek_shown: bool, inputs: impl std::hash
         let route = rune::Tracked::untracked(&s.route);
         let automations_open = *route == Route::Automations && !settings_open;
         let board_open = *route == Route::Board && !settings_open;
+        let projects_open = *route == Route::Projects && !settings_open;
         let wiki_open = *route == Route::Wiki && !settings_open;
         let actions_inputs = (
             (p.theme, p.generation, p.dark, p.forced, p.readable, opencode_ui::readability::stamp()),
             opencode_i18n::locale().id(),
             session_view::scroller::device_scale().to_bits(),
             crate::keymap::overrides::version(),
-            (automations_open, board_open, wiki_open, settings_open),
+            (automations_open, projects_open, board_open, wiki_open, settings_open),
         );
         rune::region_with("sidebar-actions", actions_inputs, || {
             col()
                 .key("sidebar-actions")
                 .w_full()
                 .gap(3.0)
-                .children(actions(p, automations_open, board_open, wiki_open, settings_open))
+                .children(actions(p, automations_open, projects_open, board_open, wiki_open, settings_open))
         })
     });
     let header_slots = crate::plugin_host::sidebar_header_slots(s, p);
@@ -461,7 +463,7 @@ fn native_header(s: &App, p: &Pal, lights_end: f32, header_slots: Vec<El>) -> El
     rune::region_with("sidebar-header", inputs, || build_row(None))
 }
 
-fn actions(p: &Pal, automations_open: bool, board_open: bool, wiki_open: bool, settings_open: bool) -> Vec<El> {
+fn actions(p: &Pal, automations_open: bool, projects_open: bool, board_open: bool, wiki_open: bool, settings_open: bool) -> Vec<El> {
     let new = action_row(p, "new", &ic::EDIT, t!("command.session.new"), crate::keymap::Bind::TabNew.keycaps(), false)
         .matched(super::titlebar::NAV_NEW).matched_crop().motion(GLIDE)
         .preserve_focus_on_press(true)
@@ -477,6 +479,9 @@ fn actions(p: &Pal, automations_open: bool, board_open: bool, wiki_open: bool, s
     let automations = action_row(p, "vertical-tabs-automations", &crate::automations::CLOCK, t!("automations.title"), vec![], automations_open)
         .matched(super::titlebar::NAV_AUTOMATIONS).matched_crop().motion(GLIDE)
         .on_press(|s: &mut App, tx: &mut Tx| crate::automations::toggle(s, tx));
+    let projects = action_row(p, "vertical-tabs-projects", &crate::surfaces::projects::PROJECTS, t!("projects.title"), vec![], projects_open)
+        .motion(GLIDE)
+        .on_press(|s: &mut App, tx: &mut Tx| crate::surfaces::projects::toggle(s, tx));
     let board = action_row(p, "vertical-tabs-board", &crate::board::BOARD, t!("board.title"), vec![], board_open)
         .motion(GLIDE)
         .on_press(|s: &mut App, tx: &mut Tx| crate::board::toggle(s, tx));
@@ -486,7 +491,7 @@ fn actions(p: &Pal, automations_open: bool, board_open: bool, wiki_open: bool, s
     let settings = action_row(p, "vertical-tabs-settings", &ic::SETTINGS_GEAR, t!("sidebar.settings"), crate::keymap::Bind::Settings.keycaps(), settings_open)
         .motion(GLIDE)
         .on_press(App::toggle_settings);
-    vec![new, search, automations, board, wiki, settings]
+    vec![new, search, automations, projects, board, wiki, settings]
 }
 
 /// The sidebar's list: shares `App::nav_surface` with `App::nav_order` so rendered order and

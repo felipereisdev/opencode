@@ -16,7 +16,6 @@ mod modal;
 mod models;
 mod plan;
 mod pr;
-pub mod projects;
 pub mod screen;
 pub mod settings;
 pub mod source;
@@ -31,11 +30,12 @@ use std::sync::{Arc, Mutex};
 
 use opencode_kernel::{CommandEntry, Feature, KernelBuilder, OverlayRegistration, Slot};
 use opencode_kit::client::TaskAction;
-use opencode_kit::model::{BoardSettings, ModelRef, ProjectSettings, TaskAttachment, TaskComment, TaskInfo, TaskKind, TaskStage, TaskStageState, TaskStatus, WikiSettings};
+use opencode_kit::model::{BoardSettings, ModelRef, TaskAttachment, TaskComment, TaskInfo, TaskKind, TaskStage, TaskStageState, TaskStatus, WikiSettings};
 use rune::{Icon, TextEdit, Tx};
 
 use crate::{App, Route};
 
+use super::projects::{Choice, default_choice};
 use source::{BgResult, Fetch};
 
 /// Kanban glyph: three columns of cards.
@@ -132,7 +132,7 @@ impl Need {
         if task.status == TaskStatus::Failed {
             return Some(Self::Failed);
         }
-        if task.status.awaits_approval() || (task.pr_open() && task.pull_needs_attention) {
+        if task.status.awaits_approval() || task.pulls().any(|pull| pull.open() && pull.needs_attention) {
             return Some(Self::Approval);
         }
         None
@@ -142,8 +142,8 @@ impl Need {
 /// The new-task dialog's choices besides its text fields.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Draft {
-    /// The project the task will belong to.
-    pub directory: String,
+    /// The project the task will belong to: the agents get all of its repositories.
+    pub project: Choice,
     /// Optional task kind; nothing is preselected.
     pub kind: Option<TaskKind>,
     /// Have an agent write the functional description from the notes.
@@ -196,14 +196,12 @@ pub enum SettingsTab {
     Models,
     /// Jev, and what goes ahead without the person.
     Autopilot,
-    /// The projects of the app and the repository each one's issues come from.
-    Projects,
     /// The GitHub and GitLab hosts tasks publish to.
     GitHosts,
 }
 
 impl SettingsTab {
-    pub const ALL: [Self; 4] = [Self::Models, Self::Autopilot, Self::Projects, Self::GitHosts];
+    pub const ALL: [Self; 3] = [Self::Models, Self::Autopilot, Self::GitHosts];
 }
 
 /// Settings › Board as last read from the active server.
@@ -214,24 +212,15 @@ pub struct SettingsView {
     pub loading: bool,
     pub saving: bool,
     pub key: TextEdit,
-    /// The project whose model overrides the page edits; `None` edits the settings for every project.
-    pub scope: Option<ProjectScope>,
+    /// The registered project whose model overrides the page edits; `None` edits the settings for
+    /// every project.
+    pub scope: Option<String>,
     /// Whether Jev curates wiki proposals, as last read.
     pub wiki: Option<WikiSettings>,
     pub wiki_loading: bool,
     pub wiki_saving: bool,
     pub wiki_failed: bool,
     pub git_hosts: git_hosts::State,
-    pub projects: projects::State,
-}
-
-/// One project's role-model overrides on Settings › Board.
-#[derive(Clone, Debug, Default)]
-pub struct ProjectScope {
-    pub id: String,
-    pub value: Option<ProjectSettings>,
-    pub loading: bool,
-    pub failed: bool,
 }
 
 pub struct State {
@@ -327,11 +316,6 @@ pub fn toggle(s: &mut App, tx: &mut Tx) {
     tx.instant();
 }
 
-/// The project a new task goes to: the last one used, else the first.
-pub(super) fn default_directory(s: &App) -> Option<String> {
-    s.last_used_project().or_else(|| s.used_projects().into_iter().next()).map(|p| p.directory.clone())
-}
-
 pub fn pick_column(s: &mut App, column: Column, tx: &mut Tx) {
     state(s).column = Some(column);
     tx.instant();
@@ -340,9 +324,9 @@ pub fn pick_column(s: &mut App, column: Column, tx: &mut Tx) {
 // New task ------------------------------------------------------------------------------------
 
 pub fn open_new(s: &mut App, tx: &mut Tx) {
-    let Some(directory) = default_directory(s) else { return };
+    let Some(project) = default_choice(s) else { return };
     let st = state(s);
-    st.draft = Some(Draft { directory, kind: None, describe: true, model: None, files: Vec::new() });
+    st.draft = Some(Draft { project, kind: None, describe: true, model: None, files: Vec::new() });
     st.parked = None;
     st.editors[0] = editor::Ui::default();
     st.title = TextEdit::default();
@@ -357,9 +341,10 @@ pub fn close_new(s: &mut App, tx: &mut Tx) {
     tx.instant();
 }
 
-pub fn pick_project(s: &mut App, directory: String, tx: &mut Tx) {
+pub fn pick_project(s: &mut App, key: &str, tx: &mut Tx) {
+    let Some(project) = super::projects::choices(s).into_iter().find(|choice| choice.key() == key) else { return };
     if let Some(draft) = &mut state(s).draft {
-        draft.directory = directory;
+        draft.project = project;
     }
     tx.instant();
 }
@@ -396,6 +381,10 @@ pub fn submit_new(s: &mut App, tx: &mut Tx) {
     close_new(s, tx);
     // A narrow board shows one column: the one the new task lands in.
     state(s).column = Some(Column::Todo);
+    // The next task starts on this project.
+    if let Some(first) = draft.project.repositories.first() {
+        opencode_feature_projects::touch_project(s, &first.project_id);
+    }
     source::create(s, draft, title, description, tx);
 }
 

@@ -68,7 +68,7 @@ pub(crate) fn composer_dir(app: &App) -> Option<&str> {
             Some(_) => None,
             None => Some(app.draft_dir()),
         },
-        Route::Home | Route::Automations | Route::Board | Route::Wiki => {
+        Route::Home | Route::Automations | Route::Board | Route::Projects | Route::Wiki => {
             (!live || crate::servers::runtime::is_local_sidecar(server)).then(|| app.draft_dir())
         }
     }

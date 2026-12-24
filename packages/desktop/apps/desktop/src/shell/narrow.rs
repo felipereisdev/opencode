@@ -141,6 +141,7 @@ impl NarrowHost for App {
             Route::Home => write!(out, "{}:{}:h", srv.len(), srv),
             Route::Automations => write!(out, "{}:{}:a", srv.len(), srv),
             Route::Board => write!(out, "{}:{}:b", srv.len(), srv),
+            Route::Projects => write!(out, "{}:{}:p", srv.len(), srv),
             Route::Wiki => write!(out, "{}:{}:w", srv.len(), srv),
             Route::Draft(id) => write!(out, "{}:{}:d:{id}", srv.len(), srv),
             Route::Session { server, id } => {
@@ -161,6 +162,7 @@ impl NarrowHost for App {
             Route::Home => self.gestures.home_open.then_some(Place::Home),
             Route::Automations => Some(Place::Automations),
             Route::Board => Some(Place::Board),
+            Route::Projects => Some(Place::Projects),
             Route::Wiki => Some(Place::Wiki),
             Route::Draft(_) | Route::Session { .. } => None,
         }
@@ -171,6 +173,7 @@ impl NarrowHost for App {
             Place::Home => &crate::view::sidebar::pinned_area::SESSIONS_STACK,
             Place::Automations => &crate::automations::CLOCK,
             Place::Board => &crate::board::BOARD,
+            Place::Projects => &crate::surfaces::projects::PROJECTS,
             Place::Wiki => &crate::wiki::WIKI,
         }
     }
@@ -185,6 +188,7 @@ impl NarrowHost for App {
             Place::Home => self.open_home(tx),
             Place::Automations => crate::automations::open(self, tx),
             Place::Board => crate::board::toggle(self, tx),
+            Place::Projects => crate::surfaces::projects::toggle(self, tx),
             Place::Wiki => crate::wiki::toggle(self, tx),
         }
     }

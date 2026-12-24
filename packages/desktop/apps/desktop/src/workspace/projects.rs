@@ -91,7 +91,7 @@ impl ProjectsHost for App {
                     .iter()
                     .find(|t| t.id == root && !t.is_draft() && t.server == *server)
             }
-            Route::Home | Route::Automations | Route::Board | Route::Wiki => None,
+            Route::Home | Route::Automations | Route::Board | Route::Projects | Route::Wiki => None,
         };
         tab.map(crate::tabs::Tab::summary)
     }
@@ -110,7 +110,7 @@ impl ProjectsHost for App {
 
     fn current_route(&self) -> KitRoute {
         match &*self.route {
-            Route::Home | Route::Automations | Route::Board | Route::Wiki => KitRoute::Home,
+            Route::Home | Route::Automations | Route::Board | Route::Projects | Route::Wiki => KitRoute::Home,
             Route::Draft(id) => KitRoute::Draft(id.clone()),
             Route::Session { server, id } => KitRoute::Session { server: server.clone(), session_id: id.clone() },
         }
@@ -463,6 +463,7 @@ impl App {
         let pid = location.project_id.clone();
         let reply_server = crate::servers::runtime::active(self).clone();
         apply_project_opened(self, requested, location, projects, session, tx);
+        crate::surfaces::projects::source::opened(self, &pid, &opened_dir);
         let settings_matches = self.settings_open()
             && self.kernel.slots.get(&crate::settings::SETTINGS_PAGES).server.key == reply_server;
         if settings_matches

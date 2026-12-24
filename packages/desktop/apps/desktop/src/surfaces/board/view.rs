@@ -12,6 +12,7 @@ use rune_theme_opencode::icons as ic;
 use crate::App;
 use crate::surfaces::compact;
 
+use super::super::projects::{choices, task_project};
 use super::source::Fetch;
 use super::{BOARD_STATE, COLUMNS, Column, Need, State};
 
@@ -59,7 +60,7 @@ pub fn page(s: &App, p: &Pal, panel_sz: [f32; 2]) -> El {
 }
 
 fn new_button(s: &App, p: &Pal, variant: ButtonVariant) -> El {
-    let has_project = !s.used_projects().is_empty();
+    let has_project = !choices(s).is_empty();
     button(t!("board.new"), variant)
         .control_size(ControlSize::Small)
         .icon(&ic::PLUS)
@@ -100,13 +101,6 @@ fn header(s: &App, p: &Pal, count: usize) -> El {
         .child(spacer())
         .children(super::import::offered(s).then(|| import_button(p)))
         .child(new_button(s, p, ButtonVariant::Neutral))
-}
-
-fn project_name(s: &App, task: &TaskInfo) -> String {
-    s.projects
-        .iter()
-        .find(|project| project.id == task.project_id || project.directory == task.directory)
-        .map_or_else(|| task.directory.rsplit('/').next().unwrap_or_default().to_owned(), |project| project.name.clone())
 }
 
 /// The least width of a touch card with another beside it, and the room between them.
@@ -174,7 +168,7 @@ fn one_column(s: &App, p: &Pal, st: &State, width: f32) -> El {
     let content = col().w_full().px(compact::GUTTER).py(12.0).gap(CARD_GAP).children(tasks.chunks(abreast).map(|line| {
         let cell = || col().grow(1.0).flex_basis(0.0).min_w(0.0);
         let filled = line.iter().map(|task| {
-            let card = super::card::compact(s, p, task, task.waiting_for(&st.tasks), &project_name(s, task), st.busy.contains(&task.id));
+            let card = super::card::compact(s, p, task, task.waiting_for(&st.tasks), &task_project(s, task), st.busy.contains(&task.id));
             cell().child(card.grow(1.0))
         });
         row().w_full().gap(CARD_GAP).children(filled).children((line.len()..abreast).map(|_| cell()))
@@ -204,7 +198,7 @@ fn columns(s: &App, p: &Pal, tasks: &[TaskInfo], busy: &[String]) -> El {
         let content = col().w_full().px(10.0).pb(12.0).gap(8.0).children(
             cards
                 .iter()
-                .map(|task| super::card::view(s, p, task, task.waiting_for(tasks), &project_name(s, task), busy.contains(&task.id))),
+                .map(|task| super::card::view(s, p, task, task.waiting_for(tasks), &task_project(s, task), busy.contains(&task.id))),
         );
         let viewport = col().w_full().grow(1.0).shrink().min_h(0.0).scroll_fade(rune::ScrollFade::strength(16.0));
         let scroll = session_view::scroller::scroller(scroll_key(column)).build::<App>(p, viewport, content);
@@ -257,8 +251,17 @@ fn notice(s: &App, p: &Pal, notice: Notice) -> El {
         .items_center()
         .child(text(heading).role("heading").level(2).font(EMPTY_TITLE).color(p.text).align(Align::Center).wrap());
     if matches!(notice, Notice::Empty) {
-        let description = if s.used_projects().is_empty() { t!("board.noProject") } else { t!("board.empty.description") };
+        let description = if choices(s).is_empty() { t!("board.noProject") } else { t!("board.empty.description") };
         copy = copy.child(text(description).font(EMPTY_DESC).color(p.muted).align(Align::Center).wrap());
+        if choices(s).is_empty() {
+            let new = button(t!("projects.new"), ButtonVariant::Neutral)
+                .icon(&ic::PLUS)
+                .on_press(crate::surfaces::projects::open_new)
+                .build(&kit(p))
+                .key("board-new-project")
+                .cursor(Cursor::Pointer);
+            copy = copy.child(if compact::on(s) { new.h(compact::TOUCH) } else { new }.mt(8.0));
+        }
     }
     col().key("board-empty").w_full().grow(1.0).shrink().min_h(0.0).center().child(
         col().w_full().max_w(440.0).px(24.0).gap(8.0).items_center().child(glyph).child(copy),

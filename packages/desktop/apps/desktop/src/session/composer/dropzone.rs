@@ -53,7 +53,7 @@ fn accepts_drop(s: &App) -> bool {
                     && s.displayed_session(id) == Some(id.as_str())
             }
             Route::Draft(_) => true,
-            Route::Home | Route::Automations | Route::Board | Route::Wiki => false,
+            Route::Home | Route::Automations | Route::Board | Route::Projects | Route::Wiki => false,
         }
 }
 
