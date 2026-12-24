@@ -1,6 +1,7 @@
 export * as Permission from "./permission.js"
 
 import { makeLocationNode } from "@opencode/util/effect/app-node"
+import { FSUtil } from "@opencode/util/fs-util"
 import { isRecord } from "@opencode/util/record"
 import path from "node:path"
 import { Context, Deferred, Effect, Layer, Option, Schema, Scope, Stream } from "effect"
@@ -21,6 +22,7 @@ import { SessionStore } from "./session/store.js"
 import { PermissionPolicy } from "./permission/policy.js"
 import { PermissionSaved } from "./permission/saved.js"
 import { PluginHooks } from "./plugin/hooks.js"
+import { ProjectWorkspace } from "./registered-project/workspace.js"
 
 export * as Policy from "./permission/policy.js"
 const PermissionEffect = Permission.Effect
@@ -199,6 +201,7 @@ const layer = Layer.effect(
     const agents = yield* Agent.Service
     const sessions = yield* SessionStore.Service
     const saved = yield* PermissionSaved.Service
+    const workspace = yield* ProjectWorkspace.Service
     const hooks = yield* PluginHooks.Service
     const options = yield* evaluateOptions
     const pending = new Map<ID, Pending>()
@@ -232,6 +235,37 @@ const layer = Layer.effect(
       )
     })
 
+    /** Registering repositories as one project approves working in all of them from any one. */
+    const projectPolicy = Effect.fnUntraced(function* (action: string) {
+      if (action !== "external_directory") return PermissionPolicy.empty
+      return PermissionPolicy.fromRules(
+        (yield* workspace.info()).projects.flatMap((project) =>
+          project.repositories.map(
+            (repository): Permission.Rule => ({
+              action,
+              resource: path.join(repository.directory, "*"),
+              effect: "allow",
+            }),
+          ),
+        ),
+      )
+    })
+
+    /** A folder with its own worktrees keeps the registered checkouts as they are: edits there are refused. */
+    const protectedCheckout = Effect.fnUntraced(function* (input: AssertInput) {
+      if (input.action !== "edit") return undefined
+      const { kind, projects } = yield* workspace.info()
+      if (kind === "checkout") return undefined
+      return projects
+        .flatMap((project) => project.repositories)
+        .find((repository) =>
+          input.resources.some((resource) => {
+            const target = path.resolve(location.directory, resource)
+            return FSUtil.contains(repository.directory, target) && !FSUtil.contains(location.directory, target)
+          }),
+        )
+    })
+
     const configured = Effect.fnUntraced(function* (sessionID: SessionSchema.ID, agentID?: Agent.ID) {
       const session = yield* sessions.get(sessionID)
       if (!session) return yield* new SessionErrors.NotFoundError({ sessionID })
@@ -254,12 +288,28 @@ const layer = Layer.effect(
     const evaluateInput = Effect.fnUntraced(function* (input: AssertInput) {
       const statements = ManagedPolicy.statements(yield* config.entries())
       const base = yield* configured(input.sessionID, input.agent)
+      const original = yield* protectedCheckout(input)
+      if (original)
+        return {
+          effect: "deny" as const,
+          message: `${original.directory} is the user's own checkout, which this session only reads. ${
+            original.checkout
+              ? `Edit its worktree instead: ${original.checkout}`
+              : `Create a worktree of it with repository_checkout({ repository: "${original.name}" }) and edit there.`
+          }`,
+          policy: base,
+        }
       if (PermissionPolicy.evaluateAll(base, input.action, input.resources, options) === "deny")
         return { effect: "deny" as const, policy: base }
       const policy = ManagedPolicy.toolPolicy(statements, input, options)
       if (policy?.effect === "deny") return { effect: "deny" as const, message: policy.message, policy: base }
       const saveDenied = ManagedPolicy.saveDenied(statements, input, options)
-      const effective = saveDenied ? base : PermissionPolicy.fallback(base, yield* savedPolicy())
+      const effective = saveDenied
+        ? base
+        : PermissionPolicy.fallback(
+            PermissionPolicy.fallback(base, yield* projectPolicy(input.action)),
+            yield* savedPolicy(),
+          )
       const effect = PermissionPolicy.evaluateAll(effective, input.action, input.resources, options)
       const event = yield* hooks.trigger("permission", "evaluate", {
         sessionID: input.sessionID,
@@ -502,5 +552,6 @@ export const node = makeLocationNode({
     SessionStore.node,
     PermissionSaved.node,
     PluginHooks.node,
+    ProjectWorkspace.node,
   ],
 })

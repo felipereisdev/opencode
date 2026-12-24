@@ -16,6 +16,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 pub(crate) use branches::branch_dirs;
 
 use super::nav_key;
+use opencode_feature_projects::{Registered, session_group};
 use super::view_model::{NavDraft, NavProject, NavServer, NavSession, SharedSlice, Status, SubagentView, UserSection, ViewInput};
 use crate::tabs::pins::{self, PinItem};
 use crate::{App, Route, TabStatus};
@@ -148,6 +149,7 @@ struct ServerSnapshot<'a> {
     pending: &'a [Pending],
     inboxes: &'a HashMap<String, Inbox>,
     closed: &'a [String],
+    registered: &'a [Registered],
     branches: &'a crate::inbox_model::Branches,
     new_worktree: &'a crate::new_worktree::NewWorktree,
     projects_stamp: ProjectStamp,
@@ -229,7 +231,7 @@ fn collect_server<'a>(
         let built: Rc<[NavProject]> = snap
             .projects
             .iter()
-            .map(|p| NavProject { server: snap.server.clone(), id: Rc::from(p.id.as_str()), name: Rc::from(p.name.as_str()) })
+            .map(|p| NavProject { server: snap.server.clone(), id: Rc::from(p.id.as_str()), name: Rc::from(session_group(snap.registered, snap.closed, &p.id).map_or(&*p.name, |(_, name)| name)) })
             .collect::<Vec<_>>()
             .into();
         sc.projects = Some(built);
@@ -473,8 +475,10 @@ fn collect_server<'a>(
             map.get(p.id.as_str()).and_then(|&idx| list.get(idx))
         });
         let projectless = info.is_projectless();
-        let project_id: Option<Rc<str>> = nav_proj
-            .map(|np| Rc::clone(&np.id))
+        let group = project.and_then(|p| session_group(snap.registered, snap.closed, &p.id));
+        let project_id: Option<Rc<str>> = group
+            .map(|(lead, _)| Rc::from(lead))
+            .or_else(|| nav_proj.map(|np| Rc::clone(&np.id)))
             .or_else(|| project.map(|p| Rc::from(p.id.as_str())))
             .or_else(|| (!projectless && !info.project.is_empty() && info.project != "global").then(|| Rc::from(info.project.as_str())));
         if project_id.as_deref().is_some_and(is_closed) && current_root_id != Some(info.id.as_str()) {
@@ -635,7 +639,7 @@ pub fn collect_input(s: &App) -> ViewInput {
                     s.kernel.slots.cell_id(&crate::new_worktree::NEW_WORKTREE),
                     s.kernel.slots.version(&crate::new_worktree::NEW_WORKTREE),
                 ),
-                sandboxes_ver,
+                sandboxes_ver.wrapping_add(rune::Tracked::version(&s.project_state.registered)).wrapping_add(rune::Tracked::version(&s.project_state.closed)),
             );
             let snap = ServerSnapshot {
                 server: &here, projects: rune::Tracked::untracked(&s.projects),
@@ -644,6 +648,7 @@ pub fn collect_input(s: &App) -> ViewInput {
                 running: rune::Tracked::untracked(&s.running), requests: rune::Tracked::untracked(&s.requests),
                 pending: rune::Tracked::untracked(&s.pending), inboxes: rune::Tracked::untracked(&s.inboxes),
                 closed: rune::Tracked::untracked(&s.project_state.closed),
+                registered: rune::Tracked::untracked(&s.project_state.registered).as_deref().unwrap_or_default(),
                 branches: rune::Tracked::untracked(&s.sidebar_inbox.branches),
                 new_worktree: s.kernel.slots.untracked(&crate::new_worktree::NEW_WORKTREE),
                 projects_stamp, is_active: true,
@@ -654,12 +659,13 @@ pub fn collect_input(s: &App) -> ViewInput {
             next_projects_key.push((here.clone(), projects_stamp));
             continue;
         }
+        let (registered, registered_ver) = s.checkout.parked_registered(key);
         let collected = s.checkout.with_parked_nav(key, |link, closed, branches, new_worktree, nw_ver| {
             link.with_nav_data(|projects, raw_sessions, recent_page, running, requests, pending, inboxes, projects_ver| {
-                let projects_stamp: ProjectStamp = (projects_ver, nw_ver, sandboxes_ver);
+                let projects_stamp: ProjectStamp = (projects_ver, nw_ver, sandboxes_ver.wrapping_add(registered_ver));
                 let snap = ServerSnapshot {
                     server: key, projects, sessions: raw_sessions, archived_extra, recent_page,
-                    running, requests, pending, inboxes, closed, branches, new_worktree,
+                    running, requests, pending, inboxes, closed, registered, branches, new_worktree,
                     projects_stamp, is_active: false,
                 };
                 let sc = cache.servers.entry(key.clone()).or_default();

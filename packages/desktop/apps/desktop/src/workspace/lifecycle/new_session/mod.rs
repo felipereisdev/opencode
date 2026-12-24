@@ -460,8 +460,10 @@ impl App {
                         Box::new(move |s: &mut App, tx: &mut Tx| {
                             crate::servers::runtime::with_server(s, &key, |s| {
                                 if let Ok(dir) = &result {
-                                    opencode_kit::model::add_project_sandbox(&project, dir.clone());
-                                    s.worktree_updated(&project);
+                                    // A whole project's folder belongs to the checkout the draft was in.
+                                    let owner = s.project_at(&from).map_or(project, |p| p.id.clone());
+                                    opencode_kit::model::add_project_sandbox(&owner, dir.clone());
+                                    s.worktree_updated(&owner);
                                 }
                                 let now = *s.clock;
                                 let effects = s.queue.starts.step(&session, Event::WorktreeMade { attempt, result, now });
@@ -504,7 +506,7 @@ impl App {
     /// Where the open draft's session runs: a new worktree of its project, or its folder.
     fn start_place(&self) -> Place {
         match self.draft_project().filter(|_| self.draft_creates()) {
-            Some(project) => Place::New { project: project.id.clone(), from: project.directory.clone(), branch: self.draft_base().map(str::to_owned) },
+            Some(project) => Place::New { project: opencode_feature_projects::worktree_source(self, &project.id).to_owned(), from: project.directory.clone(), branch: self.draft_base().map(str::to_owned) },
             None => Place::Existing(self.draft_dir().to_owned()),
         }
     }

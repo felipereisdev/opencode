@@ -84,6 +84,10 @@ pub fn worktree_name(s: &App, project: Option<&opencode_kit::model::Project>, di
     if project.id == "global" || opencode_kit::path::same(opencode_kit::path::trim(&project.directory), opencode_kit::path::trim(dir)) {
         return None;
     }
+    // A session on every repository of a project has a folder that no checkout lists as its own.
+    if let Some(name) = opencode_feature_projects::project_folder_name(dir) {
+        return Some(name.to_owned());
+    }
     // An exact match is necessarily the longest containing worktree (SessionLocation's
     // rule above). Preserve its server spelling; a subfolder still uses the full search.
     if let Some(worktree) = s.project_worktree_at(&project.id, dir)

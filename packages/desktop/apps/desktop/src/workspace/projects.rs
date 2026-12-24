@@ -405,6 +405,17 @@ impl App {
         crate::servers::runtime::with_server(self, server, |s| s.hide_project(id, tx));
     }
 
+    /// [`Self::close_project`] for every checkout of the project that has checkout `id`, as a list's row
+    /// stands for all of them.
+    pub fn close_whole_project(&mut self, server: &ServerKey, id: &str, tx: &mut Tx) {
+        let ids = crate::servers::runtime::with_server(self, server, |s| {
+            s.project(id).map(|p| opencode_feature_projects::checkouts_with(s, p).into_iter().map(|p| p.id.clone()).collect::<Vec<_>>())
+        });
+        for id in ids.flatten().unwrap_or_default() {
+            self.close_project(server, &id, tx);
+        }
+    }
+
     /// Opens Settings directly to project `id` on `server` (`opencode#69108`).
     pub fn open_project_settings(&mut self, server: &ServerKey, id: &str, tx: &mut Tx) {
         let Some(dir) = crate::servers::runtime::with_server(self, server, |s| s.project(id).map(|p| p.directory.clone())).flatten() else {

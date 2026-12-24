@@ -8,6 +8,7 @@
 
 #![forbid(unsafe_code)]
 
+mod registered;
 pub mod home;
 pub mod host;
 pub mod import;
@@ -27,6 +28,7 @@ use opencode_kit::servers::ServerKey;
 use rune::{Tracked, Tx};
 use serde_json::{Map, Value, json};
 
+pub use registered::*;
 pub use host::{
     DefaultSelection, FileDialogDone, FolderDialogDone, ListedServer, ProjectsHost, TabSummary, on_server,
 };
@@ -98,10 +100,10 @@ pub struct ProjectsState {
     pub used: Tracked<Vec<String>>,
     /// Projects closed from this client until used again (`server.closedProjectIDs`, `opencode#69108`).
     pub closed: Tracked<Vec<String>>,
-    /// The checkouts of the projects registered on the server, by project ID: what every project
-    /// menu offers. `None` until they are read, and on a server that registers none, whose menus
-    /// offer the projects this client used.
-    pub registered: Tracked<Option<Vec<String>>>,
+    /// The projects registered on the server: what every project menu offers. `None` until they
+    /// are read, and on a server that registers none, whose menus offer the projects this client
+    /// used.
+    pub registered: Tracked<Option<Vec<Registered>>>,
     state: Tracked<ProjectsInner>,
 }
 
@@ -277,7 +279,7 @@ pub fn unique_projects(host: &dyn ProjectsHost) -> Vec<&Project> {
 pub fn used_projects(host: &dyn ProjectsHost) -> Vec<&Project> {
     let st = host.project_state();
     let Some(registered) = &*st.registered else { return visited_projects(host) };
-    unique_projects(host).into_iter().filter(|p| registered.contains(&p.id) && !st.closed.contains(&p.id)).collect()
+    unique_projects(host).into_iter().filter(|p| registered.iter().any(|r| r.has(&p.id)) && !st.closed.contains(&p.id)).collect()
 }
 
 /// Projects this client has used, in the server's order: using any project of a folder lists that
@@ -304,7 +306,7 @@ pub fn last_used_project(host: &dyn ProjectsHost) -> Option<&Project> {
     let st = host.project_state();
     st.used
         .iter()
-        .filter(|id| st.registered.as_ref().is_none_or(|registered| registered.contains(id)))
+        .filter(|id| st.registered.as_ref().is_none_or(|registered| registered.iter().any(|r| r.has(id))))
         .find_map(|id| projects.iter().find(|p| &p.id == id))
 }
 

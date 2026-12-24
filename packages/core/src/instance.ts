@@ -48,6 +48,7 @@ import { Rpc } from "./rpc.js"
 import { WebSearch } from "./websearch.js"
 import { EnvSecretInstructions } from "./env-secret/instructions.js"
 import { ReferenceInstructions } from "./reference/instructions.js"
+import { RegisteredProjectInstructions } from "./registered-project/instructions.js"
 import { ServerHandoff } from "./codemode/handoff-signal.js"
 import { SessionRunnerLLM } from "./session/runner/llm.js"
 import { SessionRunnerModel } from "./session/runner/model.js"
@@ -115,6 +116,7 @@ const nodes = [
   SkillInstructions.node,
   EnvSecretInstructions.node,
   ReferenceInstructions.node,
+  RegisteredProjectInstructions.node,
   Form.node,
   Generate.node,
   Voice.node,

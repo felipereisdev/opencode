@@ -31,11 +31,13 @@ pub fn prepare(s: &App, cx: &Cx<App>) {
 }
 
 /// A project's 16 pt icon, or its letter tile for `name` when the project isn't known.
+/// One of several repositories of a registered project shows that project's letter.
 pub fn badge(s: &App, p: &Pal, project: Option<&Project>, name: &str) -> El {
+    let (project, name) = project.map_or((None, name), |x| opencode_feature_projects::shown(s, x));
     badge_at(s, p, project, name, 16.0)
 }
 
-/// [`badge`] at `size` pt.
+/// The icon of `project` itself at `size` pt, whatever registered project it is part of.
 pub fn badge_at(s: &App, p: &Pal, project: Option<&Project>, name: &str, size: f32) -> El {
     let pal = palette(p);
     match project {
@@ -47,6 +49,7 @@ pub fn badge_at(s: &App, p: &Pal, project: Option<&Project>, name: &str, size: f
 /// [`badge`] for a tab avatar, with an optional `1..=9` shortcut number revealed while Mod is held (#63089).
 pub fn tab_badge(s: &App, p: &Pal, project: Option<&Project>, name: &str, shortcut: Option<usize>, show_hints: bool) -> El {
     let pal = palette(p);
+    let (project, name) = project.map_or((None, name), |x| opencode_feature_projects::shown(s, x));
     let label = shortcut.map(|n| n.to_string());
     match project {
         Some(x) => s.appearance_state.icons.view_with_label(&pal, x, 16.0, label.as_deref(), show_hints),
@@ -63,6 +66,7 @@ pub fn shortcut_badge(p: &Pal, shortcut: usize) -> El {
 /// it when `open`, and the unread dot on its corner when `unread`, cut clear of the badge.
 pub fn session_avatar(s: &App, p: &Pal, project: Option<&Project>, name: &str, open: bool, unread: bool) -> El {
     let face = if unread {
+        let (project, name) = project.map_or((None, name), |x| opencode_feature_projects::shown(s, x));
         let project = project.map(Into::into).unwrap_or_else(|| project_icon::Project::named(name));
         s.appearance_state.icons.unread_face(&palette(p), project)
     } else { badge(s, p, project, name) };

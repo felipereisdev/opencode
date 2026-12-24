@@ -179,6 +179,7 @@ fn row_main(s: &dyn ProjectSwitcherHost, p: &Pal, r: &SwitcherRow, q: &str, w: f
     let main = row().key("main").grow(1.0).shrink().min_w(0.0).gap(8.0).center_y();
     match &r.kind {
         RowKind::Project { id, server, .. } | RowKind::Worktree { project_id: id, main: true, server, .. } => {
+            let several = matches!(r.kind, RowKind::Project { several: true, .. });
             // Another server's project shows its server's tag after its name (`ServerTag`).
             let (project, tag) = match server {
                 Some(k) => (servers::project(s, k, id), servers::tag(s, p, k)),
@@ -193,7 +194,8 @@ fn row_main(s: &dyn ProjectSwitcherHost, p: &Pal, r: &SwitcherRow, q: &str, w: f
                 .child(title.shrink().min_w(0.0))
                 .children(tag)
                 .children(branch.map(|b| row().gap(4.0).center_y().child(icon(&ic::BRANCH, 16.0).color(p.icon_muted)).child(text(b.to_owned()).font(UI).color(p.muted).truncate())));
-            main.child(s.project_badge(p, project, &r.title))
+            // One repository's icon would stand for all of them.
+            main.child(s.project_badge(p, project.filter(|_| !several), &r.title))
                 .child(row().key("text").grow(1.0).shrink().min_w(0.0).gap(6.0).center_y().child(name).child(description(&r.subtitle)))
         }
         RowKind::Branch => main.child(icon(&ic::BRANCH_OUT, 16.0).color(p.icon_muted)).child(title.dir(Direction::Auto)),

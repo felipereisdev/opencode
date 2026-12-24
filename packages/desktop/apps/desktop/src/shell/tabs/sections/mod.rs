@@ -358,7 +358,11 @@ pub(crate) fn grouping(s: &App) -> model::Grouping {
     let mut g = model::Grouping { folded: state(s).folded.clone(), ..model::Grouping::default() };
     for t in s.tabs.iter() {
         let (id, name) = match crate::view::tab_strip::face(s, t).project {
-            Some(pr) => (format!("{}{}\0{}", model::GROUP, t.server.as_str(), pr.id), pr.name.clone()),
+            Some(pr) => {
+                let (_, name) = opencode_feature_projects::shown(s, pr);
+                let lead = opencode_feature_projects::leading_checkout(s, pr);
+                (format!("{}{}\0{}", model::GROUP, t.server.as_str(), lead.id), name.to_owned())
+            }
             None => (model::GROUP.to_owned(), opencode_i18n::t!("navigation.section.noProject").to_owned()),
         };
         if !g.groups.iter().any(|(known, _)| *known == id) {

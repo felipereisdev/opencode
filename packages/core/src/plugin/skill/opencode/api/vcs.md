@@ -46,6 +46,7 @@ Parameters:
 - `base?: string`
 - `context?: string`
 - `untracked?: "files" | "folders"`
+- `experimental.repositories?: "all"`
 
 Returns: `{ location: Location.PublicRef; data: FileDiff.Info[] }`
 

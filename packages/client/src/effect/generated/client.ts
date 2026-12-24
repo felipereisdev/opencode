@@ -297,6 +297,8 @@ import type {
   ExperimentalRegisteredProjectInspectOutput,
   ExperimentalRegisteredProjectUpdateInput,
   ExperimentalRegisteredProjectUpdateOutput,
+  ExperimentalRegisteredProjectFolderInput,
+  ExperimentalRegisteredProjectFolderOutput,
   ExperimentalRegisteredProjectDeleteInput,
   ExperimentalRegisteredProjectDeleteOutput,
   ExperimentalTaskCreateInput,
@@ -2091,6 +2093,15 @@ const EndpointExperimentalRegisteredProjectUpdate =
       ),
     )
 
+const EndpointExperimentalRegisteredProjectFolder =
+  (raw: RawClient["server.experimental"]) => (input: ExperimentalRegisteredProjectFolderInput) =>
+    preserveEffect<ExperimentalRegisteredProjectFolderOutput>()(
+      raw["registeredProject.folder"]({ params: { registeredProjectID: input["registeredProjectID"] } }).pipe(
+        Effect.mapError(mapClientError),
+        Effect.map((value) => value.data),
+      ),
+    )
+
 const EndpointExperimentalRegisteredProjectDelete =
   (raw: RawClient["server.experimental"]) => (input: ExperimentalRegisteredProjectDeleteInput) =>
     preserveEffect<ExperimentalRegisteredProjectDeleteOutput>()(
@@ -2861,6 +2872,7 @@ const adaptGroupExperimental = (raw: RawClient["server.experimental"]) => ({
     create: EndpointExperimentalRegisteredProjectCreate(raw),
     inspect: EndpointExperimentalRegisteredProjectInspect(raw),
     update: EndpointExperimentalRegisteredProjectUpdate(raw),
+    folder: EndpointExperimentalRegisteredProjectFolder(raw),
     delete: EndpointExperimentalRegisteredProjectDelete(raw),
   },
   task: {
@@ -3089,6 +3101,7 @@ const EndpointVcsDiff = (raw: RawClient["server.vcs"]) => (input: VcsDiffInput) 
         base: input["base"],
         context: input["context"],
         untracked: input["untracked"],
+        "experimental.repositories": input["experimental.repositories"],
       },
     }).pipe(Effect.mapError(mapClientError)),
   )

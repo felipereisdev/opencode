@@ -31,6 +31,7 @@ import { McpInstructions } from "../mcp/instructions.js"
 import { McpTool } from "../tool/mcp.js"
 import { EnvSecretInstructions } from "../env-secret/instructions.js"
 import { ReferenceInstructions } from "../reference/instructions.js"
+import { RegisteredProjectInstructions } from "../registered-project/instructions.js"
 import { SkillInstructions } from "../skill/instructions.js"
 import { Tool } from "../tool.js"
 import { modelTools } from "../tool/model-policy.js"
@@ -131,6 +132,7 @@ const layer = Layer.effect(
     const models = yield* SessionRunnerModel.Service
     const request = yield* SessionModelRequest.Service
     const envSecretInstructions = yield* EnvSecretInstructions.Service
+    const projectInstructions = yield* RegisteredProjectInstructions.Service
     const referenceInstructions = yield* ReferenceInstructions.Service
     const skillInstructions = yield* SkillInstructions.Service
     const store = yield* SessionStore.Service
@@ -257,6 +259,7 @@ const layer = Layer.effect(
           discovery: discovery.load(),
           skills: skillInstructions.load(policy),
           references: referenceInstructions.load(),
+          project: projectInstructions.load(),
           mcp: mcpInstructions.load(tools),
           machines: machineInstructions.load(),
           entries: entries.load(sessionID),
@@ -276,6 +279,7 @@ const layer = Layer.effect(
           loaded.references,
           loaded.skills,
           loaded.machines,
+          loaded.project,
           loaded.discovery,
           loaded.builtins,
           loaded.cwd,
@@ -372,6 +376,7 @@ export const node = makeLocationNode({
     McpTool.node,
     EnvSecretInstructions.node,
     ReferenceInstructions.node,
+    RegisteredProjectInstructions.node,
     SessionCwdInstructions.node,
     SessionRunnerModel.node,
     SessionModelRequest.node,

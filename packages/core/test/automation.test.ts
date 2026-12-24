@@ -28,6 +28,7 @@ import { Permission } from "@opencode/core/permission"
 import { PermissionPolicy } from "@opencode/core/permission/policy"
 import { PermissionSaved } from "@opencode/core/permission/saved"
 import { Project } from "@opencode/core/project"
+import { ProjectWorkspace } from "@opencode/core/registered-project/workspace"
 import { ProjectTable } from "@opencode/core/project/sql"
 import { AbsolutePath } from "@opencode/core/schema"
 import { Session } from "@opencode/core/session"
@@ -291,6 +292,10 @@ const locations = makeGlobalNode({
                       }),
                       SessionStore.node.replace(Layer.succeed(SessionStore.Service, store)),
                       PermissionSaved.node.replace(Layer.succeed(PermissionSaved.Service, saved)),
+                      ProjectWorkspace.node.mock({
+                        info: () => Effect.succeed({ kind: "checkout", projects: [] }),
+                        others: () => Effect.succeed([]),
+                      }),
                       Location.node.replace(Layer.succeed(Location.Service, { ...ref, project })),
                       Image.node.replace(imagePassthrough),
                       CodeModeSnapshotFile.node.replace(CodeModeSnapshots.memoryLayer),

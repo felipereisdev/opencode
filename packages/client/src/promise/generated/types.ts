@@ -5972,6 +5972,10 @@ export type ExperimentalRegisteredProjectUpdateInput = {
 
 export type ExperimentalRegisteredProjectUpdateOutput = { data: RegisteredProjectInfo }["data"]
 
+export type ExperimentalRegisteredProjectFolderInput = { readonly registeredProjectID: string }
+
+export type ExperimentalRegisteredProjectFolderOutput = { data: { directory: AbsolutePath } }["data"]
+
 export type ExperimentalRegisteredProjectDeleteInput = { readonly registeredProjectID: string }
 
 export type ExperimentalRegisteredProjectDeleteOutput = void
@@ -6552,6 +6556,7 @@ export type VcsDiffInput = {
   readonly base?: string | undefined
   readonly context?: number | undefined
   readonly untracked?: ("files" | "folders") | undefined
+  readonly "experimental.repositories"?: "all" | undefined
 }
 
 export type VcsDiffOutput = { location: LocationPublicRef; data: Array<FileDiffInfo> }

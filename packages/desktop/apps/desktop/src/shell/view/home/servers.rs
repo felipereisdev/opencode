@@ -52,7 +52,7 @@ pub(super) fn groups(s: &App, p: &Pal, dropdown: bool, width: f32) -> El {
 /// A server's projects: the one the window works against read now, the others as of the poll.
 fn projects_of(s: &App, v: &ServerView) -> Vec<model::Project> {
     if v.key == *crate::servers::runtime::active(s) {
-        return s.used_projects().into_iter().cloned().collect();
+        return opencode_feature_projects::project_rows(s);
     }
     v.projects.clone()
 }

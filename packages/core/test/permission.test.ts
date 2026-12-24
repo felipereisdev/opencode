@@ -19,6 +19,8 @@ import { PermissionSaved } from "@opencode/core/permission/saved"
 import { PluginHooks } from "@opencode/core/plugin/hooks"
 import { Project } from "@opencode/core/project"
 import { ProjectTable } from "@opencode/core/project/sql"
+import { RegisteredProjectTable } from "@opencode/core/registered-project/sql"
+import { RegisteredProject } from "@opencode/core/registered-project"
 import { AbsolutePath } from "@opencode/core/schema"
 import { Session } from "@opencode/core/session"
 import { SessionTable } from "@opencode/core/session/sql"
@@ -768,6 +770,34 @@ describe("Permission", () => {
         id: Permission.ID.create("per_test"),
         effect: "deny",
       })
+    }),
+  )
+
+  it.effect("allows the other repositories of the session's registered project, unless a rule denies them", () =>
+    Effect.gen(function* () {
+      yield* setup()
+      const { db } = yield* Database.Service
+      const service = yield* Permission.Service
+      const repository = (name: string, projectID: Project.ID) => ({ name, directory: `/code/${name}`, projectID })
+      const external = (resource: string) => assertion({ action: "external_directory", resources: [resource] })
+      expect(yield* service.allows(external("/code/web/src/*"))).toBe(false)
+
+      yield* db
+        .insert(RegisteredProjectTable)
+        .values({
+          id: RegisteredProject.ID.create(),
+          name: "Shop",
+          repositories: [repository("api", Project.ID.global), repository("web", Project.ID.make("prj_web"))],
+          models: {},
+        })
+        .run()
+        .pipe(Effect.orDie)
+      expect(yield* service.allows(external("/code/web/*"))).toBe(true)
+      expect(yield* service.allows(external("/code/web/src/*"))).toBe(true)
+      expect(yield* service.allows(external("/code/website/*"))).toBe(false)
+
+      yield* setRules([{ action: "external_directory", resource: "*", effect: "deny" }])
+      expect(yield* service.allows(external("/code/web/src/*"))).toBe(false)
     }),
   )
 

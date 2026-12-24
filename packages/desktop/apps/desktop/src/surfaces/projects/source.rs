@@ -3,7 +3,7 @@
 
 use std::sync::Mutex;
 
-use opencode_feature_projects::ProjectsHost;
+use opencode_feature_projects::{ProjectsHost, Registered};
 use opencode_kit::async_task::BoxFuture;
 use opencode_kit::client::{Server, TaskEndpoint};
 use opencode_kit::model::RegisteredProject;
@@ -138,16 +138,25 @@ fn listed(s: &mut App, projects: Vec<RegisteredProject>, tx: &mut Tx) {
             return register(s, used);
         }
     }
-    let ids: Vec<String> = projects.iter().flat_map(|project| &project.repositories).map(|repository| repository.project_id.clone()).collect();
-    let unknown = ids.iter().any(|id| !s.projects.iter().any(|project| project.id == *id));
-    let changed = Tracked::untracked(&s.project_state.registered).as_ref() != Some(&ids);
+    let registered: Vec<Registered> = projects
+        .iter()
+        .map(|project| Registered {
+            id: project.id.clone(),
+            name: project.name.clone(),
+            checkouts: project.repositories.iter().map(|repository| repository.project_id.clone()).collect(),
+        })
+        .collect();
+    let unknown = registered.iter().flat_map(|project| &project.checkouts).any(|id| !s.projects.iter().any(|project| project.id == *id));
+    let changed = Tracked::untracked(&s.project_state.registered).as_ref() != Some(&registered);
     let opened: Vec<String> = std::mem::take(&mut state(s).opened)
         .into_iter()
         .filter(|(id, directory)| !projects.iter().flat_map(|project| &project.repositories).any(|repository| repository.is(id, directory)))
         .map(|(_, directory)| directory)
         .collect();
     if changed {
-        *s.project_state.registered = Some(ids);
+        *s.project_state.registered = Some(registered);
+        // The rows that show a session's project are kept while its badge is: it may have another name now.
+        Tracked::touch(&s.appearance_state.icons);
         if unknown {
             // The menus draw a repository as the server's own project list has it.
             ProjectsHost::request_projects(s);

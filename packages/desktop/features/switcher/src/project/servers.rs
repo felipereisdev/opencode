@@ -27,6 +27,15 @@ pub enum Kind {
     Plugin,
 }
 
+/// A project as the dialog offers it: one row, whatever number of repositories it has.
+#[derive(Clone, Debug)]
+pub struct Offered {
+    pub id: String,
+    pub name: String,
+    /// Its checkouts, never empty; a session on the project starts in the first.
+    pub checkouts: Vec<Project>,
+}
+
 /// A ready server, as the dialog lists it.
 #[derive(Clone, Debug)]
 pub struct Listed {
@@ -35,7 +44,7 @@ pub struct Listed {
     /// "This computer" beside the app's own.
     pub hint: Option<String>,
     pub kind: Kind,
-    pub used: Vec<Project>,
+    pub offered: Vec<Offered>,
     /// The projects this client has not added: never listed, but a session there still names its own.
     pub others: Vec<Project>,
     /// Each drilled project's worktrees.
@@ -62,7 +71,8 @@ impl PartialEq for Listed {
             && self.kind == other.kind
             && self.checkout_branch == other.checkout_branch
             && self.worktrees == other.worktrees
-            && projects_eq(&self.used, &other.used)
+            && self.offered.len() == other.offered.len()
+            && self.offered.iter().zip(&other.offered).all(|(a, b)| a.id == b.id && a.name == b.name && projects_eq(&a.checkouts, &b.checkouts))
             && projects_eq(&self.others, &other.others)
     }
 }
@@ -71,7 +81,7 @@ impl Eq for Listed {}
 
 impl Listed {
     pub fn project(&self, id: &str) -> Option<&Project> {
-        self.used.iter().chain(&self.others).find(|p| p.id == id)
+        self.offered.iter().flat_map(|o| &o.checkouts).chain(&self.others).find(|p| p.id == id)
     }
 }
 
@@ -119,30 +129,41 @@ pub fn server_rows(host: &dyn ProjectSwitcherHost, q: &str) -> Vec<SwitcherRow> 
 
 /// The projects step across servers, or the other projects (`projectEntries`).
 pub fn project_rows(host: &dyn ProjectSwitcherHost, q: &str) -> Vec<SwitcherRow> {
-    let mut all: Vec<(&Listed, &Project)> = host.project_switcher().servers().iter().flat_map(|l| l.used.iter().map(move |p| (l, p))).collect();
+    let mut all: Vec<(&Listed, &Offered)> = host.project_switcher().servers().iter().flat_map(|l| l.offered.iter().map(move |o| (l, o))).collect();
     // By recent activity (`selector.tsx:60-66`).
-    all.sort_by_key(|(_, p)| std::cmp::Reverse(p.active));
+    all.sort_by_key(|(_, o)| std::cmp::Reverse(o.checkouts.iter().map(|p| p.active).max()));
     let mut out: Vec<SwitcherRow> = all
         .into_iter()
-        .filter(|(l, p)| matches_query(q, &[&p.name, &p.directory, if l.kind == Kind::Current { "" } else { &l.name }]))
-        .map(|(l, p)| {
-            let drillable = opencode_kit::project::with_project_scope(l.key.as_str(), || project_git(&p.id))
-                || l.worktrees.get(&p.id).is_some_and(|w| !w.is_empty());
-            build_project_row(p, format!("project:{}:{}", l.key, p.directory), drillable, Some(l.key.clone()))
+        .filter(|(l, o)| offered_matches(o, q) || (l.kind != Kind::Current && matches_query(q, &[&l.name])))
+        .filter_map(|(l, o)| {
+            let drillable = |p: &Project| {
+                opencode_kit::project::with_project_scope(l.key.as_str(), || project_git(&p.id)) || l.worktrees.get(&p.id).is_some_and(|w| !w.is_empty())
+            };
+            offered_row(o, format!("project:{}:{}", l.key, o.id), drillable, Some(l.key.clone()))
         })
         .collect();
     push_project_footer_rows(host, &mut out, q);
     out
 }
 
-pub(super) fn build_project_row(p: &Project, key: String, drillable: bool, server: Option<ServerKey>) -> SwitcherRow {
-    SwitcherRow {
+/// Whether `q` finds a project: by its name, or by a repository's name or folder.
+pub(super) fn offered_matches(o: &Offered, q: &str) -> bool {
+    matches_query(q, &[&o.name]) || o.checkouts.iter().any(|p| matches_query(q, &[&p.name, &p.directory]))
+}
+
+/// A project's row. One with several repositories names them in place of its folder, and has no
+/// worktrees to step into: its session works in whichever of them the prompt is about.
+pub(super) fn offered_row(o: &Offered, key: String, drillable: impl Fn(&Project) -> bool, server: Option<ServerKey>) -> Option<SwitcherRow> {
+    let (first, others) = o.checkouts.split_first()?;
+    let several = !others.is_empty();
+    let subtitle = if several { o.checkouts.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ") } else { first.directory.clone() };
+    Some(SwitcherRow {
         key,
-        title: p.name.clone(),
-        subtitle: p.directory.clone(),
+        title: o.name.clone(),
+        subtitle,
         section: "Projects",
-        kind: RowKind::Project { id: p.id.clone(), directory: p.directory.clone(), drillable, server },
-    }
+        kind: RowKind::Project { id: first.id.clone(), directory: first.directory.clone(), several, drillable: !several && drillable(first), server },
+    })
 }
 
 /// The checkout and New worktree, then the worktrees (`dialog.tsx:156-173`).

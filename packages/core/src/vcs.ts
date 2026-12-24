@@ -12,6 +12,7 @@ import { FSUtil } from "@opencode/util/fs-util"
 import { Environment } from "./environment/index.js"
 import { Location } from "./location.js"
 import { Project } from "./project.js"
+import { ProjectWorkspace } from "./registered-project/workspace.js"
 import { Bus } from "./bus.js"
 import { State } from "./state.js"
 import { emptyPatch, MAX_TOTAL_PATCH_BYTES, PATCH_CONTEXT_LINES } from "./vcs/patch.js"
@@ -32,6 +33,16 @@ export interface DiffOptions {
   readonly untracked?: Untracked
 }
 
+export interface Interface extends Adapter, State.Transformable<VcsEditor> {
+  readonly base: () => Effect.Effect<Base | null, DiffError>
+  readonly initialize: (providerID: string) => Effect.Effect<void, InitializeError>
+  /**
+   * `diff` of the Location and of the other repositories its Sessions change (see `ProjectWorkspace`), whose files
+   * start with the repository's path from the project root. `base` applies to the Location's own repository.
+   */
+  readonly diffAll: (mode: Mode, options?: DiffOptions) => Effect.Effect<FileDiff.Info[], DiffError>
+}
+
 export interface BranchOptions {
   readonly search?: string
   readonly limit?: number
@@ -43,11 +54,6 @@ export interface Adapter {
   readonly branches: (options?: BranchOptions) => Effect.Effect<BranchList>
   readonly status: () => Effect.Effect<FileStatus[]>
   readonly diff: (mode: Mode, options?: DiffOptions) => Effect.Effect<FileDiff.Info[], DiffError>
-}
-
-export interface Interface extends Adapter, State.Transformable<VcsEditor> {
-  readonly base: () => Effect.Effect<Base | null, DiffError>
-  readonly initialize: (providerID: string) => Effect.Effect<void, InitializeError>
 }
 
 interface Data {
@@ -63,6 +69,8 @@ const layer = Layer.effect(
     const environment = yield* Environment.Service
     const fs = yield* FSUtil.Service
     const location = yield* Location.Service
+    const projects = yield* Project.Service
+    const workspace = yield* ProjectWorkspace.Service
     const bus = yield* Bus.Service
     const root = yield* Effect.scope
     const fork = yield* FiberSet.makeRuntime<never, void, never>()
@@ -174,6 +182,41 @@ const layer = Layer.effect(
       )
     }
 
+    const read = (
+      provider: VcsDefinition,
+      target: { directory: string; worktree: string; canonical: string; store?: string },
+      mode: Mode,
+      options?: DiffOptions,
+    ) =>
+      review(
+        provider,
+        "diff",
+        provider
+          .diff({
+            ...target,
+            mode,
+            ...(options?.base !== undefined ? { base: options.base } : {}),
+            ...(options?.untracked !== undefined ? { untracked: options.untracked } : {}),
+            context: options?.context ?? PATCH_CONTEXT_LINES,
+            maxOutputBytes: MAX_TOTAL_PATCH_BYTES,
+          })
+          .pipe(Effect.flatMap(decodeDiff)),
+      )
+    const limited = (rows: ReadonlyArray<FileDiff.Info>) => {
+      let total = 0
+      return rows.map((row) => {
+        const bytes = Buffer.byteLength(row.patch)
+        if (total + bytes > MAX_TOTAL_PATCH_BYTES) return { ...row, patch: emptyPatch(row.file) }
+        total += bytes
+        return row
+      })
+    }
+    const diff = Effect.fn("Vcs.diff")(function* (mode: Mode, options?: DiffOptions) {
+      const provider = selected()
+      if (!provider) return []
+      return limited(yield* read(provider, scope, mode, options))
+    })
+
     return Service.of({
       transform: state.transform,
       reload: state.reload,
@@ -243,30 +286,39 @@ const layer = Layer.effect(
           )
         return []
       }),
-      diff: Effect.fn("Vcs.diff")(function* (mode: Mode, options?: DiffOptions) {
-        const provider = selected()
-        if (!provider) return []
-        const rows = yield* review(
-          provider,
-          "diff",
-          provider
-            .diff({
-              ...scope,
-              mode,
-              ...(options?.base !== undefined ? { base: options.base } : {}),
-              ...(options?.untracked !== undefined ? { untracked: options.untracked } : {}),
-              context: options?.context ?? PATCH_CONTEXT_LINES,
-              maxOutputBytes: MAX_TOTAL_PATCH_BYTES,
-            })
-            .pipe(Effect.flatMap(decodeDiff)),
+      diff,
+      diffAll: Effect.fn("Vcs.diffAll")(function* (mode: Mode, options?: DiffOptions) {
+        const own = yield* diff(mode, options)
+        const others = yield* Effect.forEach(
+          yield* workspace.others(),
+          (directory) =>
+            Effect.gen(function* () {
+              const project = yield* projects.resolve(directory, { persist: false })
+              const provider = project.vcs && state.get().providers.get(project.vcs.type)
+              if (!project.vcs || !provider) return []
+              const rows = yield* read(
+                provider,
+                {
+                  directory: project.directory,
+                  worktree: project.directory,
+                  canonical: project.canonical,
+                  store: project.vcs.store,
+                },
+                mode,
+                // One by one: a client lists an untracked folder of the Location's own repository later, by its path.
+                { context: options?.context, untracked: "files" },
+              )
+              const name = path.relative(location.project.directory, directory).replaceAll("\\", "/")
+              return rows.map((row) => ({ ...row, file: `${name}/${row.file}` }))
+            }).pipe(
+              // A repository without a base to compare with, for one, does not hide the others' changes.
+              Effect.catch((error) =>
+                Effect.logWarning("could not read a repository's changes", { directory, error }).pipe(Effect.as([])),
+              ),
+            ),
+          { concurrency: 4 },
         )
-        let total = 0
-        return rows.map((row) => {
-          const bytes = Buffer.byteLength(row.patch)
-          if (total + bytes > MAX_TOTAL_PATCH_BYTES) return { ...row, patch: emptyPatch(row.file) }
-          total += bytes
-          return row
-        })
+        return limited([...own, ...others.flat()])
       }),
     })
   }),
@@ -275,5 +327,5 @@ const layer = Layer.effect(
 export const node = makeLocationNode({
   service: Service,
   layer: layer,
-  deps: [Environment.node, FSUtil.node, Location.node, Bus.node],
+  deps: [Environment.node, FSUtil.node, Location.node, Bus.node, Project.node, ProjectWorkspace.node],
 })

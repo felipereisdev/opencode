@@ -1,4 +1,5 @@
 import { RegisteredProject } from "@opencode/schema/registered-project"
+import { AbsolutePath } from "@opencode/schema/schema"
 import { Schema } from "effect"
 import { HttpApiEndpoint, HttpApiSchema, OpenApi } from "effect/http-api"
 import { InvalidRequestError, RegisteredProjectNotFoundError } from "../errors.js"
@@ -36,7 +37,11 @@ export const RegisteredProjectEndpoints = [
     success,
     error: errors,
   }).annotateMerge(
-    annotations("create", "Register project", "Register a project with one or more repositories and their base branches."),
+    annotations(
+      "create",
+      "Register project",
+      "Register a project with one or more repositories and their base branches.",
+    ),
   ),
   HttpApiEndpoint.get("registeredProject.inspect", "/api/experimental/registered-project/inspect", {
     query: InspectQuery,
@@ -59,6 +64,17 @@ export const RegisteredProjectEndpoints = [
       "update",
       "Update registered project",
       "Change a project's name, description, repositories or models. Tasks that have not started follow its repositories.",
+    ),
+  ),
+  HttpApiEndpoint.post("registeredProject.folder", "/api/experimental/registered-project/:registeredProjectID/folder", {
+    params,
+    success: Schema.Struct({ data: Schema.Struct({ directory: AbsolutePath }) }),
+    error: errors,
+  }).annotateMerge(
+    annotations(
+      "folder",
+      "Create project folder",
+      "Create the folder of a Session that leaves the checkouts of a project of several repositories as they are. It starts empty, and the agent adds a worktree of each repository its work changes.",
     ),
   ),
   HttpApiEndpoint.delete("registeredProject.delete", "/api/experimental/registered-project/:registeredProjectID", {

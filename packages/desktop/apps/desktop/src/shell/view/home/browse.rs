@@ -90,7 +90,7 @@ pub(crate) fn open(s: &mut App, tx: &mut Tx) {
 pub(crate) fn history(s: &mut App, key: &ServerKey, project: &model::Project, tx: &mut Tx) {
     let (restore_focus, restore_composer) = capture_restore(s, tx);
     let sessions = runtime::with_server(s, key, |s| {
-        let mut rows: Vec<_> = s.sessions.iter().filter(|i| !i.is_archived() && i.parent.is_none() && s.project_for_session(i).is_some_and(|p| p.id == project.id)).collect();
+        let mut rows: Vec<_> = s.sessions.iter().filter(|i| !i.is_archived() && i.parent.is_none() && s.project_for_session(i).is_some_and(|p| opencode_feature_projects::same_project(s, p, project))).collect();
         rows.sort_by_key(|i| std::cmp::Reverse(s.recent_page.active_ms(i)));
         rows.into_iter().map(|i| (i.id.to_string(), title_of(i).to_owned())).collect()
     }).unwrap_or_default();
@@ -148,7 +148,7 @@ fn collect_items(s: &App) -> (Vec<BrowseItem>, usize) {
                 }
             };
             if home.servers.is_empty() {
-                push_projects(&mut items, runtime::active(s), s.used_projects());
+                push_projects(&mut items, runtime::active(s), opencode_feature_projects::project_rows(s).iter().collect());
             } else {
                 for server in &home.servers {
                     if home.servers.len() > 1 {

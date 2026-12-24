@@ -30,6 +30,10 @@ const DiffQuery = Schema.Struct({
   base: optional(Schema.String),
   context: Schema.NumberFromString.pipe(Schema.decodeTo(NonNegativeInt), Schema.optional),
   untracked: optional(Vcs.Untracked),
+  "experimental.repositories": optional(Schema.Literal("all")).annotateKey({
+    description:
+      "Experimental: may change without compatibility guarantees. `all` adds the changes of the other repositories the location's sessions work on, when it belongs to a registered project of several: their files start with the repository's path from the project root, and `base` does not apply to them.",
+  }),
 })
 
 export const VcsGroup = HttpApiGroup.make("server.vcs")

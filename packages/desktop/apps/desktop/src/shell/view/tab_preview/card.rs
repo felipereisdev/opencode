@@ -121,7 +121,7 @@ pub(super) fn resolve_card(s: &App) -> Option<(String, String, bool, CardContent
     } else {
         face.dir
     };
-    let project = crate::view::project_or_dir(face.project, dir);
+    let project = crate::view::project_or_dir(s, face.project, dir);
     // Paths prefer breaking after separators (`<wbr>`, `tab-popover.tsx:124-128`); a single folder
     // name wider than the card still breaks mid-word via `wrap_anywhere` (`tab-popover.css:81-82`).
     let detail = breakable(&s.tilde(&tab.server, dir));

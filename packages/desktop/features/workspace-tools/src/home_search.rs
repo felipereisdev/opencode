@@ -85,6 +85,8 @@ pub trait HomeSearchHost: opencode_kernel::AppEnv {
     /// Current Home search scope key (`"<server>\0<directory>"`) and whether the focused server is
     /// live and healthy.
     fn home_search_scope(&self) -> (String, bool);
+    /// The name lists give the project that `project` is a checkout of.
+    fn project_name<'a>(&'a self, project: &'a Project) -> &'a str { &project.name }
     /// Currently selected Home project filter, if any.
     fn home_selected(&self) -> Option<&Project>;
 
@@ -327,7 +329,7 @@ pub fn home_search_results<'a>(host: &'a dyn HomeSearchHost, selected: Option<&P
             break;
         }
         let s = host.search_session(&remote.id).unwrap_or(remote);
-        let project_name = host.project_for_session(s).map_or("", |p| p.name.as_str());
+        let project_name = host.project_for_session(s).map_or("", |p| host.project_name(p));
         let matches_text = fold.fold(&s.title).contains(&needle)
             || (!project_name.is_empty() && fold.fold(project_name).contains(&needle));
         if (archived || !s.is_archived())

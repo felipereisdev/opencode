@@ -237,7 +237,7 @@ impl NarrowHost for App {
     fn tab_avatar(&self, p: &Pal, uid: &str) -> El {
         let Some(t) = self.tab(uid) else { return rune::el() };
         let face = crate::view::tab_strip::face(self, t);
-        crate::icons::badge(self, p, face.project, &crate::view::project_or_dir(face.project, face.dir))
+        crate::icons::badge(self, p, face.project, &crate::view::project_or_dir(self, face.project, face.dir))
     }
 
     fn narrow_tab_with_avatar(&self, p: &Pal, uid: &str) -> Option<(NarrowTab, Option<El>)> {
@@ -245,7 +245,7 @@ impl NarrowHost for App {
         let face = crate::view::tab_strip::face(self, t);
         let mark = draft_or_tab_status(self, t);
         let avatar = (!t.is_draft()).then(|| {
-            crate::icons::badge(self, p, face.project, &crate::view::project_or_dir(face.project, face.dir))
+            crate::icons::badge(self, p, face.project, &crate::view::project_or_dir(self, face.project, face.dir))
         });
         let active = !self.settings_open() && self.current_tab_str() == Some(t.uid_str());
         let has_draft = !t.is_draft() && crate::view::sidebar::pins::session_has_draft(self, &t.server, &t.id, active);
@@ -318,7 +318,7 @@ impl NarrowHost for App {
             .hash(&mut h);
         if let Some(info) = self.session_untracked(session_id) {
             let project = self.project_for_session(info);
-            let name = (!opencode_kit::path::is_scratch(&info.directory)).then(|| crate::view::project_or_dir(project, &info.directory));
+            let name = (!opencode_kit::path::is_scratch(&info.directory)).then(|| crate::view::project_or_dir(self, project, &info.directory));
             let worktree = info
                 .parent
                 .is_none()
@@ -352,7 +352,7 @@ impl NarrowHost for App {
     fn location_trigger(&self, p: &Pal, session_id: &str) -> Option<El> {
         let info = self.session_untracked(session_id)?;
         let project = self.project_for_session(info);
-        let name = (!opencode_kit::path::is_scratch(&info.directory)).then(|| crate::view::project_or_dir(project, &info.directory));
+        let name = (!opencode_kit::path::is_scratch(&info.directory)).then(|| crate::view::project_or_dir(self, project, &info.directory));
         let worktree = info
             .parent
             .is_none()

@@ -310,7 +310,7 @@ pub fn target(sections: &[&str], index: usize, mv: Move) -> Option<usize> {
 
 /// The project name a row shows: the project's, or the directory's last part.
 pub fn project_label(host: &dyn SwitcherHost, s: &SessionInfo) -> String {
-    project_or_dir(host.project_for_session(s), &s.directory)
+    host.project_for_session(s).map_or_else(|| project_or_dir(None, &s.directory), |p| host.project_name(p))
 }
 
 /// Loaded root sessions and `extra` server matches, newest metadata winning, newest first.

@@ -138,8 +138,10 @@ pub trait SwitcherHost: opencode_kernel::AppEnv + opencode_kernel::AppFeedback +
     fn push_session(&mut self, session: SessionInfo);
     fn project(&self, id: &str) -> Option<&Project>;
     fn project_for_session(&self, session: &SessionInfo) -> Option<&Project>;
-    /// This client's used projects, most recently active first.
-    fn listed_projects(&self) -> Vec<&Project> { Vec::new() }
+    /// The projects to list, one row for each registered project, most recently active first.
+    fn listed_projects(&self) -> Vec<Project> { Vec::new() }
+    /// How a row names `project`: the registered project it is part of, else its own name.
+    fn project_name(&self, project: &Project) -> String { project.name.clone() }
     /// Tracked `(id, version)` pair for the host's sessions list.
     fn sessions_version(&self) -> (u64, u64);
     /// Tracked `(id, version)` pair for the host's projects list.

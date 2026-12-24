@@ -194,7 +194,7 @@ fn empty_projects_arc() -> Arc<[Project]> {
 
 fn read_parked_used_projects(s: &mut App, key: &ServerKey) -> Arc<[Project]> {
     crate::servers::runtime::with_server_no_snap(s, key, |s| {
-        Arc::from(s.used_projects().into_iter().cloned().collect::<Vec<_>>())
+        Arc::from(opencode_feature_projects::project_rows(s))
     })
     .unwrap_or_else(empty_projects_arc)
 }
@@ -246,9 +246,11 @@ impl SwitcherHost for App {
         fn open_inbox_session(&mut self, id: &str, tx: &mut Tx);
     }
 
-    fn listed_projects(&self) -> Vec<&Project> {
-        App::used_projects(self)
+    fn listed_projects(&self) -> Vec<Project> {
+        opencode_feature_projects::project_rows(self)
     }
+
+    fn project_name(&self, project: &Project) -> String { opencode_feature_projects::shown(self, project).1.to_owned() }
 
     fn sessions_version(&self) -> (u64, u64) {
         (
@@ -259,7 +261,7 @@ impl SwitcherHost for App {
     }
 
     fn projects_version(&self) -> (u64, u64) {
-        (Tracked::id(&self.projects), Tracked::version(&self.projects))
+        (Tracked::id(&self.projects), Tracked::version(&self.projects).wrapping_add(Tracked::version(&self.project_state.registered)))
     }
 
     fn is_session_open(&self, id: &str) -> bool {
@@ -625,7 +627,7 @@ impl SwitcherHost for App {
 
     fn avatar_memo_version(&self) -> u64 {
         let mut h = DefaultHasher::new();
-        (Tracked::version(&self.appearance_state.icons), Tracked::version(&self.projects)).hash(&mut h);
+        (Tracked::version(&self.appearance_state.icons), Tracked::version(&self.projects), Tracked::version(&self.project_state.registered)).hash(&mut h);
         h.finish()
     }
 }

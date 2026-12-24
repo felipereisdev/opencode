@@ -101,6 +101,8 @@ import { AutomationTools } from "../tool/plugin/automation.js"
 import { BoardTools } from "../tool/plugin/board.js"
 import { JiraTools } from "../tool/plugin/jira.js"
 import { BoardOrchestratorTools } from "../tool/plugin/board-orchestrator.js"
+import { ProjectWorkspace } from "../registered-project/workspace.js"
+import { RepositoryTool } from "../tool/plugin/repository.js"
 import { WikiTools } from "../tool/plugin/wiki.js"
 import { CrossSessionTools } from "../tool/plugin/cross-session.js"
 import { SessionInterruptTool } from "../tool/plugin/session-interrupt.js"
@@ -194,6 +196,7 @@ const nodes = [
   Mcp.node,
   Npm.node,
   Permission.node,
+  ProjectWorkspace.node,
   Form.node,
   ProviderRefresh.node,
   Reference.node,
@@ -274,6 +277,7 @@ const pre = [
   BoardTools.Plugin,
   BoardOrchestratorTools.Plugin,
   JiraTools.Plugin,
+  RepositoryTool.Plugin,
   WikiTools.Plugin,
   CancelTool.Plugin,
   WaitTool.Plugin,

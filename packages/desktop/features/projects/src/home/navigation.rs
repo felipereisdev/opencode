@@ -11,7 +11,7 @@ use rune::machine::Effects;
 
 use super::{Adding, STORE, ServerView, StoreTarget, ensure_hydrated_host, visible_servers, write_store};
 use crate::host::{ProjectsHost, on_server};
-use crate::{try_open_project_dir, unique_projects, used_projects};
+use crate::{project_rows, try_open_project_dir, unique_projects, used_projects};
 
 /// Borrows `(server, directory)` from steady-state selection variants without cloning, falling
 /// back to [`machine::State::selection`] only while [`machine::State::Hydrating`].
@@ -356,10 +356,9 @@ pub(super) fn sync(host: &mut dyn ProjectsHost) {
                     machine::Inventory::Pending
                 }
             };
-            let used = used_projects(hr).into_iter().cloned().collect::<Vec<_>>();
-            let used_snap = used.iter().map(|p| machine_project(p, landed_for, None, inventory(p))).collect::<Vec<_>>();
+            let used_snap = used_projects(hr).into_iter().map(|p| machine_project(p, landed_for, None, inventory(p))).collect::<Vec<_>>();
             let all_snap = unique_projects(hr).into_iter().map(|p| machine_project(p, landed_for, None, inventory(p))).collect::<Vec<_>>();
-            (used, used_snap, all_snap, is_loaded)
+            (project_rows(hr), used_snap, all_snap, is_loaded)
         };
         let (projects, used_projects, all_projects, is_loaded) = on_server(host, &key, read).unwrap_or_default();
         servers.push(ServerView {
@@ -593,7 +592,11 @@ fn added(host: &mut dyn ProjectsHost) {
                         .find(|p| opencode_kit::path::same(opencode_kit::path::trim(&p.directory), target_trimmed))
                         .or_else(|| v.projects.iter().find(|p| p.id == project_id && p.id != "global"))
                 })
-                .cloned();
+                .cloned()
+                // A second repository of a project has no row of its own there.
+                .or_else(|| {
+                    on_server(host, &server, |h| h.projects().iter().find(|p| p.id == project_id && p.id != "global").cloned()).flatten()
+                });
             let landed = (project_id.as_str(), directory.as_str());
             let project = project.map(|p| {
                 opencode_kit::project::with_project_scope(server.as_str(), || {

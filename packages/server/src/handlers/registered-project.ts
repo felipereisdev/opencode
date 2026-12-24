@@ -24,6 +24,11 @@ export const makeRegisteredProject = Effect.gen(function* () {
         Effect.map((data) => ({ data })),
         mapErrors,
       ),
+    folder: (id: RegisteredProject.ID) =>
+      registry.folder(id).pipe(
+        Effect.map((directory) => ({ data: { directory } })),
+        mapErrors,
+      ),
     remove: (id: RegisteredProject.ID) =>
       registry.remove(id).pipe(Effect.as(HttpApiSchema.NoContent.make()), mapErrors),
   }

@@ -758,11 +758,11 @@ pub(crate) fn title_of(s: &SessionInfo) -> String {
     opencode_ui::style::single_line_title(&s.title, opencode_i18n::t!("rune.session.untitled")).into_owned()
 }
 
-pub(crate) fn project_or_dir(project: Option<&model::Project>, dir: &str) -> String {
+pub(crate) fn project_or_dir(s: &App, project: Option<&model::Project>, dir: &str) -> String {
     if opencode_kit::path::is_scratch(dir) {
         return opencode_i18n::t!("navigation.section.noProject").to_owned();
     }
-    project.map(|p| p.name.clone()).unwrap_or_else(|| opencode_kit::path::basename(dir).to_owned())
+    project.map_or_else(|| opencode_kit::path::basename(dir), |p| opencode_feature_projects::shown(s, p).1).to_owned()
 }
 
 /// Key of the currently active visible main tab for `panel-body`'s `aria-labelledby`, or `None`

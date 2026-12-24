@@ -289,7 +289,7 @@ pub(super) fn render_section_header(s: &App, p: &Pal, sec: &Section, options: bo
                         }
                         "close" => {
                             if let Some(id) = &pid {
-                                s.close_project(&srv, id, tx);
+                                s.close_whole_project(&srv, id, tx);
                             }
                         }
                         "sec:mark-read" => mark_section_read(s, &unread, true),

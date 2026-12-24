@@ -90,13 +90,12 @@ export const VcsHandler = HttpApiBuilder.group(Api, "server.vcs", (handlers) =>
         response(
           Effect.gen(function* () {
             const vcs = yield* Vcs.Service
-            return yield* vcs
-              .diff(ctx.query.mode, {
-                context: ctx.query.context,
-                base: ctx.query.base,
-                untracked: ctx.query.untracked,
-              })
-              .pipe(Effect.mapError((error) => new ServiceUnavailableError({ service: "vcs", message: error.message })))
+            const read = ctx.query["experimental.repositories"] === "all" ? vcs.diffAll : vcs.diff
+            return yield* read(ctx.query.mode, {
+              context: ctx.query.context,
+              base: ctx.query.base,
+              untracked: ctx.query.untracked,
+            }).pipe(Effect.mapError((error) => new ServiceUnavailableError({ service: "vcs", message: error.message })))
           }),
         ),
       )

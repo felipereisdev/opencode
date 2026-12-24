@@ -23,7 +23,7 @@ fn add_project(s: &mut App, tx: &mut Tx) {
 /// `page_h` tall when known), its rows scrolling inside it, so it stays put at any height.
 /// Stacked above the sessions: 10 down (`mt-2.5`), Settings and Help at the foot.
 pub(super) fn column(s: &App, p: &Pal, selected: Option<&model::Project>, wide: bool, page_h: f32) -> El {
-    let used = s.used_projects();
+    let used = opencode_feature_projects::project_rows(s);
     let server = crate::servers::runtime::active(s);
     let failed = s.kernel.slots.get(&crate::projects::HOME_STATE).servers.iter().any(|v| v.key == *server && v.failed());
     // `h-7 pl-1.5 pr-3`: Projects in muted 530, and, with one server, the large ghost-muted
@@ -49,8 +49,8 @@ pub(super) fn column(s: &App, p: &Pal, selected: Option<&model::Project>, wide: 
             add.on_press(|s: &mut App, tx: &mut Tx| add_project(s, tx))
         });
     } else {
-        for proj in used {
-            let active = selected.is_some_and(|sel| opencode_servers::home::same_directory_key(&sel.directory) == opencode_servers::home::same_directory_key(&proj.directory));
+        for proj in &used {
+            let active = selected.is_some_and(|sel| opencode_feature_projects::same_project(s, sel, proj));
             rows = rows.child(project_row(s, p, server, proj, active, row_w));
         }
     }
@@ -208,7 +208,7 @@ pub(super) fn project_row(s: &App, p: &Pal, server: &ServerKey, proj: &model::Pr
             .radius(6.0)
             .focus_inset(p)
             .hover_group()
-            .child(crate::icons::badge(s, p, Some(proj), &proj.name))
+            .child(crate::icons::badge_at(s, p, Some(proj), &proj.name, 16.0))
             .child(text(proj.name.clone()).key("label").font(HOME).color(if active { p.text } else { p.muted }).group_color(p.text).grow(1.0).shrink().truncate().align(text_left()));
         let nav = if failed {
             nav.opacity(0.6).disabled(true)
@@ -302,7 +302,7 @@ fn open_project_menu_in(s: &mut App, id: &str, dir: Option<&str>, anchor: String
                 let target = super::super::location_card::reveal_target(s, &proj.directory);
                 if let Err(e) = target.and_then(|t| super::super::location_card::reveal(&t)) {
                     if e == super::super::location_card::MISSING_DIR_ERR {
-                        let name = super::super::project_or_dir(Some(&proj), &proj.directory);
+                        let name = super::super::project_or_dir(s, Some(&proj), &proj.directory);
                         crate::status_toast::fail(
                             s,
                             opencode_i18n::t!("home.project.missing.title"),
@@ -316,19 +316,20 @@ fn open_project_menu_in(s: &mut App, id: &str, dir: Option<&str>, anchor: String
             Some("clear") => s.clear_project_notifications(&proj, tx),
             Some("close") => {
                 let server = crate::servers::runtime::active(s).clone();
-                s.close_project(&server, &proj.id, tx);
+                s.close_whole_project(&server, &proj.id, tx);
             }
             _ => {}
         });
     });
 }
 
-/// `proj`'s unread root sessions among those this window has loaded, in its folder
+/// `proj`'s unread root sessions among those this window has loaded, in the folder of each of its
+/// repositories
 /// (`notification.project.hasUnread`: the data store's sessions, not Home's index).
 fn project_unread<'a>(s: &'a App, proj: &'a model::Project) -> impl Iterator<Item = &'a SessionInfo> + 'a {
-    let dir = crate::projects::clean_dir(&proj.directory);
+    let dirs: Vec<String> = opencode_feature_projects::checkouts_with(s, proj).into_iter().map(|p| crate::projects::clean_dir(&p.directory)).collect();
     s.sessions.iter().filter(move |i| {
-        i.parent.is_none() && !i.is_archived() && (i.unread() || crate::session_menu::unread::manual(s, crate::servers::runtime::active(s), &i.id)) && crate::projects::clean_dir(&i.directory) == dir
+        i.parent.is_none() && !i.is_archived() && (i.unread() || crate::session_menu::unread::manual(s, crate::servers::runtime::active(s), &i.id)) && dirs.contains(&crate::projects::clean_dir(&i.directory))
     })
 }
 
@@ -369,8 +370,8 @@ fn scoped_server(s: &App, selected: Option<&model::Project>) -> Option<String> {
 }
 
 /// The picker's label (`label()`): the chosen project, else the scoped server, else All projects.
-fn picker_label(selected: Option<&model::Project>, scoped: Option<&str>) -> String {
-    selected.map(|proj| proj.name.as_str()).or(scoped).unwrap_or(t!("home.projects.all")).to_owned()
+fn picker_label(s: &App, selected: Option<&model::Project>, scoped: Option<&str>) -> String {
+    selected.map(|proj| opencode_feature_projects::shown(s, proj).1).or(scoped).unwrap_or(t!("home.projects.all")).to_owned()
 }
 
 /// The narrow window's projects dropdown (`home-projects-dropdown`): 40 tall and full width,
@@ -383,7 +384,7 @@ pub(super) fn dropdown_trigger(s: &App, p: &Pal, selected: Option<&model::Projec
         Some(proj) => crate::icons::badge(s, p, Some(proj), &proj.name),
         None => icon(if scoped.is_some() { &ic::SERVER } else { &ic::FOLDER }, 16.0).color(p.text),
     };
-    let label = picker_label(selected, scoped.as_deref());
+    let label = picker_label(s, selected, scoped.as_deref());
     // With several servers, the focused one's name under it, muted at 70%
     // (`leading-[var(--line-height-compact)]`); not when the first line already names it.
     let name = text(label).key("name").font(UI).color(p.text).truncate().dir(rune::Direction::Auto);
@@ -428,7 +429,7 @@ pub(super) fn dropdown_trigger(s: &App, p: &Pal, selected: Option<&model::Projec
 pub(super) fn scope_trigger(s: &App, p: &Pal, selected: Option<&model::Project>) -> El {
     let open = s.project_state.home_menu_open;
     let scoped = scoped_server(s, selected);
-    let label = picker_label(selected, scoped.as_deref());
+    let label = picker_label(s, selected, scoped.as_deref());
     let lead = match selected {
         Some(proj) => Some(crate::icons::badge(s, p, Some(proj), &proj.name)),
         None => scoped.is_some().then(|| icon(&ic::SERVER, 16.0).color(p.icon_muted)),
@@ -468,7 +469,7 @@ pub(crate) fn home_projects_popover(s: &App, p: &Pal) -> Option<[El; 2]> {
     if s.route != Route::Home || !s.project_state.home_menu_open {
         return None;
     }
-    let selected_dir = s.home_selected().map(|p| opencode_servers::home::same_directory_key(&p.directory));
+    let selected = s.home_selected();
     let scope = super::scoped();
     let width = if scope { 280.0 } else { s.project_state.trigger_w.max(160.0) };
     let server = crate::servers::runtime::active(s);
@@ -488,12 +489,12 @@ pub(crate) fn home_projects_popover(s: &App, p: &Pal) -> Option<[El; 2]> {
             s.clear_home_project(tx);
             super::picked(s, tx);
         });
-        if selected_dir.is_none() {
+        if selected.is_none() {
             all = all.fill(p.layer3);
         }
         let mut list = col().key("home-projects-options").w_full().gap(4.0);
-        for proj in s.used_projects() {
-            let active = selected_dir.as_deref() == Some(opencode_servers::home::same_directory_key(&proj.directory).as_str());
+        for proj in &opencode_feature_projects::project_rows(s) {
+            let active = selected.is_some_and(|sel| opencode_feature_projects::same_project(s, sel, proj));
             list = list.child(project_row(s, p, server, proj, active, row_w));
         }
         let add = nav_row(p, "hpm-add", &ic::FOLDER_ADD_LEFT, t!("home.project.add")).w_full().mt(4.0);

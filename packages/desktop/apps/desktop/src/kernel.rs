@@ -142,7 +142,7 @@ macro_rules! delegate_app_host_methods {
     (@one project) => { fn project(&self, id: &str) -> Option<&opencode_kit::model::Project> { crate::App::project(self, id) } };
     (@one project_for_session) => { fn project_for_session(&self, session: &opencode_kit::model::SessionInfo) -> Option<&opencode_kit::model::Project> { crate::App::project_for_session(self, session) } };
     (@one project_navigation) => { fn project_navigation(&self) -> bool { crate::App::project_navigation(self) } };
-    (@one project_badge) => { fn project_badge(&self, p: &session_view::palette::Pal, project: Option<&opencode_kit::model::Project>, name: &str) -> rune::El { crate::icons::badge(self, p, project, name) } };
+    (@one project_badge) => { fn project_badge(&self, p: &session_view::palette::Pal, project: Option<&opencode_kit::model::Project>, name: &str) -> rune::El { crate::icons::badge_at(self, p, project, name, 16.0) } };
     (@one list_worktrees) => { fn list_worktrees(&mut self, project_id: &str) { crate::App::list_worktrees(self, project_id); } };
     (@one composer) => {
         fn composer(&self) -> &rune::TextEdit { &self.composer }

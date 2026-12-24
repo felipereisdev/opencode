@@ -482,7 +482,7 @@ pub(super) fn item<'a>(
                 // unless Mod is held on a `1..=9` tab so its shortcut keycap appears in place.
                 (false, true) if !(show_hints && shortcut.is_some()) => el().size(16.0, 16.0),
                 (false, _) => {
-                    let name = face.project.map_or_else(|| opencode_kit::path::basename(face.dir), |pr| pr.name.as_str());
+                    let name = face.project.map_or_else(|| opencode_kit::path::basename(face.dir), |pr| opencode_feature_projects::shown(s, pr).1);
                     crate::icons::tab_badge(s, p, face.project, name, shortcut, show_hints)
                 }
             };

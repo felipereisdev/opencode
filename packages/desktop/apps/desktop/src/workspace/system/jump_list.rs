@@ -121,8 +121,7 @@ mod native {
         if !crate::servers::runtime::is_local_sidecar(crate::servers::runtime::active(s)) {
             return list;
         }
-        let projects = s
-            .used_projects()
+        let projects = opencode_feature_projects::project_rows(s)
             .into_iter()
             .take(RECENT)
             .map(|p| JumpItem::new(if p.name.is_empty() { crate::projects::folder_name(&p.directory) } else { p.name.clone() }, link("open?project=", &percent(&p.directory))).description(p.directory.clone()))

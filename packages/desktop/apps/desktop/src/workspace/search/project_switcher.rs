@@ -27,8 +27,11 @@ impl ProjectSwitcherHost for App {
         App::project(self, id)
     }
 
-    fn used_projects(&self) -> Vec<&Project> {
-        App::used_projects(self)
+    fn offered_projects(&self) -> Vec<Offered> {
+        opencode_feature_projects::offered_projects(self)
+            .into_iter()
+            .map(|o| Offered { id: o.id.to_owned(), name: o.name.to_owned(), checkouts: o.checkouts.into_iter().cloned().collect() })
+            .collect()
     }
 
     fn project_worktrees(&self, id: &str, root: &str) -> Vec<String> {
@@ -171,7 +174,7 @@ impl ProjectSwitcherHost for App {
             };
             let drilled = drilled.clone();
             let read = move |s: &mut App| {
-                let used: Vec<Project> = s.used_projects().into_iter().cloned().collect();
+                let offered = ProjectSwitcherHost::offered_projects(s);
                 let others: Vec<Project> = s.other_projects().into_iter().cloned().collect();
                 let worktrees = drilled
                     .iter()
@@ -182,9 +185,9 @@ impl ProjectSwitcherHost for App {
                     .as_ref()
                     .and_then(|id| s.project(id))
                     .and_then(|p| s.sidebar_inbox.branches.get(active, &p.directory).map(|b| (p.directory.clone(), b.to_owned())));
-                (used, others, worktrees, branch)
+                (offered, others, worktrees, branch)
             };
-            let Some((used, others, worktrees, checkout_branch)) = crate::servers::runtime::with_server(self, &key, read) else {
+            let Some((offered, others, worktrees, checkout_branch)) = crate::servers::runtime::with_server(self, &key, read) else {
                 continue;
             };
             out.push(ListedServer {
@@ -192,7 +195,7 @@ impl ProjectSwitcherHost for App {
                 hint: crate::servers::registry::hint(&e.conn),
                 key,
                 kind,
-                used,
+                offered,
                 others,
                 worktrees,
                 checkout_branch,
@@ -307,6 +310,8 @@ impl App {
     }
 
     pub(crate) fn open_git_location(&mut self, base: bool, tx: &mut Tx) {
-        open_git_location(self, base, tx);
+        // A new worktree of several repositories starts each from its own base, so there is none to pick.
+        let several = self.draft_project().is_some_and(|p| opencode_feature_projects::is_one_of_several(self, &p.id));
+        open_git_location(self, base && !several, tx);
     }
 }
