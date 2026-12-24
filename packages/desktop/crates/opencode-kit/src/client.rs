@@ -54,6 +54,7 @@ mod voice;
 pub mod web;
 mod wire;
 mod worker;
+mod worktrees;
 
 pub use automations::{AutomationEndpoint, is_automation_endpoint_unsupported};
 pub use tasks::{TaskAction, TaskEndpoint, is_task_endpoint_unsupported, is_task_repository_missing, model_json};
@@ -679,18 +680,6 @@ impl Server {
                 Err(e)
             }
         }
-    }
-
-    /// `worktree.create`: a new worktree of `project` from the checkout `from`, on `branch` or
-    /// the checkout's current one; returns its directory. The server runs the project's setup
-    /// script before it answers (often a dependency install), so this waits up to ten minutes.
-    pub async fn create_worktree(&self, project: &str, from: &str, branch: Option<&str>) -> Result<String, WireError> {
-        let mut body = serde_json::json!({ "projectID": project, "from": from });
-        if let Some(b) = branch {
-            body["branch"] = b.into();
-        }
-        let v = self.write_within("POST", "/api/worktree", Some(body), Duration::from_secs(600)).await?;
-        v.get("data").unwrap_or(&v)["directory"].as_str().map(str::to_owned).ok_or_else(|| WireError::new("POST", "/api/worktree", WireKind::Shape("no directory in the reply".into())))
     }
 
     /// `worktree.remove`, forced: deletes the worktree `directory` of `project` and every file in

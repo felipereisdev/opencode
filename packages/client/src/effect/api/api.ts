@@ -2687,6 +2687,12 @@ export type ExperimentalRegisteredProjectUpdateOperation<E = never> = (
   input: ExperimentalRegisteredProjectUpdateInput,
 ) => Effect.Effect<ExperimentalRegisteredProjectUpdateOutput, E>
 
+export type ExperimentalRegisteredProjectFolderInput = { readonly registeredProjectID: RegisteredProject.ID }
+export type ExperimentalRegisteredProjectFolderOutput = { readonly directory: AbsolutePath }
+export type ExperimentalRegisteredProjectFolderOperation<E = never> = (
+  input: ExperimentalRegisteredProjectFolderInput,
+) => Effect.Effect<ExperimentalRegisteredProjectFolderOutput, E>
+
 export type ExperimentalRegisteredProjectDeleteInput = { readonly registeredProjectID: RegisteredProject.ID }
 export type ExperimentalRegisteredProjectDeleteOutput = void
 export type ExperimentalRegisteredProjectDeleteOperation<E = never> = (
@@ -3390,6 +3396,7 @@ export interface ExperimentalApi<E = never> {
     readonly create: ExperimentalRegisteredProjectCreateOperation<E>
     readonly inspect: ExperimentalRegisteredProjectInspectOperation<E>
     readonly update: ExperimentalRegisteredProjectUpdateOperation<E>
+    readonly folder: ExperimentalRegisteredProjectFolderOperation<E>
     readonly delete: ExperimentalRegisteredProjectDeleteOperation<E>
   }
   readonly task: {
@@ -3640,6 +3647,7 @@ export type VcsDiffInput = {
   readonly base?: string | undefined
   readonly context?: number | undefined
   readonly untracked?: Vcs.Untracked | undefined
+  readonly "experimental.repositories"?: "all" | undefined
 }
 export type VcsDiffOutput = { readonly location: Location.PublicRef; readonly data: ReadonlyArray<FileDiff.Info> }
 export type VcsDiffOperation<E = never> = (input: VcsDiffInput) => Effect.Effect<VcsDiffOutput, E>

@@ -362,7 +362,7 @@ pub(super) fn open_card(s: &mut App, tx: &mut Tx) {
         let dir = session_dir.clone();
         s.location.changes = Changes::Reading(srv_key.clone(), dir.clone());
         s.job_async(move |srv| async move {
-            let path = format!("/api/vcs/diff?mode=working&context=0&location%5Bdirectory%5D={}", crate::switcher::encode(&dir));
+            let path = format!("/api/vcs/diff?mode=working&context=0&experimental.repositories=all&location%5Bdirectory%5D={}", crate::switcher::encode(&dir));
             let answer = srv
                 .get_json_within_with(&path, VCS_TIMEOUT, parse_diff_summary_bytes)
                 .await
@@ -429,7 +429,7 @@ fn show(s: &mut App, info: &opencode_kit::model::SessionInfo, tx: &mut Tx) {
     let dir = s.queue.starts.directory(&info.id).unwrap_or(&info.directory).to_owned();
     let dir_key = branch_key(server, &dir);
     let project = s.project_for_session_in(info, &dir).cloned();
-    let name = crate::view::project_or_dir(project.as_ref(), &dir);
+    let name = crate::view::project_or_dir(s, project.as_ref(), &dir);
     let sid = info.id.clone();
     let projectless = opencode_kit::path::is_scratch(&dir);
     let git = !projectless && (project.as_ref().is_some_and(|p| opencode_kit::model::project_git(&p.id))
@@ -445,7 +445,7 @@ fn show(s: &mut App, info: &opencode_kit::model::SessionInfo, tx: &mut Tx) {
     menu = menu.item(head);
 
     if projectless && !child {
-        let projects = s.used_projects();
+        let projects = opencode_feature_projects::project_rows(s);
         let mut targets = Menu::new(t!("plugin.details.move.menu")).min_width(200.0);
         for project in &projects {
             targets = targets.item(Item::new(format!("move-to:{}", project.directory), project.name.clone())
@@ -468,7 +468,8 @@ fn show(s: &mut App, info: &opencode_kit::model::SessionInfo, tx: &mut Tx) {
     }
 
     let branch = s.location.branches.get(&dir_key).and_then(|e| e.branch.clone());
-    if git {
+    // The folder of a whole project has no branch: each repository's worktree in it has its own.
+    if git && opencode_feature_projects::project_folder_name(&dir).is_none() {
         menu = match &branch {
             Some(b) => {
                 let mut sub = Menu::new(b.clone()).min_width(172.0).item(Item::new("copy-branch", t!("session.location.copyBranch")).icon(&ic::OUTLINE_COPY));
@@ -610,6 +611,7 @@ fn move_session(s: &mut App, sid: &str, dir: &str, project: Option<&str>, root: 
     let (sid, dir) = (sid.to_owned(), dir.to_owned());
     let project = project.filter(|p| !p.is_empty()).map(str::to_owned);
     let root = root.filter(|r| !r.is_empty()).map(str::to_owned);
+    let source = project.as_deref().map(|p| opencode_feature_projects::worktree_source(s, p).to_owned());
     let target = match pick {
         "move-local" => root.clone(),
         "move-new" => None,
@@ -632,7 +634,7 @@ fn move_session(s: &mut App, sid: &str, dir: &str, project: Option<&str>, root: 
                 };
                 match resolved {
                     Ok((pid, from)) => {
-                        let res = srv.create_worktree(&pid, &from, None).await.map(Some);
+                        let res = srv.create_worktree(source.as_deref().unwrap_or(&pid), &from, None).await.map(Some);
                         (pid, res)
                     }
                     Err(e) => (String::new(), Err(e)),

@@ -1,9 +1,9 @@
 //! ⇧⌘O ("Search projects"), Desktop's project and worktree switcher (`new-session/location/dialog.tsx`),
 //! which the new-session page's project and worktree buttons open too.
 //!
-//! Lists this client's recent/used projects first, then any other server projects (`Other projects`),
-//! a Git project's worktrees behind its chevron (its checkout, New worktree, then the server's
-//! inventory), and `+ Add project` (`⌘O`) last. Selecting a project updates the open draft's
+//! Lists the registered projects, one row each however many repositories they have, the most
+//! recently active first, a one-repository Git project's worktrees behind its chevron (its
+//! checkout, New worktree, then the server's inventory), and `+ Add project` (`⌘O`) last. Selecting a project updates the open draft's
 //! folder on a New Session page, or opens a new session in that project from anywhere else.
 
 pub mod branches;
@@ -21,7 +21,7 @@ use rune::{El, Key, KeyEvent, PointerEvent, TextEdit, Tx};
 use opencode_ui::palette::Pal;
 
 pub use branches::{List as BranchList, apply_answer as apply_branch_answer, open_git_location};
-pub use servers::{Kind as ServerKind, Listed as ListedServer, poll};
+pub use servers::{Kind as ServerKind, Listed as ListedServer, Offered, poll};
 pub use view::view;
 
 use crate::entries::move_for;
@@ -34,7 +34,8 @@ pub trait ProjectSwitcherHost: opencode_kernel::AppEnv + opencode_kernel::AppOve
 
     // Projects & worktrees on the active server
     fn project(&self, id: &str) -> Option<&Project>;
-    fn used_projects(&self) -> Vec<&Project>;
+    /// The projects the dialog offers, most recently active first.
+    fn offered_projects(&self) -> Vec<Offered>;
     fn project_worktrees(&self, id: &str, root: &str) -> Vec<String>;
 
     // Route & draft state
@@ -212,8 +213,9 @@ pub struct ProjectSwitcher {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RowKind {
-    /// `server`: another server's (None: the window's own).
-    Project { id: String, directory: String, drillable: bool, server: Option<ServerKey> },
+    /// `id` and `directory` are its first repository's, where the session starts; `several` when
+    /// it has more. `server`: another server's (None: the window's own).
+    Project { id: String, directory: String, several: bool, drillable: bool, server: Option<ServerKey> },
     Worktree { project_id: String, directory: String, main: bool, server: Option<ServerKey> },
     /// New worktree: the session starts in a worktree made from the project's checkout.
     Create { project_id: String, directory: String, server: Option<ServerKey> },
@@ -323,10 +325,10 @@ fn step_rows(host: &dyn ProjectSwitcherHost, open: &OpenState, q: &str) -> Vec<S
         }
         StepMode::Projects => {
             let mut out: Vec<SwitcherRow> = host
-                .used_projects()
-                .into_iter()
-                .filter(|p| matches_query(q, &[&p.name, &p.directory]))
-                .map(project_row_item)
+                .offered_projects()
+                .iter()
+                .filter(|o| servers::offered_matches(o, q))
+                .filter_map(|o| servers::offered_row(o, format!("project:{}", o.id), |p| drillable(host, &p.id), None))
                 .collect();
             servers::push_project_footer_rows(host, &mut out, q);
             out
@@ -398,7 +400,8 @@ fn open_worktrees_inner(
 /// nothing typed step back to the projects with `project` lit.
 pub fn open_worktrees(host: &mut dyn ProjectSwitcherHost, project: &str, tx: &mut Tx) {
     let base = host.draft_base().map(str::to_owned);
-    let history = vec![location::Frame { mode: StepMode::Projects, query: String::new(), active: Some(format!("project:{project}")) }];
+    let row = host.offered_projects().into_iter().find(|o| o.checkouts.iter().any(|p| p.id == project)).map(|o| format!("project:{}", o.id));
+    let history = vec![location::Frame { mode: StepMode::Projects, query: String::new(), active: row }];
     open_worktrees_inner(host, project, history, Purpose::NewSession, base, tx);
 }
 
@@ -634,8 +637,7 @@ pub fn key(host: &mut dyn ProjectSwitcherHost, ev: &KeyEvent, tx: &mut Tx) -> bo
         }
         let multi = !host.project_switcher().servers().is_empty();
         let lit = active(host, &list_rows).and_then(|a| list_rows.into_iter().find(|r| r.key == a)).map(|r| match r.kind {
-            RowKind::Project { id, drillable: d, server: Some(server), .. } => location::Lit::Project { drillable: d, key: r.key, id, server: Some(server) },
-            RowKind::Project { id, .. } => location::Lit::Project { drillable: drillable(host, &id), key: r.key, id, server: None },
+            RowKind::Project { id, drillable, server, .. } => location::Lit::Project { drillable, key: r.key, id, server },
             RowKind::Add if multi => location::Lit::Add,
             _ => location::Lit::Row,
         });
@@ -676,10 +678,6 @@ pub fn key(host: &mut dyn ProjectSwitcherHost, ev: &KeyEvent, tx: &mut Tx) -> bo
         }
         _ => false,
     }
-}
-
-fn project_row_item(p: &Project) -> SwitcherRow {
-    servers::build_project_row(p, format!("project:{}", p.id), project_git(&p.id), None)
 }
 
 /// A Git project steps into its worktrees (`dialog.tsx:185`), as does one the server already

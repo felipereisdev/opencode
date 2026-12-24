@@ -462,8 +462,8 @@ async fn fetch_live_review(server: &Server, spec: ReviewFetchSpec, scope: Review
     };
     let url = match spec.mode {
         ChangeMode::Turn => format!("/api/session/{}/diff?context={ctx}", encode_uri_component(&spec.session_id)),
-        ChangeMode::Branch => format!("/api/vcs/diff?{loc}&mode=branch&untracked=folders&context={ctx}"),
-        ChangeMode::Git => format!("/api/vcs/diff?{loc}&mode=working&untracked=folders&context={ctx}"),
+        ChangeMode::Branch => format!("/api/vcs/diff?{loc}&mode=branch&untracked=folders&experimental.repositories=all&context={ctx}"),
+        ChangeMode::Git => format!("/api/vcs/diff?{loc}&mode=working&untracked=folders&experimental.repositories=all&context={ctx}"),
     };
     let raw_diff = match scope {
         ReviewFetchScope::SummaryOnly => {

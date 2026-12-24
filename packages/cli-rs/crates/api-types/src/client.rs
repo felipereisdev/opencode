@@ -1952,6 +1952,15 @@ pub fn experimental_registered_project_update(
     call
 }
 
+/// `POST /api/experimental/registered-project/:registeredProjectID/folder` (`registeredProject.folder`)
+pub fn experimental_registered_project_folder(
+    input: &ExperimentalRegisteredProjectFolderInput,
+) -> Call<ExperimentalRegisteredProjectFolderOutput> {
+    let mut call = Call::new("POST", String::new(), Reply::Data, 200, &[400, 401, 404]);
+    call.path = format!("/api/experimental/registered-project/{}/folder", call.param(&input.registered_project_id));
+    call
+}
+
 /// `DELETE /api/experimental/registered-project/:registeredProjectID` (`registeredProject.delete`)
 pub fn experimental_registered_project_delete(input: &ExperimentalRegisteredProjectDeleteInput) -> Call<()> {
     let mut call = Call::new("DELETE", String::new(), Reply::Empty, 204, &[400, 401, 404]);
@@ -3057,6 +3066,9 @@ pub fn vcs_diff(input: &VcsDiffInput) -> Call<VcsDiffOutput> {
     if let Some(value) = &input.untracked {
         call.query("untracked", value);
     }
+    if let Some(value) = &input.experimental_repositories {
+        call.query("experimental.repositories", value);
+    }
     call
 }
 
@@ -4154,6 +4166,12 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
             })
             .cast())
         })()),
+        "experimental.registeredProject.folder" => Some((|| {
+            Ok(experimental_registered_project_folder(&ExperimentalRegisteredProjectFolderInput {
+                registered_project_id: field(input, "registeredProjectID")?,
+            })
+            .cast())
+        })()),
         "experimental.registeredProject.delete" => Some((|| {
             Ok(experimental_registered_project_delete(&ExperimentalRegisteredProjectDeleteInput {
                 registered_project_id: field(input, "registeredProjectID")?,
@@ -4726,6 +4744,7 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
                 base: field(input, "base")?,
                 context: field(input, "context")?,
                 untracked: field(input, "untracked")?,
+                experimental_repositories: field(input, "experimental.repositories")?,
             })
             .cast())
         })()),

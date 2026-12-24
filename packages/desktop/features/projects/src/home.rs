@@ -42,7 +42,7 @@ pub struct ServerView {
     /// `servers.label`.
     pub label: String,
     pub health: Option<Health>,
-    /// Its used projects, most recently active first.
+    /// Its projects as rows ([`crate::project_rows`]), most recently active first.
     pub projects: Vec<Project>,
     /// Its first reads landed.
     pub loaded: bool,

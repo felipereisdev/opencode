@@ -145,7 +145,9 @@ impl FulltextHost for App {
             return None;
         }
         with_scoped_server(self, &target, |s| {
-            App::home_selected(s).map(|p| (p.id.clone(), non_empty_dir_key(&p.directory)))
+            App::home_selected(s)
+                .map(|p| opencode_feature_projects::leading_checkout(s, p))
+                .map(|p| (p.id.clone(), non_empty_dir_key(&p.directory)))
         })
         .flatten()
     }
@@ -171,8 +173,9 @@ impl FulltextHost for App {
         App::search_session(self, id)
     }
 
+    /// Only compared with the selected project, so every checkout of one counts as its first.
     fn project_for_session(&self, session: &SessionInfo) -> Option<&Project> {
-        App::project_for_session(self, session)
+        App::project_for_session(self, session).map(|p| opencode_feature_projects::leading_checkout(self, p))
     }
 
     fn tab_title_and_dir(&self, session_id: &str) -> Option<(&str, &str)> {

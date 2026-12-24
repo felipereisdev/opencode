@@ -123,7 +123,7 @@ pub struct Half {
     pub(super) request_reads: Tracked<crate::session_status::RequestReads>,
     pub(super) used: Tracked<Vec<String>>,
     pub(super) closed: Tracked<Vec<String>>,
-    pub(super) registered: Tracked<Option<Vec<String>>>,
+    pub(super) registered: Tracked<Option<Vec<opencode_feature_projects::Registered>>>,
     /// The server's models, providers and agents (the pickers' catalog).
     pub(super) pickers: Tracked<crate::pickers::PickerCatalog>,
     /// Its folders' git branches (the inbox's, the new-session page's).
@@ -430,6 +430,13 @@ impl Checkout {
             .flatten()
     }
 
+    /// Parked server `key`'s registered projects, and their version, without subscribing.
+    pub(crate) fn parked_registered(&self, key: &ServerKey) -> (&[opencode_feature_projects::Registered], u64) {
+        self.slot.parked.iter().find(|(k, ..)| k == key).map_or((&[], 0), |(_, _, half)| {
+            (Tracked::untracked(&half.registered).as_deref().unwrap_or_default(), Tracked::version(&half.registered).wrapping_add(Tracked::version(&half.closed)))
+        })
+    }
+
     /// Visits parked server `key`'s navigation data inputs without swapping or subscribing.
     pub(crate) fn with_parked_nav<R>(
         &self,
@@ -460,7 +467,7 @@ impl Checkout {
             (
                 key,
                 (Tracked::id(&half.source), Tracked::version(&half.source)),
-                (Tracked::id(&half.closed), Tracked::version(&half.closed)),
+                (Tracked::id(&half.closed), Tracked::version(&half.closed), Tracked::version(&half.registered)),
                 Tracked::untracked(&half.branches).version(),
                 s.working_jobs_version(key),
                 (Tracked::id(&half.new_worktree), Tracked::version(&half.new_worktree)),

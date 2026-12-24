@@ -101,7 +101,7 @@ pub(super) fn field(s: &App, p: &Pal, selected: Option<&model::Project>, width: 
 /// servers, "Search sessions in <server>"; else "Search sessions".
 fn placeholder(s: &App, selected: Option<&model::Project>) -> String {
     if let Some(proj) = selected {
-        return opencode_i18n::t!("home.sessions.search.placeholder.scoped", scope = proj.name);
+        return opencode_i18n::t!("home.sessions.search.placeholder.scoped", scope = opencode_feature_projects::shown(s, proj).1);
     }
     let key = crate::projects::home::server(s);
     let servers = &s.kernel.slots.get(&crate::projects::HOME_STATE).servers;

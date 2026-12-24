@@ -562,20 +562,20 @@ fn dispatch(s: &mut App, server: &ServerKey, session: &str, event: card::Event, 
 /// worktree can't resolve its own project. The move into it follows (`WorktreeMade`).
 fn run_create(s: &mut App, subject: &Subject, attempt: Attempt) {
     let (server, session) = (subject.server.clone(), subject.id.clone());
-    let checkout = subject.project.as_ref().and_then(|id| s.project(id)).map(|p| (p.id.clone(), p.directory.clone()));
+    let checkout = subject.project.as_ref().and_then(|id| s.project(id)).map(|p| (p.id.clone(), p.directory.clone(), opencode_feature_projects::worktree_source(s, &p.id).to_owned()));
     if !s.live() || !same_peer_key(&server, s.checkout.active_untracked()) {
         return fail_later(s, server, session, attempt);
     }
     s.job_async(move |srv| async move {
         let made = match checkout.as_ref() {
-            Some((project, from)) => srv.create_worktree(project, from, None).await,
+            Some((_, from, source)) => srv.create_worktree(source, from, None).await,
             // The project hasn't loaded yet, so there is no checkout to make the worktree from.
             None => Err(WireError::new("POST", "/api/worktree", WireKind::Other(t!("common.requestFailed").to_owned()))),
         };
         Box::new(move |s: &mut App, tx: &mut Tx| {
             let event = match made {
                 Ok(directory) => {
-                    if let Some((project, _)) = &checkout { s.worktree_updated(project); }
+                    if let Some((project, ..)) = &checkout { s.worktree_updated(project); }
                     card::Event::WorktreeMade { attempt, directory, now: *s.clock }
                 }
                 Err(e) => card::Event::MoveFailed { attempt, failure: failure(e), dialog_open: dialog_open(s) },

@@ -55,8 +55,13 @@ export const Plugin = define({
         base: () => adapter.base(),
         branches: (input) => adapter.branches({ search: input.search, limit: input.limit }),
         status: () => adapter.status(),
+        // A review also reads the other repositories of the Location's project, so the input says which one.
         diff: (input) =>
-          adapter.diff(input.mode, { context: input.context, base: input.base, untracked: input.untracked }),
+          make(processes, input).diff(input.mode, {
+            context: input.context,
+            base: input.base,
+            untracked: input.untracked,
+          }),
       })
     })
   }),

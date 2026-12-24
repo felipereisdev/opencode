@@ -15009,6 +15009,81 @@
         "summary": "Remove registered project"
       }
     },
+    "/api/experimental/registered-project/{registeredProjectID}/folder": {
+      "post": {
+        "tags": ["experimental"],
+        "operationId": "experimental.registeredProject.folder",
+        "parameters": [
+          {
+            "name": "registeredProjectID",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/RegisteredProject.ID"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "directory": {
+                          "$ref": "#/components/schemas/AbsolutePath"
+                        }
+                      },
+                      "required": ["directory"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "RegisteredProjectNotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegisteredProjectNotFoundErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Create the folder of a Session that leaves the checkouts of a project of several repositories as they are. It starts empty, and the agent adds a worktree of each repository its work changes. Experimental: may change without compatibility guarantees.",
+        "summary": "Create project folder"
+      }
+    },
     "/api/experimental/task": {
       "post": {
         "tags": ["experimental"],
@@ -22244,6 +22319,15 @@
             "in": "query",
             "schema": {
               "$ref": "#/components/schemas/Vcs.Untracked"
+            },
+            "required": false
+          },
+          {
+            "name": "experimental.repositories",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": ["all"]
             },
             "required": false
           }

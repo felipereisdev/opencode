@@ -309,6 +309,13 @@ pub fn project_id(s: &App) -> Option<String> {
     s.last_used_project().or_else(|| s.used_projects().into_iter().next()).map(|p| p.id.clone())
 }
 
+/// How the menu names a wiki. Each repository has its own, so one of several goes under its
+/// project's name.
+pub(super) fn wiki_name(s: &App, project: &opencode_kit::model::Project) -> String {
+    let (_, name) = opencode_feature_projects::shown(s, project);
+    if opencode_feature_projects::is_one_of_several(s, &project.id) { format!("{name} / {}", project.name) } else { name.to_owned() }
+}
+
 pub fn pick_project(s: &mut App, id: String, tx: &mut Tx) {
     let st = state(s);
     if st.project.as_deref() != Some(id.as_str()) {

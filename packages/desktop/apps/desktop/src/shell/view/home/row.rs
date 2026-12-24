@@ -24,11 +24,11 @@ pub(super) fn nav_ids_version(nav_ids: &[String]) -> u64 {
 
 /// Borrowed equivalent of [`project_or_dir`], matching its exact logic without allocating a
 /// `String` before the [`rune::memo`] hit check.
-fn project_or_dir_cow<'a>(project: Option<&'a model::Project>, dir: &'a str) -> Cow<'a, str> {
+fn project_or_dir_cow<'a>(project: Option<&'a str>, dir: &'a str) -> Cow<'a, str> {
     if opencode_kit::path::is_scratch(dir) {
         return Cow::Borrowed(opencode_i18n::t!("navigation.section.noProject"));
     }
-    Cow::Borrowed(project.map_or_else(|| opencode_kit::path::basename(dir), |p| p.name.as_str()))
+    Cow::Borrowed(project.map_or_else(|| opencode_kit::path::basename(dir), |name| name))
 }
 
 /// Pre-resolved display and status inputs for one Home session row or search result, read once
@@ -49,8 +49,9 @@ pub(super) struct RowMeta<'a> {
 impl<'a> RowMeta<'a> {
     pub(super) fn of(s: &'a App, ses: &'a SessionInfo, snap: &HomeStatusSnap<'_>, stacked_row: bool) -> Self {
         let server = crate::servers::runtime::active(s);
-        let project = s.project_for_session(ses);
-        let name = project_or_dir_cow(project, &ses.directory);
+        let shown = s.project_for_session(ses).map(|p| opencode_feature_projects::shown(s, p));
+        let project = shown.and_then(|(face, _)| face);
+        let name = project_or_dir_cow(shown.map(|(_, name)| name), &ses.directory);
         // `HomeSessionIndicators`: a busy session shows its activity ring instead of the dot.
         let marks = snap.marks(&ses.id);
         let busy = marks.busy;

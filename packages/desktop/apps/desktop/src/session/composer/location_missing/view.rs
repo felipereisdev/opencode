@@ -37,7 +37,7 @@ pub(crate) fn panel(s: &App, p: &Pal) -> El {
         Kind::Session => (t!("session.location.unavailable"), t!("session.location.description").to_owned()),
         Kind::Draft => {
             let project = subject.project.as_deref().and_then(|id| s.project(id));
-            let name = crate::view::project_or_dir(project, &subject.directory);
+            let name = crate::view::project_or_dir(s, project, &subject.directory);
             (t!("home.project.missing.title"), t!("home.project.missing.description", name = name))
         }
     };

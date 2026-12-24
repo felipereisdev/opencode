@@ -2,6 +2,7 @@
 //! `Projects/Project switcher`).
 
 use crate::pickers::PickerHost as _;
+use opencode_feature_projects::Registered;
 use rune::{El, Play, Tx, col, row};
 
 use crate::palette::Pal;
@@ -25,7 +26,7 @@ pub const OPEN_KEYS: &[Trigger] = &[
 ];
 
 pub const SWITCHER_VARIANTS: &[(&str, usize)] =
-    &[("Recent projects", 0), ("Worktrees", 1), ("Home filter (compact)", 2), ("Home projects (wide)", 3)];
+    &[("Recent projects", 0), ("Worktrees", 1), ("Home filter (compact)", 2), ("Home projects (wide)", 3), ("Registered projects", 4), ("Registered: Home", 5), ("Registered: new worktree", 6), ("Registered: wiki", 7)];
 
 pub const SWITCHER_KEYS: &[Trigger] = &[
     replay(switcher_story),
@@ -45,6 +46,16 @@ fn project_id(s: &App, name: &str) -> Option<String> {
     s.projects.iter().find(|p| p.name == name).map(|p| p.id.clone())
 }
 
+/// Registers lumen and harbor as one project and kiln as another, as the Projects page does.
+pub(super) fn register(s: &mut App) {
+    let checkouts = |names: &[&str]| names.iter().filter_map(|name| project_id(s, name)).collect();
+    let registered = vec![
+        Registered { id: "rpj_shop".into(), name: "Shop".into(), checkouts: checkouts(&["lumen", "harbor"]) },
+        Registered { id: "rpj_kiln".into(), name: "Kiln".into(), checkouts: checkouts(&["kiln"]) },
+    ];
+    *s.project_state.registered = Some(registered);
+}
+
 fn open_story(s: &mut App, _: &mut Play<App>) {
     s.finish_stream();
     s.close_project_switcher(false);
@@ -61,6 +72,8 @@ fn switcher_story(s: &mut App, _: &mut Play<App>) {
     s.close_picker(false);
     s.close_project_switcher(false);
     s.project_state.home_menu_open = false;
+    *s.project_state.registered = None;
+    *s.gestures.home_open = matches!(*s.fixture_run.variant, 2 | 3 | 5);
     s.clear_home_project(&mut Tx::default());
     let unfocus = |s: &mut App| s.kernel.slots.get_mut(&PROJECT_SWITCHER).search.focused = false;
     match *s.fixture_run.variant {
@@ -70,6 +83,38 @@ fn switcher_story(s: &mut App, _: &mut Play<App>) {
             if let Some(id) = project_id(s, "lumen") {
                 s.drill_project_worktrees(&id, &mut Tx::default());
                 unfocus(s);
+            }
+        }
+        4 => {
+            register(s);
+            s.open_draft_tab();
+            if let Some(directory) = project_id(s, "lumen").and_then(|id| s.project(&id).map(|p| p.directory.clone())) {
+                s.set_draft_dir(directory);
+            }
+            s.open_project_switcher();
+            unfocus(s);
+        }
+        // Home filtered to a project of two repositories: the sessions of both are in its list.
+        5 => {
+            register(s);
+            *s.route = Route::Home;
+            if let Some(id) = project_id(s, "lumen") {
+                s.toggle_home_project(&id, &mut Tx::default());
+            }
+        }
+        6 => {
+            register(s);
+            s.open_draft_tab();
+            if let Some((id, directory)) = project_id(s, "lumen").and_then(|id| s.project(&id).map(|p| (p.id.clone(), p.directory.clone()))) {
+                s.set_draft_dir(directory.clone());
+                s.choose_new_worktree(&id, directory);
+            }
+        }
+        7 => {
+            register(s);
+            *s.route = Route::Wiki;
+            if let Some(id) = project_id(s, "harbor") {
+                crate::wiki::pick_project(s, id, &mut Tx::default());
             }
         }
         // Home filtered to harbor, with the project menu open on the compact one.
@@ -91,7 +136,7 @@ fn switcher_story(s: &mut App, _: &mut Play<App>) {
 }
 
 fn story_view(s: &App, p: &Pal) -> El {
-    let panel_w = if s.route == Route::Home && s.fixture_run.variant == 3 { 900.0 } else { 720.0 };
+    let panel_w = if s.route == Route::Home && matches!(*s.fixture_run.variant, 3 | 5) { 900.0 } else { 720.0 };
     let page = match &*s.route {
         Route::Draft(_) => view::draft_page(s, p, (panel_w, 0.0)),
         Route::Session { id, .. } => view::session_page(s, p, id),

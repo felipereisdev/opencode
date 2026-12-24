@@ -41,7 +41,7 @@ pub(crate) fn projects(host: &dyn SwitcherHost, q: &str) -> Vec<Entry> {
     let typed = !q.is_empty();
     let own = host.active_server();
     let own_tag = servers::own_tag(host);
-    let mut out: Vec<Entry> = host.listed_projects().into_iter().map(|p| entry(&own, own_tag.as_deref(), p)).collect();
+    let mut out: Vec<Entry> = host.listed_projects().iter().map(|p| entry(&own, own_tag.as_deref(), p)).collect();
     for r in &host.switcher().remotes {
         out.extend(r.used.iter().map(|p| entry(&r.server, r.tag.as_deref(), p)));
     }

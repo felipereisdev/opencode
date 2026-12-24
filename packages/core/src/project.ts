@@ -19,6 +19,8 @@ import { ProjectSchema } from "./project/schema.js"
 import { ProjectTable, upsertProject, visibleProject } from "./project/sql.js"
 import { KV } from "./kv.js"
 import { ProjectIcon } from "./project/icon.js"
+import { ProjectFolder } from "./registered-project/folder.js"
+import { RegisteredProjectTable } from "./registered-project/sql.js"
 import { WorktreeTable } from "./worktree/sql.js"
 
 export const ID = ProjectSchema.ID
@@ -153,7 +155,8 @@ const layer = Layer.effect(
     const host = yield* EnvironmentHost.Service
     const hostLocal = host.available
     const global = yield* Global.Service
-    const scratchRoot = path.join(yield* fs.resolve(global.data), "scratch")
+    const dataRoot = yield* fs.resolve(global.data)
+    const scratchRoot = path.join(dataRoot, "scratch")
 
     const directoryID = (directory: AbsolutePath) => ID.make(Hash.fast(`directory:${directory}`))
     const announcing = new Set<string>()
@@ -452,6 +455,31 @@ const layer = Layer.effect(
       }
     })
 
+    /**
+     * The folder of a Session on a registered project of several repositories, which holds a worktree of each one it
+     * changes: it belongs to the project's first repository, as a worktree of it would, and is no repository itself.
+     */
+    const projectFolder = Effect.fnUntraced(function* (directory: AbsolutePath) {
+      const id = ProjectFolder.project(dataRoot, directory)
+      if (!id) return undefined
+      const registered = yield* db
+        .select({ repositories: RegisteredProjectTable.repositories })
+        .from(RegisteredProjectTable)
+        .where(eq(RegisteredProjectTable.id, id))
+        .get()
+        .pipe(Effect.orDie)
+      const first = registered?.repositories[0]
+      if (!first) return undefined
+      const stored = yield* db
+        .select({ id: ProjectTable.id })
+        .from(ProjectTable)
+        .where(eq(ProjectTable.id, first.projectID))
+        .get()
+        .pipe(Effect.orDie)
+      if (!stored) return undefined
+      return { id: stored.id, directory, canonical: AbsolutePath.make(first.directory) } satisfies Resolved
+    })
+
     const resolve = Effect.fn("Project.resolve")(function* (input: AbsolutePath, options?: ResolveOptions) {
       const local = hostLocal && options?.local !== false
       const save = (project: Resolved) =>
@@ -471,6 +499,8 @@ const layer = Layer.effect(
         if (options?.persist !== false) yield* upsertProject(db, project).pipe(Effect.orDie)
         return project
       }
+      const folder = yield* projectFolder(directory)
+      if (folder) return folder
       const native = yield* fs.up({ targets: [".git", ".hg"], start: directory, mode: "first" }).pipe(
         Effect.map((matches) => matches[0]),
         Effect.orElseSucceed(() => undefined),

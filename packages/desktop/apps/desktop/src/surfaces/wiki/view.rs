@@ -156,7 +156,7 @@ pub(super) fn project_menu(s: &App, p: &Pal) -> El {
     let anchor = "wiki-project";
     let open = s.popup().open_at(anchor);
     let current = super::project_id(s);
-    let name = s.projects.iter().find(|project| Some(&project.id) == current.as_ref()).map_or_else(String::new, |project| project.name.to_string());
+    let name = s.projects.iter().find(|project| Some(&project.id) == current.as_ref()).map_or_else(String::new, |project| super::wiki_name(s, project));
     row()
         .key(anchor)
         .role("button")
@@ -179,7 +179,7 @@ pub(super) fn project_menu(s: &App, p: &Pal) -> El {
         .menu_button(anchor, move |s: &mut App, tx: &mut Tx| {
             let current = super::project_id(s).unwrap_or_default();
             let menu = s.used_projects().into_iter().fold(Menu::new(t!("wiki.project")).align(Align::Start).gap(4.0), |menu, project| {
-                menu.item(Item::new(project.id.clone(), project.name.to_string()).checked(project.id == current))
+                menu.item(Item::new(project.id.clone(), super::wiki_name(s, project)).checked(project.id == current))
             });
             popup::open(s, menu, anchor, tx, |s: &mut App, picked, tx| {
                 if let Some(id) = picked {

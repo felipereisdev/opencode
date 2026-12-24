@@ -35,8 +35,14 @@ const UNATTENDED = [deny("subagent", "board-*"), ...BOARD_WRITES]
  */
 const NO_JIRA_COMMENT = deny("jira_comment")
 
-/** Read-only roles: no file edits, no files saved from the task, and only the search subagent. */
-const READ_ONLY = [deny("edit"), deny("board_attachment_save"), deny("subagent"), allow("subagent", "explore")]
+/** Read-only roles: no file edits, no worktrees, no files saved from the task, and only the search subagent. */
+const READ_ONLY = [
+  deny("edit"),
+  deny("repository_checkout"),
+  deny("board_attachment_save"),
+  deny("subagent"),
+  allow("subagent", "explore"),
+]
 
 /** Reading these asks the person by default, who is not there; the wiki must not hold what they say either. */
 const NO_ENV_FILES = [deny("read", "*.env"), deny("read", "*.env.*"), allow("read", "*.env.example")]
@@ -73,6 +79,7 @@ export const Plugin = define({
         item.permissions.push(
           ...unattended,
           deny("edit"),
+          deny("repository_checkout"),
           deny("board_attachment_save"),
           deny("subagent"),
           ...Object.values(Task.ROLE_AGENTS).map((agent) => allow("subagent", agent)),
@@ -136,6 +143,7 @@ export const Plugin = define({
           ...BOARD_WRITES,
           NO_JIRA_COMMENT,
           deny("edit"),
+          deny("repository_checkout"),
           deny("board_attachment_save"),
           deny("subagent"),
           ...NO_ENV_FILES,
@@ -151,7 +159,9 @@ export const Plugin = define({
         item.instructions = WikiAgent.INSTRUCTIONS
         item.permissions.push(
           deny("*"),
-          ...["read", "glob", "grep", "wiki_list", "wiki_search", "wiki_read", "wiki_propose"].map((tool) => allow(tool)),
+          ...["read", "glob", "grep", "wiki_list", "wiki_search", "wiki_read", "wiki_propose"].map((tool) =>
+            allow(tool),
+          ),
           ...(flags.current().full_codemode.enabled ? [allow("execute")] : []),
           ...NO_ENV_FILES,
         )

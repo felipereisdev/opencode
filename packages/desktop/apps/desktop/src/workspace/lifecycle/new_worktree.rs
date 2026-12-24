@@ -178,7 +178,11 @@ impl App {
     }
 
     pub(crate) fn start_write(&self, session: String, prompt: Prompt) -> Write {
-        opencode_feature_workspace_tools::new_worktree::start_write(self, session, prompt)
+        let mut write = opencode_feature_workspace_tools::new_worktree::start_write(self, session, prompt);
+        if let Write::StartInNewWorktree { project, .. } = &mut write {
+            *project = opencode_feature_projects::worktree_source(self, project).to_owned();
+        }
+        write
     }
 
     pub fn project_worktrees(&self, project: &str, root: &str) -> Vec<String> {

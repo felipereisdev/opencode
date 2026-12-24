@@ -198,11 +198,11 @@ pub(crate) fn status_mark(p: &Pal, status: TabItemStatus) -> El {
 }
 
 /// Borrowed equivalent of `crate::view::project_or_dir`, avoiding a per-row `String` allocation.
-fn project_label<'a>(project: Option<&'a model::Project>, dir: &'a str) -> &'a str {
+fn project_label<'a>(s: &'a App, project: Option<&'a model::Project>, dir: &'a str) -> &'a str {
     if opencode_kit::path::is_scratch(dir) {
         return t!("navigation.section.noProject");
     }
-    project.map_or_else(|| opencode_kit::path::basename(dir), |p| p.name.as_str())
+    project.map_or_else(|| opencode_kit::path::basename(dir), |p| opencode_feature_projects::shown(s, p).1)
 }
 
 /// What Show on row puts on a session tab's second line, in Recent's design for the row
@@ -264,7 +264,7 @@ fn tab_meta<'a>(
     let (activity, archived) = if design.shows_time() || wants_act { session_facts(s, t) } else { (0, false) };
     let line2 = Line2 {
         design,
-        project: if design.shows_project() { project_label(face.project, face.dir) } else { "" },
+        project: if design.shows_project() { project_label(s, face.project, face.dir) } else { "" },
         server: design.shows_server().then(|| crate::servers::registry::label_of(s, &t.server)),
         age: now_minute_ms.filter(|_| design.shows_time()).map(|now| AgeBucket::of(now, activity)),
     };
@@ -346,7 +346,7 @@ fn build_pill(
     let avatar = match (m.draft, m.shortcut) {
         (true, Some(n)) => draft_avatar(p, m.active, n, show_hints),
         (true, None) => icon(&crate::view::tab_strip::DRAFT_PENCIL, 16.0).color(if m.active { p.icon } else { p.icon_muted }),
-        (false, _) => crate::icons::tab_badge(s, p, m.face.project, project_label(m.face.project, m.face.dir), m.shortcut, show_hints),
+        (false, _) => crate::icons::tab_badge(s, p, m.face.project, project_label(s, m.face.project, m.face.dir), m.shortcut, show_hints),
     };
     let status = row_status(m).map(|st| status_mark(p, st));
     let has_status = status.is_some();

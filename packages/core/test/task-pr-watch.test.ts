@@ -1957,20 +1957,25 @@ describe("task PR watch integration", () => {
     }),
   )
 
-  it.live("a project's repositories go to the agent together, and only the changed ones get a pull request", () =>
+  it.live("only the repositories a task changes get a worktree, a branch and a pull request", () =>
     Effect.gen(function* () {
       const seen: Array<{ readonly text: string; readonly folders: ReadonlyArray<string>; readonly started: string }> = []
       const harness = yield* setupHarness({
-        onPrompt: async (event) => {
+        onPrompt: async (event, getTasks) => {
           const text = event.text
           const both = text.includes("Change both")
           seen.push({
             text,
             folders: (await fs.readdir(event.directory)).toSorted(),
-            started: await gitOut(path.join(event.directory, "source-2"), "log", "-1", "--format=%s"),
+            started: await Effect.runPromise(getTasks().orchestration.checkout(event.sessionID, "source-2")).then(
+              (made) => gitOut(made.directory, "log", "-1", "--format=%s"),
+            ),
           })
           await fs.writeFile(path.join(event.directory, "source-2", "page.txt"), "v1\n")
-          if (both) await fs.writeFile(path.join(event.directory, "source", "api.txt"), "v1\n")
+          if (both) {
+            await Effect.runPromise(getTasks().orchestration.checkout(event.sessionID, "source"))
+            await fs.writeFile(path.join(event.directory, "source", "api.txt"), "v1\n")
+          }
           event.setAssistantText("Done")
         },
       })
@@ -2017,11 +2022,19 @@ describe("task PR watch integration", () => {
           })
 
         const one = yield* finish("Change the page")
-        expect(seen[0]?.folders).toEqual(["source", "source-2"])
+        // The folder starts empty, and the repository the task never asked for stays without a worktree or a branch.
+        expect(seen[0]?.folders).toEqual([])
+        expect(one.repositories.map((entry) => entry.worktree && path.basename(entry.worktree))).toEqual([
+          undefined,
+          "source-2",
+        ])
+        expect(yield* Effect.promise(() => gitOut(harness.repo.source, "branch", "--list", "opencode/*"))).toBe("")
         expect(seen[0]?.started).toBe("ahead on develop")
         expect(seen[0]?.text).toContain("Project: Shop. The shop's API and site.")
-        expect(seen[0]?.text).toContain("`source/` · base branch `main`")
-        expect(seen[0]?.text).toContain("`source-2/` · base branch `develop`")
+        expect(seen[0]?.text).toContain(
+          `source: \`${project.repositories[0]?.directory}\` (the person's checkout: read only) · base branch \`main\``,
+        )
+        expect(seen[0]?.text).toContain(`source-2: \`${project.repositories[1]?.directory}\``)
         expect(one.repositories.map((entry) => entry.selected)).toEqual([false, true])
         expect(one.repositories[0]?.pullRequest).toBeUndefined()
         expect(one.repositories[1]?.pullRequest?.url).toContain("/acme/web/pull/")
@@ -2039,12 +2052,92 @@ describe("task PR watch integration", () => {
     }),
   )
 
+  for (const approval of ["at once", "by the person"] as const)
+    it.live(`a plan approved ${approval} gives worktrees only to the repositories it changes`, () =>
+      Effect.gen(function* () {
+        const folders: Array<ReadonlyArray<string>> = []
+        const harness = yield* setupHarness({
+          onPrompt: async (event, getTasks) => {
+            const board = getTasks().orchestration
+            const list = async () => folders.push((await fs.readdir(event.directory)).toSorted())
+            await list()
+            if (folders.length === 1) {
+              await Effect.runPromise(
+                board.submitPlan(event.sessionID, {
+                  plan: "The plan",
+                  mode: "split",
+                  subtasks: [{ id: "S1", title: "The page" }],
+                  repositories: ["source-2"],
+                }),
+              )
+              await list()
+              if (approval === "by the person") return
+            }
+            await fs.writeFile(path.join(event.directory, "source-2", "page.txt"), "v1\n")
+            await Effect.runPromise(board.updateSubtask(event.sessionID, { id: "S1", state: "implementing" }))
+            await Effect.runPromise(board.updateSubtask(event.sessionID, { id: "S1", state: "reviewing" }))
+            await Effect.runPromise(board.commitSubtask(event.sessionID, "S1"))
+            await Effect.runPromise(board.stage(event.sessionID, "qa"))
+            await Effect.runPromise(board.finish(event.sessionID, { status: "ready", report: "STATUS: READY" }))
+          },
+        })
+        const web = yield* Effect.promise(async () => {
+          const root = path.join(harness.tmp, "web")
+          await fs.mkdir(root, { recursive: true })
+          const repo = await gitRemote(root)
+          await ownHistory(repo.source)
+          return repo
+        })
+        // What the person has not committed in the repository the plan leaves alone.
+        yield* Effect.promise(() => fs.writeFile(path.join(harness.repo.source, "draft.txt"), "mine\n"))
+        yield* Effect.gen(function* () {
+          const tasks = yield* Task.Service
+          const registry = yield* RegisteredProject.Service
+          harness.bindTasks(tasks)
+          yield* tasks.configure({ autoApprovePlan: approval === "at once", autoPublish: true })
+          const project = yield* registry.create({
+            repositories: [{ directory: harness.repo.source }, { directory: web.source }],
+          })
+          const runner = yield* Effect.forkScoped(tasks.run)
+          const created = yield* tasks.create({ project: project.id, title: "Change the page" })
+          yield* tasks.start(created.id, { run: "orchestrated" })
+          const reached = (status: Task.Info["status"]) =>
+            Effect.promise(() =>
+              waitFor(async () => {
+                const current = await Effect.runPromise(tasks.get(created.id))
+                if (current.status === "failed") throw new Error(current.error)
+                return current.status === status ? current : undefined
+              }),
+            )
+          if (approval === "by the person") {
+            const waiting = yield* reached("awaiting_plan")
+            expect(waiting.repositories.map((entry) => entry.worktree)).toEqual([undefined, undefined])
+            yield* tasks.approve(created.id)
+          }
+          const done = yield* reached("done")
+          expect(folders).toEqual(approval === "at once" ? [[], ["source-2"]] : [[], [], ["source-2"]])
+          expect(done.repositories.map((entry) => [entry.selected, Boolean(entry.pullRequest)])).toEqual([
+            [false, false],
+            [true, true],
+          ])
+          expect(
+            yield* Effect.promise(() => gitOut(harness.repo.source, "branch", "--format=%(refname:short)")),
+          ).toBe("main")
+          expect(yield* Effect.promise(() => gitOut(harness.repo.source, "status", "--porcelain"))).toBe("?? draft.txt")
+          yield* Fiber.interrupt(runner)
+        }).pipe(Effect.provide(harness.layer))
+      }),
+    )
+
   it.live("failing checks in one of a task's pull requests are fixed in that repository alone", () =>
     Effect.gen(function* () {
       const prompts: Array<string> = []
       const harness = yield* setupHarness({
-        onPrompt: async (event) => {
+        onPrompt: async (event, getTasks) => {
           prompts.push(event.text)
+          if (prompts.length === 1)
+            for (const name of ["source", "source-2"])
+              await Effect.runPromise(getTasks().orchestration.checkout(event.sessionID, name))
           for (const name of prompts.length === 1 ? ["source", "source-2"] : ["source-2"])
             await fs.writeFile(path.join(event.directory, name, "change.txt"), `v${prompts.length}\n`)
           event.setAssistantText("Done")

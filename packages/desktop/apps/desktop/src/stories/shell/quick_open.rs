@@ -10,7 +10,7 @@ use crate::palette::Pal;
 use crate::stories::{Story, Trigger, replay, stage};
 use crate::switcher::{RemoteSeed, SWITCHER};
 
-const VARIANTS: &[(&str, usize)] = &[("Recent", 0), ("Searched", 1), ("Two servers", 2), ("Two servers, searched", 3)];
+const VARIANTS: &[(&str, usize)] = &[("Recent", 0), ("Searched", 1), ("Two servers", 2), ("Two servers, searched", 3), ("Registered projects", 4)];
 
 const QUERY: &str = "kiln";
 
@@ -26,8 +26,12 @@ fn init(s: &mut App) {
     crate::open_scene(s);
     s.finish_stream();
     let mut tx = Tx::default();
+    *s.project_state.registered = None;
+    if *s.fixture_run.variant == 4 {
+        super::project::register(s);
+    }
     s.open_quick_open(&mut tx);
-    if *s.fixture_run.variant >= 2 {
+    if matches!(*s.fixture_run.variant, 2 | 3) {
         crate::switcher::servers::stage_remotes(s, vec![devbox()]);
     }
     if *s.fixture_run.variant % 2 == 1 {

@@ -12618,6 +12618,17 @@ pub struct ExperimentalRegisteredProjectUpdateInput {
 /// Output of `Client::experimental_registered_project_update`.
 pub type ExperimentalRegisteredProjectUpdateOutput = RegisteredProjectInfo;
 
+/// Input of `Client::experimental_registered_project_folder`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalRegisteredProjectFolderInput {
+    pub registered_project_id: RegisteredProjectID,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct ExperimentalRegisteredProjectFolderOutput {
+    pub directory: AbsolutePath,
+}
+
 /// Input of `Client::experimental_registered_project_delete`.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ExperimentalRegisteredProjectDeleteInput {
@@ -14816,6 +14827,7 @@ pub struct VcsDiffInput {
     pub base: Option<String>,
     pub context: Option<i64>,
     pub untracked: Option<VcsUntracked>,
+    pub experimental_repositories: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]

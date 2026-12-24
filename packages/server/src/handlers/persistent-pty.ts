@@ -50,9 +50,7 @@ const configuredShell = (locations: LocationServiceMap.Interface, ref: Location.
     Effect.andThen(ShellSelect.Service.use((shell) => shell.resolve({ priority: "config" }))),
     Effect.provide(locations.get(ref)),
     Effect.catchCause((cause) =>
-      Cause.hasInterrupts(cause)
-        ? Effect.failCause(cause).pipe(Effect.orDie)
-        : Effect.succeed(undefined),
+      Cause.hasInterrupts(cause) ? Effect.failCause(cause).pipe(Effect.orDie) : Effect.succeed(undefined),
     ),
   )
 
@@ -167,9 +165,7 @@ export const PersistentPtyHandler = HttpApiBuilder.group(Api, "server.experiment
       .handle("wiki.version.restore", (ctx) => wiki.restore(ctx.params.projectID, ctx.params.versionID))
       .handle("wiki.proposal.list", (ctx) => wiki.proposals(ctx.params.projectID, ctx.query))
       .handle("wiki.proposal.accept", (ctx) => wiki.accept(ctx.params.projectID, ctx.params.proposalID))
-      .handle("wiki.proposal.reject", (ctx) =>
-        wiki.reject(ctx.params.projectID, ctx.params.proposalID, ctx.payload),
-      )
+      .handle("wiki.proposal.reject", (ctx) => wiki.reject(ctx.params.projectID, ctx.params.proposalID, ctx.payload))
       .handle("wiki.scan.get", (ctx) => wiki.scan(ctx.params.projectID))
       .handle("wiki.scan.start", (ctx) => wiki.startScan(ctx.params.projectID))
       .handle("registeredProject.list", () => registeredProject.list())
@@ -178,6 +174,7 @@ export const PersistentPtyHandler = HttpApiBuilder.group(Api, "server.experiment
       .handle("registeredProject.update", (ctx) =>
         registeredProject.update(ctx.params.registeredProjectID, ctx.payload),
       )
+      .handle("registeredProject.folder", (ctx) => registeredProject.folder(ctx.params.registeredProjectID))
       .handle("registeredProject.delete", (ctx) => registeredProject.remove(ctx.params.registeredProjectID))
       .handle("task.gitHost.list", () => task.gitHostList())
       .handle("task.gitHost.create", (ctx) => task.gitHostCreate(ctx.payload))

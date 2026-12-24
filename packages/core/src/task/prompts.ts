@@ -43,16 +43,15 @@ const since = (task: Pick<Task.Info, "repositories">) => {
 /** Every repository of the project, for a task that has several: the agents choose which ones it changes. */
 export const repositoriesText = (task: Pick<Task.Info, "repositories">) => {
   if (task.repositories.length <= 1) return ""
-  const started = task.repositories.every((entry) => entry.worktree)
   return [
     "## Repositories",
-    started
-      ? "The project has several repositories. Each one is a folder of the task's working directory, with its own git worktree, branch and instructions file; the working directory itself is not a git repository."
-      : "The project has several repositories, each with its own instructions file. Read them at these paths.",
+    "The project has several repositories, each with its own instructions file. Read any of them at its path below. A repository the task changes gets its own git worktree and branch, a folder of the task's working directory named after it; the working directory itself is not a git repository.",
     task.repositories
       .map((entry) =>
         [
-          started ? `- \`${entry.name}/\`` : `- ${entry.name}: \`${entry.directory}\``,
+          entry.worktree
+            ? `- \`${entry.name}/\` (the task's worktree, \`${entry.worktree}\`)`
+            : `- ${entry.name}: \`${entry.directory}\` (the person's checkout: read only)`,
           entry.base ? `base branch \`${entry.base}\`` : "",
           entry.branch ? `task's branch \`${entry.branch}\`` : "",
           entry.start ? `started at \`${short(entry.start)}\` (its \`<base>\`)` : "",
@@ -78,7 +77,9 @@ export const brief = ({ task, project, comments, attachments }: Context) =>
     taskText(task),
     repositoriesText(task),
     comments.length
-      ? ["## Comments", ...comments.map((comment) => `- (${AUTHOR[comment.author]}) ${commentText(comment)}`)].join("\n")
+      ? ["## Comments", ...comments.map((comment) => `- (${AUTHOR[comment.author]}) ${commentText(comment)}`)].join(
+          "\n",
+        )
       : "",
     attachments.length
       ? ["## Attachments", ...attachments.map((file) => `- ${file.name} (${file.mime})`)].join("\n") +
@@ -110,7 +111,7 @@ export const withoutWiki = (report: string) => report.split(`\n${FOR_WIKI}`)[0]!
 const ASK = `Nobody watches a board run while it works: never wait for the person, and never stop only to ask. A doubt you cannot resolve from the code, the task, its comments, the wiki or the documents the task points to: if you have the \`jev_ask\` tool, ask Jev, with 2 to 6 options and the one you recommend marked, and use its answer when it gives one. Otherwise decide yourself: take the option that best fits the task, the code and the project's documents, preferring the smallest, safest and easiest to reverse, and record it as an assumption (in the plan's **Assumptions**, or in your report) with the alternative you set aside. The person reviews the assumptions in the pull request.`
 
 /** How a role works when the task's project has several repositories; a task with one never lists them. */
-const REPOSITORIES = `When the task lists several repositories, each is a folder of your working directory. Run git and the project's commands inside the folder of the repository they are about (such as \`git -C <folder> status\`), follow that repository's own instructions file, start every path you write with its folder, and do what these instructions say of "the repository" for each repository involved, with its own \`<base>\`.`
+const REPOSITORIES = `When the task lists several repositories, each one it changes has a worktree: a folder of your working directory with the repository's name (\`board_task_get\` lists them as they are now). The others are the person's own checkouts: read them at the listed path and never change them, not even their branch. Run git and the project's commands inside the worktree of the repository they are about (such as \`git -C <folder> status\`), follow that repository's own instructions file, start every path you write with the repository's name, and do what these instructions say of "the repository" for each repository the task changes, with its own \`<base>\`.`
 
 /** Rules every board agent follows. */
 const COMMON = `Write your messages in the language of the task's title. Read the repository's instructions file (\`AGENTS.md\` or \`CLAUDE.md\`) and follow it.
@@ -180,7 +181,7 @@ Your last message, after every tool call, is the complete plan and nothing else:
 
 const IMPLEMENT_RULES = `- The plan is the reference solution and its technical decisions are made: do not investigate them again. Deviate only when it is wrong (it misses a requirement or does not work with the real code) or unsafe; then leave the affected part out, implement the rest if it is independent, and report the problem and the options you see. An alternative that only looks better is a suggestion for the report, not a deviation.
 - Stay in scope. Improvements outside it go to the report as suggestions, not to the code.
-- Change only the repositories the plan changes. If another one turns out to need a change, make it only when the plan cannot work without it, and report it as a deviation.
+- Change only the repositories the plan changes. If another one turns out to need a change, make it only when the plan cannot work without it: create its worktree with \`repository_checkout\` first, and report it as a deviation.
 - Test first. For each step write the test, run it and see it fail for the expected reason (not a syntax or setup error), then implement the behavior in general (never special-case the test's data) until it passes, then refactor with the tests green. Configuration, documentation, renames and purely visual changes are exempt; their related tests still pass. When the behavior already existed and you only add a test, say so.
 - Keep existing tests intact. If one looks wrong, report it instead of changing it.
 - Run only the tests that cover what changed, filtered by file, module or name (the plan's Verification commands), and the project's fast static checks: format, lint, types. Not the whole suite, coverage, a dependency audit or a full build.
@@ -326,7 +327,7 @@ The board, the person and Jev see the task only through your board tools, so cal
 
 The plan records product decisions under **Assumptions**: they are settled for this run, and the person reviews them in the pull request. Never stop the task to ask about them.
 
-With several repositories, every delegation names the ones its step works in, and "the starting commit", \`git status\` and \`git log\` below are read in each of them. The board commits and opens a pull request in each repository the task changed; the others are left alone.
+With several repositories, every delegation names the ones its step works in, and "the starting commit", \`git status\` and \`git log\` below are read in each of them. Approving the plan creates the worktree and the branch of each repository it changes, and of no other. The board commits and opens a pull request in each repository the task changed; the others are left alone.
 
 # Split mode: each subtask in plan order, one at a time
 
@@ -372,7 +373,7 @@ ${COMMON}`
 const startLine = (task: Task.Info) => {
   const [only, ...others] = task.repositories
   if (others.length > 0)
-    return `- Repositories: ${task.repositories.map((entry) => `\`${entry.name}/\``).join(", ")}, as listed above. Which ones the task changes is the planner's decision, from what the task asks.`
+    return `- Repositories: ${task.repositories.map((entry) => entry.name).join(", ")}, as listed above. Which ones the task changes is the planner's decision, from what the task asks; those get their worktrees when the plan is approved.`
   return `- Base branch: ${only?.base ?? "the branch this worktree started from"}${only?.start ? `, at commit \`${short(only.start)}\` (the \`<base>\` of the git commands)` : ""}${only?.branch ? `; the task's branch is \`${only.branch}\`, checked out in this worktree` : ""}.`
 }
 
@@ -433,6 +434,8 @@ export const DIRECT = `You are solving a board task directly, in the task's work
 
 Investigate the repository as needed, implement the change, and run the tests that cover it plus the project's fast static checks (format, lint, types). Do not commit, push or open a pull request: the board publishes.
 
+When the task lists several repositories, first find out which ones must change. Before the first change in each of those, create its worktree with \`repository_checkout\`; never create one for a repository you only read.
+
 ${COMMON}
 
 Your last message, after every tool call, is the report the person reads before publishing:
@@ -467,8 +470,7 @@ const UNTRUSTED_WARNING =
 
 const sanitizeAttr = (value: string) => value.replace(/["\r\n]/g, " ").trim()
 
-const escapeClosingTag = (text: string, tag: string) =>
-  text.replace(new RegExp(`</${tag}`, "gi"), `<\\/${tag}`)
+const escapeClosingTag = (text: string, tag: string) => text.replace(new RegExp(`</${tag}`, "gi"), `<\\/${tag}`)
 
 const boundReviewBody = (body: string) => {
   const escaped = escapeClosingTag(body, "untrusted-review")

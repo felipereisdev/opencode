@@ -7,6 +7,7 @@ import { ChildProcess } from "effect/process"
 import { type Node, makeGlobalNode } from "@opencode/util/effect/app-node"
 import type { LayerNode } from "@opencode/util/effect/layer-node"
 import { FSUtil } from "@opencode/util/fs-util"
+import { Global } from "@opencode/util/global"
 import { AppProcess } from "@opencode/util/process"
 import type { ProjectID } from "@opencode/schema/project-id"
 import type { Task } from "@opencode/schema/task"
@@ -24,9 +25,11 @@ import {
 import { Database } from "./database/database.js"
 import { GitHost } from "./git-host.js"
 import { Project } from "./project.js"
+import { ProjectFolder } from "./registered-project/folder.js"
 import { RegisteredProjectTable } from "./registered-project/sql.js"
 import { AbsolutePath } from "./schema.js"
 import { type StoredRepository, TaskTable } from "./task/sql.js"
+import { Slug } from "./util/slug.js"
 
 export { ID }
 export type { CreateInput, Info, Inspection, Models, ModelsInput, Repository, RepositoryInput, UpdateInput }
@@ -52,11 +55,18 @@ export interface Interface {
   readonly get: (id: ID) => Effect.Effect<Info, NotFoundError>
   /** The project that has this repository: the first registered one when several do. */
   readonly containing: (projectID: ProjectID) => Effect.Effect<Info | undefined>
+  /** The projects of several repositories that have this one, the first registered first. */
+  readonly spanning: (projectID: ProjectID) => Effect.Effect<ReadonlyArray<Info>>
   readonly create: (input: CreateInput) => Effect.Effect<Info, InvalidError>
   /** Tasks that have not started follow the project's repositories; those that have keep the ones they started with. */
   readonly update: (id: ID, input: UpdateInput) => Effect.Effect<Info, NotFoundError | InvalidError>
   /** Takes the project off the register. Its folders, Sessions and tasks stay. */
   readonly remove: (id: ID) => Effect.Effect<void, NotFoundError>
+  /**
+   * Creates the folder of a Session that must leave the registered checkouts alone. It starts empty: the agent adds a
+   * worktree of each repository its work changes.
+   */
+  readonly folder: (id: ID) => Effect.Effect<AbsolutePath, NotFoundError | InvalidError>
   /** What a folder offers to be registered: its branches, the suggested base and its git host repository. */
   readonly inspect: (directory: string) => Effect.Effect<Inspection, InvalidError>
 }
@@ -95,7 +105,8 @@ export const uniqueNames = (directories: ReadonlyArray<string>) =>
   }, [])
 
 const mergeModels = (current: Models, input: ModelsInput): Models => ({
-  orchestratorModel: input.orchestratorModel === null ? undefined : (input.orchestratorModel ?? current.orchestratorModel),
+  orchestratorModel:
+    input.orchestratorModel === null ? undefined : (input.orchestratorModel ?? current.orchestratorModel),
   planModel: input.planModel === null ? undefined : (input.planModel ?? current.planModel),
   implementModel: input.implementModel === null ? undefined : (input.implementModel ?? current.implementModel),
   reviewModel: input.reviewModel === null ? undefined : (input.reviewModel ?? current.reviewModel),
@@ -112,6 +123,7 @@ const layer = Layer.effect(
     const projects = yield* Project.Service
     const processes = yield* AppProcess.Service
     const gitHost = yield* GitHost.Service
+    const global = yield* Global.Service
     const writes = yield* Semaphore.make(1)
 
     const list = db
@@ -240,7 +252,12 @@ const layer = Layer.effect(
      */
     const syncTasks = Effect.fn("RegisteredProject.syncTasks")(function* (project: Info) {
       const rows = yield* db
-        .select({ id: TaskTable.id, status: TaskTable.status, repositories: TaskTable.repositories })
+        .select({
+          id: TaskTable.id,
+          status: TaskTable.status,
+          worktree: TaskTable.worktree,
+          repositories: TaskTable.repositories,
+        })
         .from(TaskTable)
         .where(
           or(
@@ -259,7 +276,9 @@ const layer = Layer.effect(
       const [first] = project.repositories
       for (const row of rows) {
         const started =
-          !["todo", "queued", "failed"].includes(row.status) || row.repositories.some((entry) => entry.worktree)
+          !["todo", "queued", "failed"].includes(row.status) ||
+          row.worktree !== null ||
+          row.repositories.some((entry) => entry.worktree)
         yield* db
           .update(TaskTable)
           .set({
@@ -342,19 +361,47 @@ const layer = Layer.effect(
       yield* db.delete(RegisteredProjectTable).where(eq(RegisteredProjectTable.id, id)).run().pipe(Effect.orDie)
     })
 
-    const containing = (projectID: ProjectID) =>
+    const folder = Effect.fn("RegisteredProject.folder")(function* (id: ID) {
+      const project = yield* get(id)
+      if (project.repositories.length < 2)
+        return yield* new InvalidError({
+          reason: `${project.name} has one repository: create a worktree of it instead`,
+        })
+      const parent = ProjectFolder.parent(global.data, id)
+      yield* fs.makeDirectory(parent, { recursive: true }).pipe(Effect.orDie)
+      const name = Slug.create()
+      const names = [name, ...Array.from({ length: 20 }, (_, index) => `${name}-${index + 2}`)]
+      for (const candidate of names) {
+        const directory = path.join(parent, candidate)
+        // Without `recursive` a folder that exists fails, so two Sessions never share one.
+        const created = yield* fs.makeDirectory(directory).pipe(
+          Effect.as(true),
+          Effect.catch((error) => Effect.map(fs.existsSafe(directory), (exists) => (exists ? false : error))),
+        )
+        if (created === true) return AbsolutePath.make(yield* fs.resolve(directory))
+        if (created) return yield* new InvalidError({ reason: `Could not create ${directory}: ${created.message}` })
+      }
+      return yield* new InvalidError({ reason: `Could not name a folder in ${parent}` })
+    })
+
+    const having = (projectID: ProjectID) =>
       Effect.map(list, (all) =>
         all
-          .toSorted((a, b) => a.time.created.epochMilliseconds - b.time.created.epochMilliseconds)
-          .find((project) => project.repositories.some((entry) => entry.projectID === projectID)),
+          .filter((project) => project.repositories.some((entry) => entry.projectID === projectID))
+          .toSorted((a, b) => a.time.created.epochMilliseconds - b.time.created.epochMilliseconds),
       )
 
-    return Service.of({ list, get, containing, create, update, remove, inspect })
+    const containing = (projectID: ProjectID) => Effect.map(having(projectID), (projects) => projects[0])
+
+    const spanning = (projectID: ProjectID) =>
+      Effect.map(having(projectID), (projects) => projects.filter((project) => project.repositories.length > 1))
+
+    return Service.of({ list, get, containing, spanning, create, update, remove, folder, inspect })
   }),
 )
 
 export const node: LayerNode.Provider<Service, never, typeof Node.tags.values.global> = makeGlobalNode({
   service: Service,
   layer,
-  deps: [Database.node, FSUtil.node, Project.node, AppProcess.node, GitHost.node],
+  deps: [Database.node, FSUtil.node, Project.node, AppProcess.node, GitHost.node, Global.node],
 })

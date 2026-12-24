@@ -5826,6 +5826,11 @@ declare module "opencode:plugin" {
         delete: (input: {
           registeredProjectID: string
         }) => Promise<void>
+        folder: (input: {
+          registeredProjectID: string
+        }) => Promise<{
+          directory: AbsolutePath
+        }>
         inspect: (input: {
           directory: string
         }) => Promise<RegisteredProjectInspection>
@@ -6787,6 +6792,7 @@ declare module "opencode:plugin" {
         base?: string
         context?: number
         untracked?: "files" | "folders"
+        "experimental.repositories"?: "all"
       }) => Promise<{
         location: LocationPublicRef
         data: FileDiffInfo[]

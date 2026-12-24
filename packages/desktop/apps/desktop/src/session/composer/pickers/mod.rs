@@ -251,12 +251,12 @@ impl PickerHost for App {
         true
     }
     fn picker_projects(&self) -> Vec<Item> {
-        self.used_projects().into_iter().map(|p| Item::new(p.id.clone(), p.name.clone()))
+        opencode_feature_projects::project_rows(self).into_iter().map(|p| Item::new(p.id, p.name))
             .chain(std::iter::once(Item::new(ADD_PROJECT_KEY, opencode_i18n::t!("session.new.project.add"))))
             .collect()
     }
     fn picker_project_current(&self) -> String {
-        self.draft_project().map_or_else(String::new, |p| p.id.clone())
+        self.draft_project().map_or_else(String::new, |p| opencode_feature_projects::leading_checkout(self, p).id.clone())
     }
     fn picker_choose_project(&mut self, key: &str, tx: &mut Tx) {
         if key == ADD_PROJECT_KEY {
