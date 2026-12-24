@@ -33,7 +33,7 @@ const ROW: TextStyle = TextStyle::new(13.0, 440.0).lh(16.0);
 /// A tab's title in the drawer (`tab-title`: 530, `text-base`).
 const TITLE: TextStyle = TextStyle::new(13.0, 530.0).lh(16.0);
 
-/// A place's name: Portuguese's "Automações" fits a quarter of a 320 pt window.
+/// A place's name: Portuguese's "Automações" fits a fifth of a 380 pt window.
 const PLACE: TextStyle = TextStyle::new(11.0, 500.0).lh(14.0);
 
 /// The least a finger hits reliably.
@@ -182,13 +182,13 @@ fn open_tabs<H: NarrowHost + 'static>(s: &H, p: &Pal) -> El {
     opencode_ui::scroller::scroller("narrow-tabs-scroll").hidden(col().w_full().shrink().min_h(0.0), tabs)
 }
 
-/// The app's places, the current one on the pressed wash: equal tiles, icon over label, or as
-/// wide as each needs, icon beside label, in a `low` window.
+/// The app's places, the current one on the pressed wash, icon over label: equal tiles, or, in a
+/// `low` window whose row they share with the actions, shorter ones as wide as each needs.
 fn places<H: NarrowHost + 'static>(s: &H, p: &Pal, low: bool) -> El {
     let current = s.routed_place().filter(|_| !s.settings_open());
     let tiles = Place::ALL.map(|place| {
         let on = current == Some(place);
-        let tile = if low { row().gap(6.0).px(6.0).h(TARGET) } else { col().gap(4.0).h(TILE_H).grow(1.0).flex_basis(0.0).min_w(0.0) };
+        let tile = if low { col().gap(2.0).px(6.0).h(TARGET) } else { col().gap(4.0).h(TILE_H).grow(1.0).flex_basis(0.0).min_w(0.0) };
         tile.key(place.key())
             .role("button")
             .label_static(place.label())

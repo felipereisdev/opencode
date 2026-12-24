@@ -2,7 +2,7 @@
 
 use serde_json::Value;
 
-use super::task::{TaskHost, string};
+use super::{TaskHost, string};
 
 /// The repository a project's issues are imported from: a saved git host and the path there.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -57,7 +57,7 @@ pub(super) fn parse_task_source(v: &Value) -> Option<TaskSource> {
 }
 
 /// Parses `Task.ProjectRepository`.
-pub(super) fn parse_project_repository(v: &Value) -> Option<ProjectRepository> {
+pub(in crate::model) fn parse_project_repository(v: &Value) -> Option<ProjectRepository> {
     Some(ProjectRepository { connection_id: string(v, "connectionID")?, project: string(v, "project")? })
 }
 

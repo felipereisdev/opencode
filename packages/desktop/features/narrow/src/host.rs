@@ -45,17 +45,19 @@ pub struct NarrowTab {
 pub enum Place {
     Home,
     Automations,
+    Projects,
     Board,
     Wiki,
 }
 
 impl Place {
-    pub const ALL: [Self; 4] = [Self::Home, Self::Automations, Self::Board, Self::Wiki];
+    pub const ALL: [Self; 5] = [Self::Home, Self::Automations, Self::Projects, Self::Board, Self::Wiki];
 
     pub fn label(self) -> &'static str {
         match self {
             Self::Home => t!("home.title"),
             Self::Automations => t!("automations.title"),
+            Self::Projects => t!("projects.title"),
             Self::Board => t!("board.title"),
             Self::Wiki => t!("wiki.title"),
         }
@@ -65,6 +67,7 @@ impl Place {
         match self {
             Self::Home => "narrow-place-home",
             Self::Automations => "narrow-place-automations",
+            Self::Projects => "narrow-place-projects",
             Self::Board => "narrow-place-board",
             Self::Wiki => "narrow-place-wiki",
         }

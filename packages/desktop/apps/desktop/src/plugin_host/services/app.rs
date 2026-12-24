@@ -58,6 +58,13 @@ pub(crate) fn current_route_info(app: &crate::App) -> spec::RouteInfo {
             directory: None,
             settings_page: None,
         },
+        crate::Route::Projects => spec::RouteInfo {
+            kind: "projects".to_owned(),
+            server: Some(crate::servers::runtime::active(app).as_str().to_owned()),
+            session_id: None,
+            directory: None,
+            settings_page: None,
+        },
         crate::Route::Wiki => spec::RouteInfo {
             kind: "wiki".to_owned(),
             server: Some(crate::servers::runtime::active(app).as_str().to_owned()),

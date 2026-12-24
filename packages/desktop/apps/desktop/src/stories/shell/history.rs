@@ -30,6 +30,7 @@ pub fn view(s: &App, p: &Pal) -> El {
             Route::Home => "Home".to_owned(),
             Route::Automations => "Automations".to_owned(),
             Route::Board => "Board".to_owned(),
+            Route::Projects => "Projects".to_owned(),
             Route::Wiki => "Wiki".to_owned(),
             Route::Draft(_) => "New session".to_owned(),
             Route::Session { id, .. } => s.session(id).map_or_else(|| id.clone(), |x| x.title.chars().take(18).collect()),

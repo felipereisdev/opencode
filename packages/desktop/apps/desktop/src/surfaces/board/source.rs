@@ -6,7 +6,7 @@ use std::sync::atomic::Ordering;
 
 use opencode_feature_settings::SettingsHost as _;
 use opencode_kit::client::{Server, TaskAction, TaskEndpoint};
-use opencode_kit::model::{BoardSettings, GitHostConnection, ModelRef, ProjectSettings, TaskAttachment, TaskComment, TaskInfo, TaskKind, TaskStatus, WikiSettings};
+use opencode_kit::model::{BoardSettings, GitHostConnection, ModelRef, TaskAttachment, TaskComment, TaskInfo, TaskKind, TaskStatus, WikiSettings};
 use opencode_kit::servers::ServerKey;
 use opencode_kit::wire_error::{WireError, WireKind};
 use rune::Tx;
@@ -59,9 +59,7 @@ pub enum BgResult {
     /// The open task's comments and attachments.
     Detail { id: String, res: Result<Lists, WireError> },
     /// Board settings, read or saved.
-    Settings { res: Result<BoardSettings, WireError> },
-    /// A project's role-model overrides, read or saved.
-    ProjectSettings { project: String, res: Result<ProjectSettings, WireError> },
+    Settings { res: Result<Box<BoardSettings>, WireError> },
     /// The wiki's settings, read or saved.
     WikiSettings { res: Result<WikiSettings, WireError> },
     /// Saved git host connections, read from the active server.
@@ -112,7 +110,7 @@ fn spawn(s: &App, name: &str, run: opencode_kit::async_task::BoxFuture<'static, 
 }
 
 /// The active server's handle: the board always shows the active server.
-pub(super) fn server(s: &App) -> Option<Server> {
+pub(in crate::surfaces) fn server(s: &App) -> Option<Server> {
     match &*s.source {
         crate::Source::Live { server, .. } => Some(server.clone()),
         _ => None,
@@ -145,7 +143,6 @@ pub fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
         changed |= load_settings(s, tx);
         changed |= load_wiki_settings(s, tx);
         changed |= load_git_hosts(s, tx);
-        changed |= super::projects::load(s, tx);
     }
     super::import::watch_search(s, tx);
     if *s.route != Route::Board || s.settings_open() {
@@ -206,7 +203,7 @@ fn load_settings(s: &mut App, tx: &mut Tx) -> bool {
         return false;
     }
     let Some(server) = server(s) else { return false };
-    if !spawn(s, "board-settings", Box::pin(async move { BgResult::Settings { res: server.board_settings().await } })) {
+    if !spawn(s, "board-settings", Box::pin(async move { BgResult::Settings { res: server.board_settings().await.map(Box::new) } })) {
         return false;
     }
     s.kernel.slots.get_mut(&BOARD_STATE).settings.loading = true;
@@ -230,32 +227,6 @@ fn load_wiki_settings(s: &mut App, tx: &mut Tx) -> bool {
     true
 }
 
-/// Reads project `id`'s role-model overrides.
-pub fn load_project_settings(s: &mut App, id: &str, tx: &mut Tx) {
-    let Some(server) = server(s) else { return };
-    let project = id.to_owned();
-    let started = spawn(s, "board-project-settings", Box::pin(async move {
-        let res = server.project_board_settings(&project).await;
-        BgResult::ProjectSettings { project, res }
-    }));
-    if started && let Some(scope) = s.kernel.slots.get_mut(&BOARD_STATE).settings.scope.as_mut().filter(|c| c.id == id) {
-        scope.loading = true;
-        scope.failed = false;
-    }
-    tx.instant();
-}
-
-/// Saves project `id`'s changed overrides (`Task.ProjectSettingsInput` fields; `null` inherits).
-pub fn save_project_settings(s: &mut App, id: &str, changes: Value, tx: &mut Tx) {
-    let Some(server) = server(s) else { return };
-    let project = id.to_owned();
-    spawn(s, "board-project-settings-save", Box::pin(async move {
-        let res = server.update_project_board_settings(&project, changes).await;
-        BgResult::ProjectSettings { project, res }
-    }));
-    tx.instant();
-}
-
 /// Turns Jev's curation of wiki proposals on or off.
 pub fn save_wiki_settings(s: &mut App, auto_curate: bool, tx: &mut Tx) {
     let Some(server) = server(s) else { return };
@@ -266,7 +237,7 @@ pub fn save_wiki_settings(s: &mut App, auto_curate: bool, tx: &mut Tx) {
 }
 
 /// Loads the active server's git host connections once a visit.
-fn load_git_hosts(s: &mut App, tx: &mut Tx) -> bool {
+pub(in crate::surfaces) fn load_git_hosts(s: &mut App, tx: &mut Tx) -> bool {
     if !matches!(s.kernel.slots.untracked(&BOARD_STATE).settings.git_hosts.load, git_hosts::Load::Idle) {
         return false;
     }
@@ -364,7 +335,7 @@ pub fn dispatch_git_hosts(s: &mut App, event: git_hosts::Event, tx: &mut Tx) {
 }
 
 /// Extracts the server's human-readable explanation for inline display without exposing tokens.
-pub(super) fn git_host_error_message(wire: &WireError) -> String {
+pub(in crate::surfaces) fn git_host_error_message(wire: &WireError) -> String {
     if let Some(msg) = wire.message() {
         return msg.to_owned();
     }
@@ -384,7 +355,6 @@ pub fn forget_settings(s: &mut App) {
     settings.wiki = None;
     settings.wiki_failed = false;
     settings.git_hosts = git_hosts::State::default();
-    settings.projects = super::projects::State::default();
 }
 
 fn apply(s: &mut App, msg: BgResult, tx: &mut Tx) -> bool {
@@ -440,7 +410,7 @@ fn apply(s: &mut App, msg: BgResult, tx: &mut Tx) -> bool {
                     if value.jev_key {
                         st.settings.key = rune::TextEdit::default();
                     }
-                    st.settings.value = Some(value);
+                    st.settings.value = Some(*value);
                 }
                 Err(wire) => {
                     // Keeps the last value read, so a refused key leaves the page as it was.
@@ -448,27 +418,6 @@ fn apply(s: &mut App, msg: BgResult, tx: &mut Tx) -> bool {
                         st.settings.value = Some(BoardSettings::default());
                     }
                     crate::status_toast::failed_wire(s, opencode_i18n::t!("board.settings.failed"), &wire);
-                }
-            }
-            tx.instant();
-            true
-        }
-        BgResult::ProjectSettings { project, res } => {
-            let st = s.kernel.slots.get_mut(&BOARD_STATE);
-            // A reply for a project no longer in scope is dropped.
-            let Some(scope) = st.settings.scope.as_mut().filter(|c| c.id == project) else { return false };
-            scope.loading = false;
-            match res {
-                Ok(value) => {
-                    scope.value = Some(value);
-                    scope.failed = false;
-                }
-                Err(wire) => {
-                    if scope.value.is_none() {
-                        scope.failed = true;
-                    } else {
-                        crate::status_toast::failed_wire(s, opencode_i18n::t!("board.settings.failed"), &wire);
-                    }
                 }
             }
             tx.instant();
@@ -506,7 +455,6 @@ fn apply(s: &mut App, msg: BgResult, tx: &mut Tx) -> bool {
             }
             let mapped = res.map_err(|w| git_host_error_message(&w));
             git_hosts::step(&mut s.kernel.slots.get_mut(&BOARD_STATE).settings.git_hosts, git_hosts::Event::Saved(mapped));
-            super::projects::forget(s);
             tx.instant();
             true
         }
@@ -526,7 +474,6 @@ fn apply(s: &mut App, msg: BgResult, tx: &mut Tx) -> bool {
                 &mut s.kernel.slots.get_mut(&BOARD_STATE).settings.git_hosts,
                 git_hosts::Event::Removed { id, res: mapped },
             );
-            super::projects::forget(s);
             tx.instant();
             true
         }
@@ -599,7 +546,17 @@ pub fn create(s: &mut App, draft: Draft, title: String, description: String, tx:
             Box::pin(async move {
                 // The description's files are attached before an agent writes from them.
                 let later = draft.describe && !draft.files.is_empty();
-                let task = server.create_task(&draft.directory, &title, &description, draft.kind, draft.model.as_ref(), draft.describe && !later).await?;
+                let task = server
+                    .create_task(
+                        draft.project.id.as_deref(),
+                        draft.project.directory(),
+                        &title,
+                        &description,
+                        draft.kind,
+                        draft.model.as_ref(),
+                        draft.describe && !later,
+                    )
+                    .await?;
                 let Some(task) = task else { return Ok(()) };
                 for file in &draft.files {
                     server.attach_blob(&task.id, &file.blob, &file.name, &file.mime).await?;
@@ -741,7 +698,7 @@ pub fn download(s: &mut App, blob: String, target: rune::FileHandle, tx: &mut Tx
 /// Saves the changed board settings (`Task.SettingsInput` fields).
 pub fn save_settings(s: &mut App, changes: Value, tx: &mut Tx) {
     let Some(server) = server(s) else { return };
-    if spawn(s, "board-settings-save", Box::pin(async move { BgResult::Settings { res: server.update_board_settings(changes).await } })) {
+    if spawn(s, "board-settings-save", Box::pin(async move { BgResult::Settings { res: server.update_board_settings(changes).await.map(Box::new) } })) {
         s.kernel.slots.get_mut(&BOARD_STATE).settings.saving = true;
     }
     tx.instant();

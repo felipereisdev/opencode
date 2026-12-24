@@ -141,6 +141,7 @@ fn narrow_view(s: &App, p: &Pal, draft: &Draft, win: [f32; 2], fields: NarrowFie
         .padding(compact::GUTTER)
         .gap(12.0)
         .child(fields.title.h(compact::TOUCH))
+        .children(repositories(p, draft))
         .child(fields.kind)
         .child(fields.notes)
         .child(fields.describe.min_h(compact::TOUCH).items_start())
@@ -187,20 +188,23 @@ fn label(p: &Pal, words: &str) -> El {
     text(words.to_owned()).font(LABEL).color(p.text)
 }
 
-/// The project the task goes to, over its directory.
-fn project(s: &App, p: &Pal, draft: &Draft) -> El {
-    col()
-        .gap(4.0)
-        .child(row().child(project_menu(s, p, draft)))
-        .child(text(draft.directory.clone()).font(HINT).color(p.faint).truncate())
+/// The repositories the agents get with the task, when the project has several.
+fn repositories(p: &Pal, draft: &Draft) -> Option<El> {
+    let names: Vec<&str> = draft.project.repositories.iter().map(|repository| repository.name.as_str()).collect();
+    (names.len() > 1).then(|| text(t!("board.form.repositories", names = names.join(", "))).font(HINT).color(p.muted).w_full().wrap())
 }
 
-/// The project the task goes to, as a menu of the open projects.
+/// The project the task goes to, over what the agents get with it: its folder, or its repositories.
+fn project(s: &App, p: &Pal, draft: &Draft) -> El {
+    let under = repositories(p, draft).unwrap_or_else(|| text(draft.project.directory().to_owned()).font(HINT).color(p.faint).truncate());
+    col().w_full().min_w(0.0).gap(4.0).child(row().child(project_menu(s, p, draft))).child(under)
+}
+
+/// The project the task goes to, as a menu of the registered ones.
 fn project_menu(s: &App, p: &Pal, draft: &Draft) -> El {
     let anchor = "board-new-project";
     let open = s.popup().open_at(anchor);
-    let current = s.projects.iter().find(|project| project.directory == draft.directory);
-    let name = current.map_or_else(|| draft.directory.clone(), |project| project.name.to_string());
+    let name = draft.project.name.clone();
     row()
         .key(anchor)
         .role("button")
@@ -218,13 +222,13 @@ fn project_menu(s: &App, p: &Pal, draft: &Draft) -> El {
         .press(p.pressed)
         .cursor(Cursor::Pointer)
         .menu_button(anchor, move |s: &mut App, tx: &mut Tx| {
-            let current = s.kernel.slots.get(&BOARD_STATE).draft.as_ref().map(|d| d.directory.clone()).unwrap_or_default();
-            let menu = s.used_projects().into_iter().fold(Menu::new(t!("board.form.project")).align(Align::Start).gap(4.0), |menu, project| {
-                menu.item(Item::new(project.directory.clone(), project.name.to_string()).checked(project.directory == current))
+            let current = s.kernel.slots.get(&BOARD_STATE).draft.as_ref().map(|d| d.project.key().to_owned()).unwrap_or_default();
+            let menu = crate::surfaces::projects::choices(s).into_iter().fold(Menu::new(t!("board.form.project")).align(Align::Start).gap(4.0), |menu, project| {
+                menu.item(Item::new(project.key().to_owned(), project.name.clone()).checked(project.key() == current))
             });
             popup::open(s, menu, anchor, tx, |s: &mut App, picked, tx| {
-                if let Some(directory) = picked {
-                    super::pick_project(s, directory.to_owned(), tx);
+                if let Some(key) = picked {
+                    super::pick_project(s, key, tx);
                 }
             });
         })

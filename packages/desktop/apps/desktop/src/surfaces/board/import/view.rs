@@ -15,6 +15,7 @@ use rune_theme_opencode::icons as ic;
 use crate::App;
 use crate::surfaces::board::BOARD_STATE;
 use crate::surfaces::compact;
+use crate::surfaces::projects::choices;
 
 use super::{Event, Failure, Import, Listed, More, Phase, Run, dispatch};
 
@@ -147,8 +148,9 @@ fn filters(s: &App, p: &Pal, import: &Import, narrow: bool) -> El {
         .cursor(Cursor::Pointer);
     let assigned = if narrow { assigned.min_h(compact::TOUCH) } else { assigned };
     let project = project_menu(s, p, import).h(height);
+    let repository = repository_menu(s, p, import).map(|menu| menu.h(height));
     let labels = (!import.labels.is_empty()).then(|| label_menu(s, p, import).h(height));
-    let choices = row().w_full().gap(8.0).center_y().flex_wrap().child(project).children(labels).child(assigned);
+    let choices = row().w_full().gap(8.0).center_y().flex_wrap().child(project).children(repository).children(labels).child(assigned);
     let choices = if narrow { choices.children(source_line(p, import).map(|line| line.w_full())) } else { choices };
     col().key("board-import-filters").w_full().gap(8.0).child(choices).child(search)
 }
@@ -179,18 +181,39 @@ fn menu_box(s: &App, p: &Pal, anchor: &'static str, label: &str, words: String) 
 
 fn project_menu(s: &App, p: &Pal, import: &Import) -> El {
     let anchor = "board-import-project";
-    let current = import.directory.clone();
-    let name = s.projects.iter().find(|project| project.directory == current).map_or_else(|| current.clone(), |project| project.name.to_string());
-    menu_box(s, p, anchor, t!("board.form.project"), name).menu_button(anchor, move |s: &mut App, tx: &mut Tx| {
-        let menu = s.used_projects().into_iter().fold(Menu::new(t!("board.form.project")).align(Align::Start).gap(4.0), |menu, project| {
-            menu.item(Item::new(project.directory.clone(), project.name.to_string()).checked(project.directory == current))
+    let current = import.project.key().to_owned();
+    menu_box(s, p, anchor, t!("board.form.project"), import.project.name.clone()).menu_button(anchor, move |s: &mut App, tx: &mut Tx| {
+        let menu = choices(s).into_iter().fold(Menu::new(t!("board.form.project")).align(Align::Start).gap(4.0), |menu, project| {
+            menu.item(Item::new(project.key().to_owned(), project.name.clone()).checked(project.key() == current))
         });
         popup::open(s, menu, anchor, tx, |s: &mut App, picked, tx| {
-            if let Some(directory) = picked {
-                dispatch(s, Event::PickProject(directory.to_owned()), tx);
+            let project = picked.and_then(|key| choices(s).into_iter().find(|project| project.key() == key));
+            if let Some(project) = project {
+                dispatch(s, Event::PickProject(project), tx);
             }
         });
     })
+}
+
+/// The repository whose issues show, when the project has several.
+fn repository_menu(s: &App, p: &Pal, import: &Import) -> Option<El> {
+    let repositories = import.project.repositories.clone();
+    if repositories.len() < 2 {
+        return None;
+    }
+    let anchor = "board-import-from";
+    let current = import.directory.clone();
+    let name = repositories.iter().find(|repository| repository.directory == current).map_or_else(String::new, |repository| repository.name.clone());
+    Some(menu_box(s, p, anchor, t!("board.import.repository"), name).menu_button(anchor, move |s: &mut App, tx: &mut Tx| {
+        let menu = repositories.iter().fold(Menu::new(t!("board.import.repository")).align(Align::Start).gap(4.0), |menu, repository| {
+            menu.item(Item::new(repository.directory.clone(), repository.name.clone()).checked(repository.directory == current))
+        });
+        popup::open(s, menu, anchor, tx, |s: &mut App, picked, tx| {
+            if let Some(directory) = picked {
+                dispatch(s, Event::PickRepository(directory.to_owned()), tx);
+            }
+        });
+    }))
 }
 
 fn label_menu(s: &App, p: &Pal, import: &Import) -> El {

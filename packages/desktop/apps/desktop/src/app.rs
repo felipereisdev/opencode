@@ -480,7 +480,7 @@ impl App {
                 let on_sidecar = match &*self.route {
                     Route::Session { server, .. } => server.is_sidecar(),
                     Route::Draft(id) => self.tabs.iter().any(|t| t.is_draft() && t.id == *id && t.server.is_sidecar()),
-                    Route::Home | Route::Automations | Route::Board | Route::Wiki => false,
+                    Route::Home | Route::Automations | Route::Board | Route::Projects | Route::Wiki => false,
                 };
                 if on_sidecar {
                     *self.route = Route::Home;
@@ -753,7 +753,7 @@ impl App {
             match &*self.route {
                 Route::Session { id, .. } => self.session(id).map(|s| start_location::Here::Page(s.directory.clone())),
                 Route::Draft(_) => Some(start_location::Here::Page(self.draft_dir().to_owned())),
-                Route::Home | Route::Automations | Route::Board | Route::Wiki => None,
+                Route::Home | Route::Automations | Route::Board | Route::Projects | Route::Wiki => None,
             }
         };
         let here = here.filter(|h| !opencode_kit::path::is_scratch(h.as_str()));

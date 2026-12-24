@@ -98,6 +98,10 @@ pub struct ProjectsState {
     pub used: Tracked<Vec<String>>,
     /// Projects closed from this client until used again (`server.closedProjectIDs`, `opencode#69108`).
     pub closed: Tracked<Vec<String>>,
+    /// The checkouts of the projects registered on the server, by project ID: what every project
+    /// menu offers. `None` until they are read, and on a server that registers none, whose menus
+    /// offer the projects this client used.
+    pub registered: Tracked<Option<Vec<String>>>,
     state: Tracked<ProjectsInner>,
 }
 
@@ -133,11 +137,12 @@ impl ProjectsState {
         Tracked::untracked(&self.state)
     }
 
-    /// Untracked hash of the fields read by [`home::sync`] (`used`), so Home's sync stamp does
+    /// Untracked hash of the fields read by [`home::sync`] (`used`, `registered`), so Home's sync stamp does
     /// not churn when per-server swaps restore identical values.
     pub fn home_sync_stamp(&self) -> u64 {
         let mut h = DefaultHasher::new();
         Tracked::untracked(&self.used).hash(&mut h);
+        Tracked::untracked(&self.registered).hash(&mut h);
         h.finish()
     }
 }
@@ -246,6 +251,14 @@ pub fn is_project_closed(host: &dyn ProjectsHost, id: &str) -> bool {
     !id.is_empty() && host.project_state().closed.iter().any(|c| c == id)
 }
 
+/// Brings projects `ids` back to this client's lists, for when they are registered again.
+pub fn reopen_projects(host: &mut dyn ProjectsHost, ids: &[String]) {
+    if Tracked::untracked(&host.project_state().closed).iter().any(|id| ids.contains(id)) {
+        host.project_state_mut().closed.retain(|id| !ids.contains(id));
+        save_used_projects(host);
+    }
+}
+
 /// All projects on the server, most recently active first, one per directory
 /// (`projects.unique()` in `packages/app/src/runtime/server/runtime.tsx`).
 pub fn unique_projects(host: &dyn ProjectsHost) -> Vec<&Project> {
@@ -258,10 +271,18 @@ pub fn unique_projects(host: &dyn ProjectsHost) -> Vec<&Project> {
         .collect()
 }
 
-/// Projects this client has used, in the server's order (most recently active first), one per
-/// directory: using any project of a folder lists that folder's current one
-/// (`projects.used()` in `runtime/server/runtime.tsx`).
+/// The projects every menu offers, most recently active first, one per directory: the checkouts of
+/// the server's registered projects that this client has not closed, or, on a server without a
+/// registry, the ones it has used.
 pub fn used_projects(host: &dyn ProjectsHost) -> Vec<&Project> {
+    let st = host.project_state();
+    let Some(registered) = &*st.registered else { return visited_projects(host) };
+    unique_projects(host).into_iter().filter(|p| registered.contains(&p.id) && !st.closed.contains(&p.id)).collect()
+}
+
+/// Projects this client has used, in the server's order: using any project of a folder lists that
+/// folder's current one (`projects.used()` in `runtime/server/runtime.tsx`).
+pub fn visited_projects(host: &dyn ProjectsHost) -> Vec<&Project> {
     let projects = host.projects();
     let used_dirs: HashSet<String> = host
         .project_state()
@@ -280,7 +301,11 @@ pub fn used_projects(host: &dyn ProjectsHost) -> Vec<&Project> {
 /// whatever the server's activity order says since.
 pub fn last_used_project(host: &dyn ProjectsHost) -> Option<&Project> {
     let projects = host.projects();
-    host.project_state().used.iter().find_map(|id| projects.iter().find(|p| &p.id == id))
+    let st = host.project_state();
+    st.used
+        .iter()
+        .filter(|id| st.registered.as_ref().is_none_or(|registered| registered.contains(id)))
+        .find_map(|id| projects.iter().find(|p| &p.id == id))
 }
 
 /// Server projects this client hasn't added or has hidden from its used list.

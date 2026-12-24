@@ -428,7 +428,7 @@ impl ComposerHost for App {
         };
         let draft = match route {
             Route::Session { id, .. } | Route::Draft(id) => Some(id.as_str()),
-            Route::Home | Route::Automations | Route::Board | Route::Wiki => None,
+            Route::Home | Route::Automations | Route::Board | Route::Projects | Route::Wiki => None,
         };
         attach_queue(self)
             .upload_cards_for(server, draft)

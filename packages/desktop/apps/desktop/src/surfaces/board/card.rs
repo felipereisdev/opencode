@@ -3,7 +3,7 @@
 
 use opencode_i18n::t;
 use opencode_kit::client::TaskAction;
-use opencode_kit::model::{SubtaskState, TASK_STAGES, TaskDescribe, TaskInfo, TaskPullRequestState, TaskRun, TaskStage, TaskStageState, TaskStatus};
+use opencode_kit::model::{SubtaskState, TASK_STAGES, TaskDescribe, TaskInfo, TaskPullRequestState, TaskRepository, TaskRun, TaskStage, TaskStageState, TaskStatus};
 use opencode_ui::palette::{Pal, kit};
 use opencode_ui::popup::{self, Item, Menu, MenuButton as _, PopupHost as _};
 use opencode_ui::widgets::button;
@@ -58,27 +58,17 @@ fn bar_ink(p: &Pal, state: TaskStageState, waiting: bool) -> Color {
     }
 }
 
-pub(super) fn pull_reference(task: &TaskInfo) -> Option<String> {
-    let number = task.pull_number?;
-    Some(if task.pull_host.is_gitlab() { format!("!{number}") } else { format!("#{number}") })
-}
-
-pub(super) fn open_pr_label(task: &TaskInfo) -> &'static str {
-    if task.pull_host.is_gitlab() { t!("board.action.openMr") } else { t!("board.action.openPr") }
-}
-
-fn published_draft_label(task: &TaskInfo) -> &'static str {
-    if task.pull_host.is_gitlab() { t!("board.stage.publishedDraftMr") } else { t!("board.stage.publishedDraft") }
-}
-
-/// Label and ink for a finished task, reflecting watched pull request state when present.
+/// Label and ink for a finished task, reflecting its watched pull requests when present.
 fn done_trail(p: &Pal, task: &TaskInfo) -> (&'static str, Color) {
-    match task.pull_state {
+    // With one still open, a draft among several is not what the task waits on.
+    let draft = task.pulls().next().is_some() && task.pulls().all(|pull| pull.draft);
+    match super::pr::overall(task) {
         Some(TaskPullRequestState::Closed) => (t!("board.pr.closed"), p.danger),
         Some(TaskPullRequestState::Merged) => (t!("board.pr.merged"), p.success),
-        Some(TaskPullRequestState::Open) if task.pull_draft => (t!("board.pr.openDraft"), p.muted),
+        Some(TaskPullRequestState::Open) if draft => (t!("board.pr.openDraft"), p.muted),
         Some(TaskPullRequestState::Open) => (t!("board.pr.open"), p.accent),
-        None if task.pull_draft => (published_draft_label(task), p.success),
+        None if draft && task.pulls().all(|pull| pull.host.is_gitlab()) => (t!("board.stage.publishedDraftMr"), p.success),
+        None if draft => (t!("board.stage.publishedDraft"), p.success),
         None => (t!("board.stage.published"), p.success),
     }
 }
@@ -255,7 +245,7 @@ fn counts(p: &Pal, task: &TaskInfo) -> impl Iterator<Item = El> {
         })
 }
 
-/// `lines` with the task's error, its pull request or branch, and the agent writing its description.
+/// `lines` with the task's error, each repository's pull request or branch, and the agent writing its description.
 fn facts(p: &Pal, task: &TaskInfo, mut lines: El) -> El {
     match (task.status, &task.error) {
         (TaskStatus::Failed, Some(error)) => lines = lines.child(text(error).font(ERROR).color(p.danger).w_full().wrap().max_lines(3)),
@@ -265,10 +255,11 @@ fn facts(p: &Pal, task: &TaskInfo, mut lines: El) -> El {
         }
         _ => {}
     }
-    let reference = pull_reference(task).or_else(|| task.branch.clone());
-    if let Some(reference) = reference {
-        lines = lines.child(text(reference).font(MONO).color(p.muted).w_full().truncate());
-    }
+    lines = match task.repositories.as_slice() {
+        [] => lines,
+        [only] => lines.children(super::pr::reference(only).map(|words| text(words).font(MONO).color(p.muted).w_full().truncate())),
+        several => several_repositories(p, several, lines),
+    };
     if let Some(source) = &task.source {
         let words = format!("{} · {}#{}", t!("board.source.issue"), source.project, source.number);
         lines = lines.child(text(words).font(ERROR).color(p.muted).w_full().truncate());
@@ -286,6 +277,29 @@ fn facts(p: &Pal, task: &TaskInfo, mut lines: El) -> El {
         );
     }
     lines
+}
+
+/// What a task of several repositories is doing in each it changes; before it has a branch in any,
+/// the ones it can choose from.
+fn several_repositories(p: &Pal, repositories: &[TaskRepository], lines: El) -> El {
+    let working: Vec<(&str, String)> = repositories
+        .iter()
+        .filter(|repository| repository.selected != Some(false))
+        .filter_map(|repository| super::pr::reference(repository).map(|words| (repository.name.as_str(), words)))
+        .collect();
+    if working.is_empty() {
+        let names: Vec<&str> = repositories.iter().filter(|r| r.selected != Some(false)).map(|r| r.name.as_str()).collect();
+        return lines.child(text(names.join(", ")).font(ERROR).color(p.muted).w_full().truncate());
+    }
+    let rows = working.into_iter().map(|(name, words)| {
+        row()
+            .w_full()
+            .gap(6.0)
+            .center_y()
+            .child(text(name.to_owned()).font(ERROR).color(p.text).truncate().max_w(110.0))
+            .child(text(words).font(MONO).color(p.muted).truncate().grow(1.0).shrink().min_w(0.0))
+    });
+    lines.child(col().w_full().gap(2.0).children(rows))
 }
 
 /// The narrow board's card. Its words open the task's page; its action sits in a strip of its own
@@ -327,10 +341,9 @@ pub fn compact(s: &App, p: &Pal, task: &TaskInfo, waiting_for: Option<&TaskInfo>
             _ => control.grow(1.0).center(),
         }
     });
-    let open_label = open_pr_label(task);
-    let pr = task.pull_request.clone().map(|url| {
-        let open = move |_: &mut App, tx: &mut Tx| super::open_pr(&url, tx);
+    let pr = super::pr::Links::of(task).map(|links| {
         let key = format!("board-pr-{id}");
+        let (open_label, open) = (links.label(), links.opener(key.clone()));
         if action.is_some() {
             return compact::icon_button(p, &key, &ic::ARROW_UP_RIGHT, open_label, open);
         }
@@ -394,16 +407,17 @@ pub fn view(s: &App, p: &Pal, task: &TaskInfo, waiting_for: Option<&TaskInfo>, p
     }
     actions = actions.child(spacer());
     actions = actions.children(counts(p, task));
-    if let Some(url) = task.pull_request.clone() {
-        let open_label = open_pr_label(task);
+    if let Some(links) = super::pr::Links::of(task) {
+        let key = format!("board-pr-{id}");
+        let open_label = links.label();
         actions = actions.child(
             IconButton::new(&ic::ARROW_UP_RIGHT)
                 .variant(IconButtonVariant::GhostMuted)
                 .control_size(ControlSize::Small)
                 .label(open_label)
-                .on_press(move |_: &mut App, tx: &mut Tx| super::open_pr(&url, tx))
+                .on_press(links.opener(key.clone()))
                 .build(k)
-                .key(format!("board-pr-{id}"))
+                .key(key)
                 .help(open_label)
                 .cursor(Cursor::Pointer),
         );

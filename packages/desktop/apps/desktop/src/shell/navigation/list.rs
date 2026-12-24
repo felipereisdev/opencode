@@ -269,6 +269,7 @@ pub fn view(s: &App, p: &Pal) -> El {
     // session switches while which one is active stays unchanged.
     let auto_active = *s.route == Route::Automations && !s.settings_open();
     let board_active = *s.route == Route::Board && !s.settings_open();
+    let projects_active = *s.route == Route::Projects && !s.settings_open();
     let wiki_active = *s.route == Route::Wiki && !s.settings_open();
     let settings_active = s.settings_open();
     let actions_ver = (
@@ -277,12 +278,14 @@ pub fn view(s: &App, p: &Pal) -> El {
         settings_active,
         auto_active,
         board_active,
+        projects_active,
         wiki_active,
     );
     let actions = rune::memo("nav-sessions-actions", actions_ver, || {
         let new_btn = action_btn(p, "nav-new", &ic::EDIT, t!("command.session.new"), false);
         let search = action_btn(p, "nav-search", &ic::MAGNIFYING_GLASS, t!("command.session.search"), false);
         let automations = action_btn(p, "nav-automations", &crate::automations::CLOCK, t!("automations.title"), auto_active);
+        let projects = action_btn(p, "nav-projects", &crate::surfaces::projects::PROJECTS, t!("projects.title"), projects_active);
         let board = action_btn(p, "nav-board", &crate::board::BOARD, t!("board.title"), board_active);
         let wiki = action_btn(p, "nav-wiki", &crate::wiki::WIKI, t!("wiki.title"), wiki_active);
         let settings = action_btn(p, "nav-settings", &ic::SETTINGS_GEAR, t!("sidebar.settings"), settings_active);
@@ -292,6 +295,7 @@ pub fn view(s: &App, p: &Pal) -> El {
             .child(new_btn.on_press(|s: &mut App, tx: &mut Tx| s.new_session(tx)))
             .child(search.on_press(App::open_session_search))
             .child(automations.on_press(|s: &mut App, tx: &mut Tx| crate::automations::toggle(s, tx)))
+            .child(projects.on_press(|s: &mut App, tx: &mut Tx| crate::surfaces::projects::toggle(s, tx)))
             .child(board.on_press(|s: &mut App, tx: &mut Tx| crate::board::toggle(s, tx)))
             .child(wiki.on_press(|s: &mut App, tx: &mut Tx| crate::wiki::toggle(s, tx)))
             .child(settings.on_press(App::toggle_settings))

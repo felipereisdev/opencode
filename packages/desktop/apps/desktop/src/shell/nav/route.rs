@@ -51,6 +51,8 @@ pub enum Route {
     Automations,
     /// Task board (the fork's `/api/experimental/task`).
     Board,
+    /// The projects registered on the server (the fork's `/api/experimental/registered-project`).
+    Projects,
     /// Project wiki (the fork's `/api/experimental/wiki`).
     Wiki,
     /// Session `id` on `server`. The window works against `server` while it shows it
@@ -80,7 +82,7 @@ impl Route {
     pub fn server(&self) -> Option<&ServerKey> {
         match self {
             Route::Session { server, .. } => Some(server),
-            Route::Home | Route::Automations | Route::Board | Route::Wiki | Route::Draft(_) => None,
+            Route::Home | Route::Automations | Route::Board | Route::Projects | Route::Wiki | Route::Draft(_) => None,
         }
     }
 }

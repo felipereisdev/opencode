@@ -123,6 +123,7 @@ pub struct Half {
     pub(super) request_reads: Tracked<crate::session_status::RequestReads>,
     pub(super) used: Tracked<Vec<String>>,
     pub(super) closed: Tracked<Vec<String>>,
+    pub(super) registered: Tracked<Option<Vec<String>>>,
     /// The server's models, providers and agents (the pickers' catalog).
     pub(super) pickers: Tracked<crate::pickers::PickerCatalog>,
     /// Its folders' git branches (the inbox's, the new-session page's).
@@ -133,8 +134,8 @@ pub struct Half {
 
 impl Half {
     /// Trades places with the window's fields: no copies and zero `Tracked` version bumps across
-    /// all ten whole-cell fields (`source`, `media`, `inbox`, `pages`, `opening`, `store`,
-    /// `request_reads`, `used`, `pickers`, `branches`) plus untracked `jobs`.
+    /// all its whole-cell fields (`source`, `media`, `inbox`, `pages`, `opening`, `store`,
+    /// `request_reads`, `used`, `registered`, `pickers`, `branches`) plus untracked `jobs`.
     pub(super) fn swap(&mut self, s: &mut App) {
         swap_tracked(&mut self.source, &mut s.source);
         swap_tracked(&mut self.media, &mut s.composer_ext.attach.store);
@@ -151,6 +152,7 @@ impl Half {
         swap_tracked(&mut self.request_reads, &mut s.request_reads);
         swap_tracked(&mut self.used, &mut s.project_state.used);
         swap_tracked(&mut self.closed, &mut s.project_state.closed);
+        swap_tracked(&mut self.registered, &mut s.project_state.registered);
         swap_tracked(&mut self.branches, &mut s.sidebar_inbox.branches);
         swap_tracked(&mut self.pickers, &mut s.composer_ext.pickers.catalog);
         s.kernel.slots.swap_tracked(&crate::new_worktree::NEW_WORKTREE, &mut self.new_worktree);
@@ -601,7 +603,7 @@ impl Checkout {
             (
                 key,
                 &meta.base,
-                Tracked::untracked(&half.used),
+                (Tracked::untracked(&half.used), Tracked::untracked(&half.registered)),
                 Tracked::version(&half.new_worktree),
                 Tracked::untracked(&half.store).home_data_stamp(),
             )

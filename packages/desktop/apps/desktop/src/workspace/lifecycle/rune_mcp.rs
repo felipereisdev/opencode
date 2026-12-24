@@ -338,7 +338,7 @@ impl RuneMcpHost for App {
 
     fn route(&self) -> McpRoute<'_> {
         match &*self.route {
-            Route::Home | Route::Automations | Route::Board | Route::Wiki => McpRoute::Home,
+            Route::Home | Route::Automations | Route::Board | Route::Projects | Route::Wiki => McpRoute::Home,
             Route::Draft(id) => McpRoute::Draft(id.as_str()),
             Route::Session { server, id } => McpRoute::Session { server, id: id.as_str() },
         }

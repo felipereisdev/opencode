@@ -463,7 +463,7 @@ impl SwitcherHost for App {
         (
             palette_command_stamp(self),
             Tracked::version(&self.project_state.used),
-            Tracked::version(&self.project_state.closed),
+            (Tracked::version(&self.project_state.closed), Tracked::version(&self.project_state.registered)),
             ft_rev,
             slot_ver(self, &crate::settings::SETTINGS_PAGES),
             Tracked::version(&self.fixture_run.fixture),

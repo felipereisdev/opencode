@@ -26,6 +26,8 @@ pub mod pty;
 pub mod quote;
 pub mod servers;
 mod session_ops;
+#[path = "client/registered_projects.rs"]
+pub mod registered_projects;
 // The wiki's `Server` methods; declared here so `client.rs` stays within its line budget.
 #[path = "client/wiki.rs"]
 mod wiki_client;
