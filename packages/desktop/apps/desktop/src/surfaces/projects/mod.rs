@@ -17,7 +17,7 @@ use std::cell::Cell;
 
 use opencode_feature_projects::{ProjectsHost, remote_picker};
 use opencode_kernel::{AppOverlays, CommandEntry, Feature, KernelBuilder, OverlayRegistration, Slot};
-use opencode_kit::model::{RegisteredProject, RegisteredRepository, TaskInfo};
+use opencode_kit::model::{ProjectRepository, RegisteredProject, RegisteredRepository, TaskInfo};
 use opencode_kit::servers::ServerKey;
 use rune::{Icon, Tx};
 
@@ -107,11 +107,13 @@ pub struct Choice {
     pub id: Option<String>,
     pub name: String,
     pub repositories: Vec<RegisteredRepository>,
+    /// The Jira project linked to it.
+    pub tracker: Option<ProjectRepository>,
 }
 
 impl Choice {
     fn registered(project: &RegisteredProject) -> Self {
-        Self { id: Some(project.id.clone()), name: project.name.clone(), repositories: project.repositories.clone() }
+        Self { id: Some(project.id.clone()), name: project.name.clone(), repositories: project.repositories.clone(), tracker: project.tracker.clone() }
     }
 
     /// What names it in a menu.
@@ -143,6 +145,7 @@ pub fn choices(s: &App) -> Vec<Choice> {
                 name: opencode_feature_projects::folder_name(&project.directory),
                 ..RegisteredRepository::default()
             }],
+            tracker: None,
         })
         .collect()
 }

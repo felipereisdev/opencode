@@ -2661,6 +2661,7 @@ export type ExperimentalRegisteredProjectCreateInput = {
   readonly name?: string | undefined
   readonly description?: string | undefined
   readonly repositories: ReadonlyArray<RegisteredProject.RepositoryInput>
+  readonly tracker?: Task.ProjectTracker | undefined
 }
 export type ExperimentalRegisteredProjectCreateOutput = RegisteredProject.Info
 export type ExperimentalRegisteredProjectCreateOperation<E = never> = (
@@ -2678,6 +2679,7 @@ export type ExperimentalRegisteredProjectUpdateInput = {
   readonly name?: string | undefined
   readonly description?: string | undefined
   readonly repositories?: ReadonlyArray<RegisteredProject.RepositoryInput> | undefined
+  readonly tracker?: Task.ProjectTracker | null | undefined
   readonly models?: RegisteredProject.ModelsInput | undefined
 }
 export type ExperimentalRegisteredProjectUpdateOutput = RegisteredProject.Info
@@ -2844,9 +2846,10 @@ export type ExperimentalTaskGitHostListOutput = ReadonlyArray<Task.GitHostConnec
 export type ExperimentalTaskGitHostListOperation<E = never> = () => Effect.Effect<ExperimentalTaskGitHostListOutput, E>
 
 export type ExperimentalTaskGitHostCreateInput = {
-  readonly provider: Task.Host
+  readonly provider: Task.IssueHost
   readonly name: string
   readonly url: string
+  readonly email?: string | undefined
   readonly token: string
 }
 export type ExperimentalTaskGitHostCreateOutput = Task.GitHostConnection
@@ -2876,6 +2879,7 @@ export type ExperimentalTaskIssueListInput = {
   readonly search?: string | undefined
   readonly label?: string | undefined
   readonly assigned?: "true" | "false" | undefined
+  readonly tracker?: "true" | "false" | undefined
   readonly page?: number | undefined
 }
 export type ExperimentalTaskIssueListOutput = Task.IssuePage
@@ -2886,6 +2890,7 @@ export type ExperimentalTaskIssueListOperation<E = never> = (
 export type ExperimentalTaskIssueImportInput = {
   readonly project?: RegisteredProject.ID | undefined
   readonly directory: string
+  readonly tracker?: boolean | undefined
   readonly number: number
 }
 export type ExperimentalTaskIssueImportOutput = Task.Info

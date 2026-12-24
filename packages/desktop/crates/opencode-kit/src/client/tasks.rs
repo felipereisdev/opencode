@@ -194,9 +194,10 @@ impl Server {
     }
 
     /// `GET /api/experimental/board/issue` (`experimental.task.issue.list`): a page, from 1, of the open
-    /// issues of the repository at `directory`, one of the registered `project`'s.
+    /// issues of the repository at `directory`, one of the registered `project`'s, or of the project's
+    /// Jira project when `tracker`.
     #[allow(clippy::too_many_arguments)]
-    pub async fn task_issues(&self, project: Option<&str>, directory: &str, search: &str, label: Option<&str>, assigned: bool, page: u32) -> Result<TaskIssuePage, WireError> {
+    pub async fn task_issues(&self, project: Option<&str>, directory: &str, tracker: bool, search: &str, label: Option<&str>, assigned: bool, page: u32) -> Result<TaskIssuePage, WireError> {
         let mut path = format!("/api/experimental/board/issue?directory={}&page={page}", encode_component(directory));
         if let Some(project) = project {
             path.push_str("&project=");
@@ -213,14 +214,20 @@ impl Server {
         if assigned {
             path.push_str("&assigned=true");
         }
+        if tracker {
+            path.push_str("&tracker=true");
+        }
         let value = self.get_json(&path, None, std::time::Duration::from_secs(45)).await?.0;
         model::parse_task_issues(&value).ok_or_else(|| WireError::new("GET", "/api/experimental/board/issue", WireKind::Shape("missing issues".into())))
     }
 
     /// `POST /api/experimental/board/issue/import` (`experimental.task.issue.import`): a task from issue
-    /// `number` of the repository at `directory`, with its comments and files; the server downloads them first, which can take minutes.
-    pub async fn import_task_issue(&self, project: Option<&str>, directory: &str, number: u64) -> Result<Option<TaskInfo>, WireError> {
+    /// `number` of the repository at `directory`, or of the Jira project when `tracker`, with its comments and files; the server downloads them first, which can take minutes.
+    pub async fn import_task_issue(&self, project: Option<&str>, directory: &str, tracker: bool, number: u64) -> Result<Option<TaskInfo>, WireError> {
         let mut body = json!({ "directory": directory, "number": number });
+        if tracker {
+            body["tracker"] = Value::from(true);
+        }
         if let Some(project) = project {
             body["project"] = Value::from(project);
         }
@@ -268,9 +275,12 @@ impl Server {
     }
 
     /// `POST /api/experimental/board/git-host` (`experimental.task.gitHost.create`): tests the token
-    /// against the GitHub or GitLab host before saving.
-    pub async fn create_git_host_connection(&self, provider: TaskHost, name: &str, url: &str, token: &str) -> Result<GitHostConnection, WireError> {
-        let body = json!({ "provider": provider.key(), "name": name, "url": url, "token": token });
+    /// against the GitHub, GitLab or Jira host before saving. Jira signs in with `email` and the token.
+    pub async fn create_git_host_connection(&self, provider: TaskHost, name: &str, url: &str, email: Option<&str>, token: &str) -> Result<GitHostConnection, WireError> {
+        let mut body = json!({ "provider": provider.key(), "name": name, "url": url, "token": token });
+        if let Some(email) = email {
+            body["email"] = Value::from(email);
+        }
         let value = self
             .write_within("POST", "/api/experimental/board/git-host", Some(body), std::time::Duration::from_secs(30))
             .await?;

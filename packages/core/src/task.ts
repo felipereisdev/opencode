@@ -178,13 +178,15 @@ export interface IssuesInput extends IssueQuery {
   readonly project?: RegisteredProject.ID
   /** A directory of the repository that holds the issues. */
   readonly directory: string
+  /** The project's Jira issues instead of its repository's. */
+  readonly tracker?: boolean
 }
 
 export interface Interface {
   readonly list: (input: ListInput) => Effect.Effect<ReadonlyArray<Info>, InvalidError>
   readonly get: (id: ID) => Effect.Effect<Info, NotFoundError>
   readonly create: (input: CreateInput) => Effect.Effect<Info, InvalidError>
-  /** The open issues of the project's repository, each with the task it was imported to. */
+  /** The open issues of the project's repository or Jira project, each with the task it was imported to. */
   readonly issues: (input: IssuesInput) => Effect.Effect<IssuePage, InvalidError | RepositoryError>
   /**
    * Creates a task to do from an issue, with its comments, images and files. A file that cannot be read keeps its
@@ -1736,11 +1738,19 @@ const layer = Layer.effect(
               : "",
             others.length ? ["## Changes in other repositories", ...others].join("\n") : "",
             entry === closing ? (TaskIssue.closes(task.source, target) ?? "") : "",
+            TaskIssue.mentions(task.source) ?? "",
           ]
             .filter(Boolean)
             .join("\n\n")
           const pullRequest = yield* gitHost
-            .publish(target, { directory: worktree, branch, base: repository.base, title: task.title, body, draft })
+            .publish(target, {
+              directory: worktree,
+              branch,
+              base: repository.base,
+              title: TaskIssue.pullRequestTitle(task.title, task.source),
+              body,
+              draft,
+            })
             .pipe(
               Effect.catchTag("GitHost.Error", (error) =>
                 Effect.fail(new InvalidError({ reason: `${prefix(task, repository)}${error.message}` })),
@@ -2537,8 +2547,12 @@ const layer = Layer.effect(
 
     // Issues -----------------------------------------------------------------------------------------------
 
-    /** The repository issues come from and the tasks they become, while importing is on for it. */
-    const issueSource = (input: { readonly project?: RegisteredProject.ID; readonly directory: string }) =>
+    /** The repository or Jira project issues come from and the tasks they become, while importing is on for it. */
+    const issueSource = (input: {
+      readonly project?: RegisteredProject.ID
+      readonly directory: string
+      readonly tracker?: boolean
+    }) =>
       Effect.gen(function* () {
         const project = yield* resolveProject(input.directory)
         const owner = yield* ownerOf(input)
@@ -2558,7 +2572,17 @@ const layer = Layer.effect(
         )
         if (!enabled)
           return yield* new InvalidError({ reason: "Importing issues needs the task_import flag on for this project" })
-        const target = yield* (
+        const scope = { ...owner, projectID: owner.repositories[0]!.projectID }
+        if (input.tracker) {
+          const tracker = registered?.tracker
+          if (!tracker)
+            return yield* new RepositoryError({ reason: "This project has no Jira project. Choose one in Projects." })
+          const target = yield* gitHost
+            .tracker(tracker.connectionID, tracker.project)
+            .pipe(Effect.mapError((error) => new InvalidError({ reason: error.message })))
+          return { ...scope, target }
+        }
+        const target: GitHost.IssueTarget = yield* (
           chosen?.source
             ? gitHost.target(chosen.source.connectionID, chosen.source.project)
             : gitHost.resolve(project.directory)
@@ -2573,11 +2597,11 @@ const layer = Layer.effect(
               }),
           ),
         )
-        return { ...owner, projectID: owner.repositories[0]!.projectID, target }
+        return { ...scope, target }
       })
 
     /** The project's tasks imported from the repository, by issue number. */
-    const importedFrom = (scope: Scope, target: GitHost.Target) =>
+    const importedFrom = (scope: Scope, target: GitHost.IssueTarget) =>
       db
         .select({ id: TaskTable.id, source: TaskTable.source })
         .from(TaskTable)
@@ -2597,8 +2621,8 @@ const layer = Layer.effect(
           ),
         )
 
-    const issues = Effect.fn("Task.issues")(function* ({ project, directory, ...query }: IssuesInput) {
-      const { target, ...scope } = yield* issueSource({ project, directory })
+    const issues = Effect.fn("Task.issues")(function* ({ project, directory, tracker, ...query }: IssuesInput) {
+      const { target, ...scope } = yield* issueSource({ project, directory, tracker })
       const page = yield* gitHost
         .issues(target, query)
         .pipe(Effect.mapError((error) => new InvalidError({ reason: error.message })))
@@ -2613,7 +2637,7 @@ const layer = Layer.effect(
     })
 
     /** Stores a file an issue references; undefined when its host does not hand it over. */
-    const importFile = (target: GitHost.Target, file: IssueFile, index: number) =>
+    const importFile = (target: GitHost.IssueTarget, file: IssueFile, index: number) =>
       Effect.gen(function* () {
         const found = yield* gitHost.file(target, file, ISSUE_FILE_LIMIT)
         const blob = yield* blobs.write(found.stream, { name: file.name, mime: found.mime })
@@ -2649,7 +2673,7 @@ const layer = Layer.effect(
           const missing = issue.files.filter((file) => !files.some((kept) => kept.reference === file.reference))
           const notes = [
             missing.length
-              ? `These files of the issue could not be imported, so they stay as links:\n\n${missing.map((file) => `- ${file.from[0]?.auth ? file.from[0].url : file.reference}`).join("\n")}`
+              ? `These files of the issue could not be imported, so they stay as links:\n\n${missing.map((file) => `- ${URL.canParse(file.reference) ? file.reference : (file.from[0]?.url ?? file.reference)}`).join("\n")}`
               : "",
             issue.truncated ? `The issue has more comments than were imported: ${issue.url}` : "",
           ].filter(Boolean)

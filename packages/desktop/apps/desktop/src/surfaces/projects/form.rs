@@ -1,6 +1,6 @@
 //! The project form, new or saved: its name, what it is, and its repositories, each with the branch
-//! tasks start from and the GitHub or GitLab repository behind it. One explicit machine
-//! (`step(&mut Form, Event) -> Effects`); [`super::dialog`] draws it.
+//! tasks start from and the GitHub or GitLab repository behind it, and the Jira project its issues are
+//! in. One explicit machine (`step(&mut Form, Event) -> Effects`); [`super::dialog`] draws it.
 
 use opencode_kit::model::{ProjectRepository, RegisteredProject, RegisteredRepository, RepositoryInspection};
 use opencode_kit::registered_projects::{RegisteredProjectInput, RepositoryInput};
@@ -12,6 +12,8 @@ pub struct Form {
     pub name: TextEdit,
     pub description: TextEdit,
     pub repositories: Vec<Entry>,
+    pub tracker: Tracker,
+    saved_tracker: Option<ProjectRepository>,
     pub phase: Phase,
     /// Numbers the repositories, so an answer finds the one it is for.
     next: u64,
@@ -55,6 +57,30 @@ pub enum Source {
     Chosen { connection: String, project: Box<TextEdit> },
 }
 
+/// The Jira project whose issues can be imported.
+#[derive(Default)]
+pub enum Tracker {
+    #[default]
+    None,
+    /// The one the person writes, by its key or address, on a saved Jira connection.
+    Linked { connection: String, project: Box<TextEdit> },
+}
+
+impl Tracker {
+    fn of(saved: &ProjectRepository) -> Self {
+        Self::Linked { connection: saved.connection_id.clone(), project: Box::new(TextEdit::new(&saved.project)) }
+    }
+
+    fn value(&self) -> Option<ProjectRepository> {
+        let Self::Linked { connection, project } = self else { return None };
+        Some(ProjectRepository { connection_id: connection.clone(), project: project.text.trim().to_owned() })
+    }
+
+    fn unwritten(&self) -> bool {
+        matches!(self, Self::Linked { project, .. } if project.text.trim().is_empty())
+    }
+}
+
 pub enum Event {
     /// A folder was chosen.
     Picked(String),
@@ -65,6 +91,9 @@ pub enum Event {
     /// Writes another repository, on host `connection` when none is written yet.
     ChooseSource { key: u64, connection: String },
     UseOrigin(u64),
+    /// Links a Jira project on `connection`, or moves the one being written there.
+    LinkTracker(String),
+    UnlinkTracker,
     Submit,
     Saved(Result<(), String>),
     Close,
@@ -124,6 +153,8 @@ impl Form {
             name,
             description: TextEdit::default(),
             repositories: Vec::new(),
+            tracker: Tracker::None,
+            saved_tracker: None,
             phase: Phase::Editing,
             next: 0,
             spare: TextEdit::default(),
@@ -140,6 +171,8 @@ impl Form {
             name: TextEdit::new(&project.name),
             description: TextEdit::new(&project.description),
             repositories,
+            tracker: project.tracker.as_ref().map_or(Tracker::None, Tracker::of),
+            saved_tracker: project.tracker.clone(),
             next,
             ..Self::new()
         };
@@ -158,7 +191,7 @@ impl Form {
     pub fn can_save(&self) -> bool {
         let named = self.id.is_none() || !self.name.text.trim().is_empty();
         let ready = |entry: &Entry| matches!(entry.read, Read::Ready(_)) || entry.untouched();
-        !self.saving() && named && !self.repositories.is_empty() && self.repositories.iter().all(ready)
+        !self.saving() && named && !self.tracker.unwritten() && !self.repositories.is_empty() && self.repositories.iter().all(ready)
     }
 
     /// The field where repository `key`'s path on its host is written.
@@ -169,15 +202,25 @@ impl Form {
         }
     }
 
+    /// The field where the Jira project is written.
+    pub fn tracker_mut(&mut self) -> &mut TextEdit {
+        match &mut self.tracker {
+            Tracker::Linked { project, .. } => project,
+            Tracker::None => &mut self.spare,
+        }
+    }
+
     fn entry(&mut self, key: u64) -> Option<&mut Entry> {
         self.repositories.iter_mut().find(|entry| entry.key == key)
     }
 
     fn input(&self) -> RegisteredProjectInput {
+        let tracker = self.tracker.value();
         RegisteredProjectInput {
             name: self.name.text.trim().to_owned(),
             description: self.description.text.trim().to_owned(),
             repositories: self.repositories.iter().map(Entry::input).collect(),
+            tracker: (tracker != self.saved_tracker).then_some(tracker),
         }
     }
 }
@@ -229,6 +272,17 @@ pub fn step(form: &mut Form, event: Event) -> Vec<Effect> {
             if let Some(entry) = form.entry(key) {
                 entry.source = Source::Origin;
             }
+            Vec::new()
+        }
+        Event::LinkTracker(to) => {
+            match &mut form.tracker {
+                Tracker::Linked { connection, .. } => *connection = to,
+                Tracker::None => form.tracker = Tracker::Linked { connection: to, project: Box::default() },
+            }
+            Vec::new()
+        }
+        Event::UnlinkTracker => {
+            form.tracker = Tracker::None;
             Vec::new()
         }
         Event::Submit => {

@@ -1,14 +1,15 @@
-//! Issues of GitHub and GitLab, imported as board tasks.
+//! Issues of GitHub, GitLab and Jira, imported as board tasks.
 
 use serde_json::Value;
 
 use super::{TaskHost, string};
 
-/// The repository a project's issues are imported from: a saved git host and the path there.
+/// Where a project's issues are imported from: a saved connection, and the repository or the Jira
+/// project there.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProjectRepository {
     pub connection_id: String,
-    /// Such as `owner/repo`.
+    /// Such as `owner/repo`, or `ABC` on Jira.
     pub project: String,
 }
 
@@ -16,10 +17,18 @@ pub struct ProjectRepository {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TaskSource {
     pub host: TaskHost,
-    /// The repository's path on its host, such as `owner/repo`.
+    /// The repository's path on its host, such as `owner/repo`, or the Jira project's key.
     pub project: String,
     pub number: u64,
     pub url: String,
+}
+
+impl TaskSource {
+    /// Such as `owner/repo#12` or `ABC-12`.
+    pub fn reference(&self) -> String {
+        let issue = self.host.issue(&self.project, self.number);
+        if self.host.is_jira() { issue } else { format!("{}{issue}", self.project) }
+    }
 }
 
 /// An open issue, as the import dialog lists it.
@@ -35,7 +44,7 @@ pub struct TaskIssue {
     pub task_id: Option<String>,
 }
 
-/// One page of a repository's open issues.
+/// One page of the open issues of a repository or Jira project.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TaskIssuePage {
     pub host: TaskHost,

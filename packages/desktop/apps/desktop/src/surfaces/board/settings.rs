@@ -69,7 +69,7 @@ pub fn page(s: &App, p: &Pal) -> (String, String, El, Option<El>) {
     let description = t!("board.settings.description").to_owned();
     let settings = &s.kernel.slots.get(&BOARD_STATE).settings;
     let panel = match (settings.tab, &settings.value) {
-        (SettingsTab::GitHosts, _) => super::git_hosts::panel(s, p),
+        (SettingsTab::GitHosts, _) => super::git_hosts::view::panel(s, p),
         (SettingsTab::Models, Some(value)) => models(s, p, value),
         (SettingsTab::Autopilot, Some(value)) => autopilot(s, p, value),
         (_, None) => row()

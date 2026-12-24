@@ -12467,6 +12467,13 @@ pub struct RegisteredProjectRepository {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct TaskProjectTracker {
+    #[serde(rename = "connectionID")]
+    pub connection_id: TaskGitHostConnectionID,
+    pub project: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct RegisteredProjectModels {
     #[serde(rename = "orchestratorModel", default, skip_serializing_if = "Option::is_none")]
     pub orchestrator_model: Option<ModelRef>,
@@ -12491,6 +12498,8 @@ pub struct RegisteredProjectInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
     pub repositories: Vec<RegisteredProjectRepository>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tracker: Option<TaskProjectTracker>,
     pub models: RegisteredProjectModels,
     pub time: BlobImageTime,
 }
@@ -12513,6 +12522,7 @@ pub struct ExperimentalRegisteredProjectCreateInput {
     pub name: Option<String>,
     pub description: Option<String>,
     pub repositories: Vec<RegisteredProjectRepositoryInput>,
+    pub tracker: Option<TaskProjectTracker>,
 }
 
 /// Output of `Client::experimental_registered_project_create`.
@@ -12601,6 +12611,7 @@ pub struct ExperimentalRegisteredProjectUpdateInput {
     pub name: Option<String>,
     pub description: Option<String>,
     pub repositories: Option<Vec<RegisteredProjectRepositoryInput>>,
+    pub tracker: Option<Option<TaskProjectTracker>>,
     pub models: Option<RegisteredProjectModelsInput>,
 }
 
@@ -12752,9 +12763,18 @@ pub struct TaskStages {
     pub qa: TaskStageState,
 }
 
+literal_enum! {
+/// `Task.IssueHost`
+TaskIssueHost {
+    Github => "github",
+    Gitlab => "gitlab",
+    Jira => "jira",
+}
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TaskSource {
-    pub host: TaskHost,
+    pub host: TaskIssueHost,
     pub project: String,
     pub number: i64,
     pub url: String,
@@ -13134,7 +13154,7 @@ pub type ExperimentalTaskSettingsUpdateOutput = TaskSettings;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TaskGitHostConnection {
     pub id: TaskGitHostConnectionID,
-    pub provider: TaskHost,
+    pub provider: TaskIssueHost,
     pub name: String,
     pub url: String,
     pub username: String,
@@ -13147,9 +13167,10 @@ pub type ExperimentalTaskGitHostListOutput = Vec<TaskGitHostConnection>;
 /// Input of `Client::experimental_task_git_host_create`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ExperimentalTaskGitHostCreateInput {
-    pub provider: TaskHost,
+    pub provider: TaskIssueHost,
     pub name: String,
     pub url: String,
+    pub email: Option<String>,
     pub token: String,
 }
 
@@ -13180,6 +13201,13 @@ ExperimentalTaskIssueListInputAssigned {
 }
 }
 
+literal_enum! {
+ExperimentalTaskIssueListInputTracker {
+    True => "true",
+    False => "false",
+}
+}
+
 /// Input of `Client::experimental_task_issue_list`.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ExperimentalTaskIssueListInput {
@@ -13188,6 +13216,7 @@ pub struct ExperimentalTaskIssueListInput {
     pub search: Option<String>,
     pub label: Option<String>,
     pub assigned: Option<ExperimentalTaskIssueListInputAssigned>,
+    pub tracker: Option<ExperimentalTaskIssueListInputTracker>,
     pub page: Option<i64>,
 }
 
@@ -13199,14 +13228,15 @@ pub struct TaskIssue {
     pub labels: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub author: Option<String>,
-    pub comments: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comments: Option<i64>,
     #[serde(rename = "taskID", default, skip_serializing_if = "Option::is_none")]
     pub task_id: Option<TaskID>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TaskIssuePage {
-    pub host: TaskHost,
+    pub host: TaskIssueHost,
     pub project: String,
     pub issues: Vec<TaskIssue>,
     pub labels: Vec<String>,
@@ -13221,6 +13251,7 @@ pub type ExperimentalTaskIssueListOutput = TaskIssuePage;
 pub struct ExperimentalTaskIssueImportInput {
     pub project: Option<RegisteredProjectID>,
     pub directory: String,
+    pub tracker: Option<bool>,
     pub number: i64,
 }
 

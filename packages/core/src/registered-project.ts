@@ -9,6 +9,7 @@ import type { LayerNode } from "@opencode/util/effect/layer-node"
 import { FSUtil } from "@opencode/util/fs-util"
 import { AppProcess } from "@opencode/util/process"
 import type { ProjectID } from "@opencode/schema/project-id"
+import type { Task } from "@opencode/schema/task"
 import {
   type CreateInput,
   ID,
@@ -70,6 +71,7 @@ const toInfo = (row: typeof RegisteredProjectTable.$inferSelect): Info => ({
   name: row.name,
   description: row.description ?? undefined,
   repositories: row.repositories,
+  tracker: row.tracker ?? undefined,
   models: row.models,
   time: { created: DateTime.makeUnsafe(row.time_created), updated: DateTime.makeUnsafe(row.time_updated) },
 })
@@ -224,6 +226,14 @@ const layer = Layer.effect(
       return resolved.map((entry, index): Repository => ({ ...entry, name: names[index] ?? entry.directory }))
     })
 
+    /** Checks a Jira project against its site, taking its key from whatever address was written. */
+    const resolveTracker = (tracker: Task.ProjectTracker) =>
+      gitHost.tracker(tracker.connectionID, tracker.project).pipe(
+        Effect.tap((target) => gitHost.issues(target, {})),
+        Effect.map((target): Task.ProjectTracker => ({ connectionID: target.connectionID, project: target.projectPath })),
+        Effect.mapError((error) => new InvalidError({ reason: error.message })),
+      )
+
     /**
      * Tasks of these repositories that were in no registered project join this one, and those of the project that have
      * not started take its repositories as they are now.
@@ -266,6 +276,7 @@ const layer = Layer.effect(
       return yield* writes.withPermit(
         Effect.gen(function* () {
           const repositories = yield* resolveRepositories(input.repositories, [])
+          const tracker = input.tracker ? yield* resolveTracker(input.tracker) : null
           const id = ID.create()
           yield* db
             .insert(RegisteredProjectTable)
@@ -274,6 +285,7 @@ const layer = Layer.effect(
               name: input.name?.trim() || repositories[0]?.name || "Project",
               description: input.description?.trim() || null,
               repositories,
+              tracker,
               models: {},
             })
             .run()
@@ -294,12 +306,18 @@ const layer = Layer.effect(
           const repositories = input.repositories
             ? yield* resolveRepositories(input.repositories, current.repositories)
             : undefined
+          const same =
+            input.tracker?.connectionID === current.tracker?.connectionID &&
+            input.tracker?.project === current.tracker?.project
+          // One nobody changed stays as it is, even while Jira does not answer.
+          const tracker = input.tracker && !same ? yield* resolveTracker(input.tracker) : input.tracker
           yield* db
             .update(RegisteredProjectTable)
             .set({
               ...(input.name !== undefined ? { name: input.name.trim() } : {}),
               ...(input.description !== undefined ? { description: input.description.trim() || null } : {}),
               ...(repositories ? { repositories } : {}),
+              ...(tracker !== undefined ? { tracker } : {}),
               ...(input.models ? { models: mergeModels(current.models, input.models) } : {}),
               time_updated: yield* Clock.currentTimeMillis,
             })

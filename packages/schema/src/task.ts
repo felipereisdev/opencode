@@ -118,6 +118,10 @@ export type PullRequestChecks = typeof PullRequestChecks.Type
 export const Host = Schema.Literals(["github", "gitlab"]).annotate({ identifier: "Task.Host" })
 export type Host = typeof Host.Type
 
+/** Where issues are imported from: a forge, or Jira Cloud, which hosts no repositories. */
+export const IssueHost = Schema.Literals([...Host.literals, "jira"]).annotate({ identifier: "Task.IssueHost" })
+export type IssueHost = typeof IssueHost.Type
+
 export const PullRequest = Schema.Struct({
   url: Schema.String,
   number: NonNegativeInt.pipe(optional),
@@ -133,11 +137,15 @@ export const PullRequest = Schema.Struct({
 }).annotate({ identifier: "Task.PullRequest" })
 export interface PullRequest extends Schema.Schema.Type<typeof PullRequest> {}
 
-/** The GitHub or GitLab issue a task was imported from. Publishing the task closes it. */
+/**
+ * The issue a task was imported from. Publishing the task closes a GitHub or GitLab issue; a Jira issue is only named
+ * in the pull request.
+ */
 export const Source = Schema.Struct({
-  host: Host,
-  /** The repository's path on its host, such as `owner/repo`. */
+  host: IssueHost,
+  /** The repository's path on its host, such as `owner/repo`, or the Jira project's key, such as `ABC`. */
   project: Schema.String,
+  /** The issue's number. In Jira, the one after its project's key: 123 in `ABC-123`. */
   number: NonNegativeInt,
   url: Schema.String,
 }).annotate({ identifier: "Task.Source" })
@@ -400,21 +408,34 @@ export const ProjectRepository = Schema.Struct({
 }).annotate({ identifier: "Task.ProjectRepository" })
 export interface ProjectRepository extends Schema.Schema.Type<typeof ProjectRepository> {}
 
-/** A saved GitHub or GitLab host connection for board tasks. The token is never returned. */
+/** The Jira project a registered project's issues are imported from. */
+export const ProjectTracker = Schema.Struct({
+  /** A saved Jira connection. */
+  connectionID: GitHostConnectionID,
+  /** The Jira project's key, such as `ABC`. */
+  project: Schema.String.check(Schema.isMinLength(1)),
+}).annotate({ identifier: "Task.ProjectTracker" })
+export interface ProjectTracker extends Schema.Schema.Type<typeof ProjectTracker> {}
+
+/** A saved GitHub, GitLab or Jira Cloud connection for board tasks. The token is never returned. */
 export const GitHostConnection = Schema.Struct({
   id: GitHostConnectionID,
-  provider: Host,
+  provider: IssueHost,
   name: Schema.String,
   url: Schema.String,
+  /** The token's user: a username, or a Jira user's display name. */
   username: Schema.String,
   time: Schema.Struct({ created: DateTimeUtcFromMillis, updated: DateTimeUtcFromMillis }),
 }).annotate({ identifier: "Task.GitHostConnection" })
 export interface GitHostConnection extends Schema.Schema.Type<typeof GitHostConnection> {}
 
 export const GitHostConnectionCreateInput = Schema.Struct({
-  provider: Host,
+  provider: IssueHost,
   name: Schema.String.check(Schema.isMinLength(1)),
   url: Schema.String.check(Schema.isMinLength(1)),
+  email: Schema.String.pipe(optional).annotate({
+    description: "The Atlassian account the token belongs to. Jira needs it; the others ignore it.",
+  }),
   token: Schema.String.check(Schema.isMinLength(1)),
 }).annotate({ identifier: "Task.GitHostConnectionCreateInput" })
 export interface GitHostConnectionCreateInput extends Schema.Schema.Type<typeof GitHostConnectionCreateInput> {}
@@ -425,25 +446,26 @@ export const GitHostConnectionUpdateInput = Schema.Struct({
 }).annotate({ identifier: "Task.GitHostConnectionUpdateInput" })
 export interface GitHostConnectionUpdateInput extends Schema.Schema.Type<typeof GitHostConnectionUpdateInput> {}
 
-/** An open issue of a project's repository, as the import dialog lists it. */
+/** An open issue of a project's repository or Jira project, as the import dialog lists it. */
 export const Issue = Schema.Struct({
   number: NonNegativeInt,
   title: Schema.String,
   url: Schema.String,
   labels: Schema.Array(Schema.String),
   author: Schema.String.pipe(optional),
-  comments: NonNegativeInt,
+  /** Absent when the host does not count them in a list, as Jira. */
+  comments: NonNegativeInt.pipe(optional),
   /** The task the issue was already imported to, if any. */
   taskID: ID.pipe(optional),
 }).annotate({ identifier: "Task.Issue" })
 export interface Issue extends Schema.Schema.Type<typeof Issue> {}
 
 export const IssuePage = Schema.Struct({
-  host: Host,
-  /** The repository's path on its host, such as `owner/repo`. */
+  host: IssueHost,
+  /** The repository's path on its host, such as `owner/repo`, or the Jira project's key. */
   project: Schema.String,
   issues: Schema.Array(Issue),
-  /** The repository's labels, to filter by. Only on the first page. */
+  /** The labels in use, to filter by. Only on the first page. */
   labels: Schema.Array(Schema.String),
   /** Whether another page follows. */
   more: Schema.Boolean,
@@ -456,6 +478,9 @@ export const IssueImportInput = Schema.Struct({
   }),
   directory: Schema.String.check(Schema.isMinLength(1)).annotate({
     description: "A directory inside the repository whose issue is imported.",
+  }),
+  tracker: Schema.Boolean.pipe(optional).annotate({
+    description: "Import from the registered project's Jira project instead of the repository.",
   }),
   number: NonNegativeInt,
 }).annotate({ identifier: "Task.IssueImportInput" })

@@ -23,11 +23,15 @@ pub struct RepositoryInput {
     pub source: Option<Option<ProjectRepository>>,
 }
 
+fn source_json(source: Option<&ProjectRepository>) -> Value {
+    source.map_or(Value::Null, |s| json!({ "connectionID": s.connection_id, "project": s.project }))
+}
+
 impl RepositoryInput {
     fn json(&self) -> Value {
         let mut v = json!({ "directory": self.directory });
         if let Some(source) = &self.source {
-            v["source"] = source.as_ref().map_or(Value::Null, |s| json!({ "connectionID": s.connection_id, "project": s.project }));
+            v["source"] = source_json(source.as_ref());
         }
         if let Some(base) = &self.base {
             v["base"] = Value::from(base.as_str());
@@ -42,15 +46,21 @@ pub struct RegisteredProjectInput {
     pub name: String,
     pub description: String,
     pub repositories: Vec<RepositoryInput>,
+    /// `Some(None)` unlinks the Jira project; `None` keeps the one saved.
+    pub tracker: Option<Option<ProjectRepository>>,
 }
 
 impl RegisteredProjectInput {
     fn json(&self) -> Value {
-        json!({
+        let mut v = json!({
             "name": self.name,
             "description": self.description,
             "repositories": self.repositories.iter().map(RepositoryInput::json).collect::<Vec<_>>(),
-        })
+        });
+        if let Some(tracker) = &self.tracker {
+            v["tracker"] = source_json(tracker.as_ref());
+        }
+        v
     }
 }
 

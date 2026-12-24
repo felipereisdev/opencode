@@ -16,6 +16,7 @@ import { GitHubIssue } from "./git-host/github-issue.js"
 import { GitLab } from "./git-host/gitlab.js"
 import { GitLabIssue } from "./git-host/gitlab-issue.js"
 import { download } from "./git-host/http.js"
+import { Jira } from "./git-host/jira.js"
 import type { Download, Issue, IssueFile, IssuePage, IssueQuery } from "./git-host/issue.js"
 import {
   isProjectPath,
@@ -66,6 +67,11 @@ export interface Target {
   readonly projectPath: string
 }
 
+/** Where issues are read from: a repository, or a Jira project, whose key is the path. */
+export interface IssueTarget extends Omit<Target, "host"> {
+  readonly host: Task.IssueHost
+}
+
 export interface PublishInput {
   readonly directory: string
   readonly branch: string
@@ -85,16 +91,34 @@ export interface HostConnections {
   readonly remove: (id: Task.GitHostConnectionID) => Effect.Effect<void, NotFoundError>
 }
 
+export interface JiraIssues {
+  readonly read: (reference: string) => Effect.Effect<Jira.Details, Error>
+  readonly file: (
+    reference: string,
+    attachmentID: string,
+    limit: number,
+  ) => Effect.Effect<{ readonly attachment: Jira.Attachment; readonly download: Download<Error> }, Error>
+  /** Comments as the token's user. */
+  readonly comment: (
+    reference: string,
+    markdown: string,
+  ) => Effect.Effect<{ readonly id: string; readonly url: string }, Error>
+}
+
 export interface Interface {
   readonly resolve: (directory: string, remoteUrl?: string) => Effect.Effect<Target, UnconfiguredHostError | Error>
   readonly publish: (target: Target, input: PublishInput) => Effect.Effect<Task.PullRequest, Error>
   /** The repository a person chose on a saved host, by its path or its full address. */
   readonly target: (connectionID: Task.GitHostConnectionID, project: string) => Effect.Effect<Target, Error>
-  /** The repository's open issues, most recently updated first. */
-  readonly issues: (target: Target, query: IssueQuery) => Effect.Effect<IssuePage, Error>
-  readonly issue: (target: Target, number: number) => Effect.Effect<Issue, Error>
+  /** The Jira project a person wrote, by its key or an address inside it. */
+  readonly tracker: (connectionID: Task.GitHostConnectionID, project: string) => Effect.Effect<IssueTarget, Error>
+  /** The open issues, most recently updated first. */
+  readonly issues: (target: IssueTarget, query: IssueQuery) => Effect.Effect<IssuePage, Error>
+  readonly issue: (target: IssueTarget, number: number) => Effect.Effect<Issue, Error>
   /** Opens a file an issue references, up to `limit` bytes. */
-  readonly file: (target: Target, file: IssueFile, limit: number) => Effect.Effect<Download<Error>, Error>
+  readonly file: (target: IssueTarget, file: IssueFile, limit: number) => Effect.Effect<Download<Error>, Error>
+  /** Jira issues by key or address, on the saved site they are of. */
+  readonly jira: JiraIssues
   readonly merged: (dep: Pick<Task.Repository, "directory" | "pullRequest">) => Effect.Effect<boolean>
   readonly readerFor: (url: string) => Effect.Effect<PullRequestHost.Reader | undefined>
   readonly connections: HostConnections
@@ -104,15 +128,25 @@ export class Service extends Context.Service<Service, Interface>()("@opencode/Gi
 
 const StoredGitHostConnection = Schema.Struct({
   id: Task.GitHostConnectionID,
-  provider: Task.Host,
+  provider: Task.IssueHost,
   name: Schema.String,
   url: Schema.String,
   username: Schema.String,
+  /** The token's Atlassian account. Only in Jira connections. */
+  email: Schema.String.pipe(Schema.optionalKey),
+  /** Where Jira's API answers the token, when that is not `url`. */
+  api: Schema.String.pipe(Schema.optionalKey),
   credentialID: Credential.ID,
   created: Schema.Finite,
   updated: Schema.Finite,
 })
 type StoredGitHostConnection = typeof StoredGitHostConnection.Type
+/** One that hosts repositories. */
+type StoredForge = StoredGitHostConnection & { readonly provider: Task.Host }
+
+const isForge = (entry: StoredGitHostConnection): entry is StoredForge => entry.provider !== "jira"
+
+const LABELS: Record<Task.IssueHost, string> = { github: "GitHub", gitlab: "GitLab", jira: "Jira" }
 
 const StoredGitHostConnections = Schema.Array(StoredGitHostConnection)
 const isStoredGitHostConnections = Schema.is(StoredGitHostConnections)
@@ -128,7 +162,7 @@ const LegacyGitLabConnection = Schema.Struct({
 })
 const isLegacyGitLabConnections = Schema.is(Schema.Array(LegacyGitLabConnection))
 
-type IndexedConnection = StoredGitHostConnection & NormalizedHostUrl
+type IndexedConnection = StoredForge & NormalizedHostUrl
 
 const toPublic = (entry: StoredGitHostConnection): Task.GitHostConnection => ({
   id: entry.id,
@@ -143,7 +177,7 @@ const toPublic = (entry: StoredGitHostConnection): Task.GitHostConnection => ({
 })
 
 const indexConnections = (entries: ReadonlyArray<StoredGitHostConnection>): ReadonlyArray<IndexedConnection> =>
-  entries.flatMap((entry) => {
+  entries.filter(isForge).flatMap((entry) => {
     const normalized = normalizeHostUrl(entry.url)
     return Result.isSuccess(normalized) ? [{ ...entry, ...normalized.success }] : []
   })
@@ -151,18 +185,19 @@ const indexConnections = (entries: ReadonlyArray<StoredGitHostConnection>): Read
 const migrateLegacyId = (id: string): Task.GitHostConnectionID =>
   Task.GitHostConnectionID.make(id.startsWith("ghc_") ? id : `ghc_${id.replace(/^glc_/, "")}`)
 
-const testProviderToken = (provider: Task.Host, url: string, token: string, http: HttpClient.HttpClient) => {
-  if (provider === "github") {
-    return GitHub.testToken(url, token).pipe(
-      Effect.provideService(HttpClient.HttpClient, http),
-      Effect.mapError((error) => new Error({ reason: error.message })),
-    )
-  }
-  return GitLab.testToken(url, token).pipe(
+const testProviderToken = (
+  input: { readonly provider: Task.IssueHost; readonly url: string; readonly email?: string; readonly token: string },
+  http: HttpClient.HttpClient,
+): Effect.Effect<{ readonly username: string; readonly api?: string }, Error> =>
+  Effect.gen(function* () {
+    if (input.provider === "github") return yield* GitHub.testToken(input.url, input.token)
+    if (input.provider === "gitlab") return yield* GitLab.testToken(input.url, input.token)
+    if (!input.email) return yield* new Error({ reason: "Write the e-mail of the Atlassian account the token belongs to." })
+    return yield* Jira.testToken({ url: input.url, email: input.email, token: input.token })
+  }).pipe(
     Effect.provideService(HttpClient.HttpClient, http),
     Effect.mapError((error) => new Error({ reason: error.message })),
   )
-}
 
 const layer = Layer.effect(
   Service,
@@ -190,14 +225,14 @@ const layer = Layer.effect(
     const writeConnections = (entries: ReadonlyArray<StoredGitHostConnection>) =>
       kv.set(GIT_HOST_CONNECTIONS_KEY, entries)
 
-    const readToken = (credentialID: Credential.ID, provider: Task.Host) =>
+    const readToken = (credentialID: Credential.ID, provider: Task.IssueHost) =>
       credentials.get(credentialID).pipe(
         Effect.flatMap((credential) =>
           credential?.value.type === "key"
             ? Effect.succeed(credential.value.key)
             : Effect.fail(
                 new Error({
-                  reason: `The saved ${provider === "github" ? "GitHub" : "GitLab"} token is missing. Update it in Settings › Board.`,
+                  reason: `The saved ${LABELS[provider]} token is missing. Update it in Settings › Board.`,
                 }),
               ),
         ),
@@ -250,16 +285,31 @@ const layer = Layer.effect(
       })
     })
 
-    const connect = (target: Target) =>
+    const connect = (target: IssueTarget) =>
       Effect.gen(function* () {
         const connection = (yield* readConnections).find((entry) => entry.id === target.connectionID)
         if (!connection) return yield* new Error({ reason: "The configured git host connection was removed." })
         return { connection, token: yield* readToken(connection.credentialID, connection.provider) }
       })
 
+    const failed = (error: { readonly message: string }) => new Error({ reason: error.message })
+
+    /** Runs what needs the network, with the host's own errors as this service's. */
+    const ask = <A>(work: Effect.Effect<A, { readonly message: string }, HttpClient.HttpClient>) =>
+      work.pipe(Effect.provideService(HttpClient.HttpClient, http), Effect.mapError(failed))
+
+    const siteOf = (connection: StoredGitHostConnection, token: string): Jira.Site => ({
+      url: connection.url,
+      ...(connection.api ? { api: connection.api } : {}),
+      email: connection.email ?? "",
+      token,
+    })
+
     const target = Effect.fn("GitHost.target")(function* (connectionID: Task.GitHostConnectionID, project: string) {
       const connection = (yield* readConnections).find((entry) => entry.id === connectionID)
       if (!connection) return yield* new Error({ reason: "The project's git host is no longer saved." })
+      if (!isForge(connection))
+        return yield* new Error({ reason: `${connection.name} is a Jira site, which has no repositories.` })
       const remote = parseRemote(project)
       const matched = remote ? matchHostConnection(remote, indexConnections([connection])) : undefined
       if (remote && !matched)
@@ -281,30 +331,46 @@ const layer = Layer.effect(
       } satisfies Target
     })
 
-    const failed = (error: { readonly message: string }) => new Error({ reason: error.message })
-
-    const issues = Effect.fn("GitHost.issues")(function* (target: Target, query: IssueQuery) {
-      const { connection, token } = yield* connect(target)
-      const read =
-        connection.provider === "github"
-          ? GitHubIssue.list(connection.url, token, target.projectPath, query).pipe(Effect.mapError(failed))
-          : GitLabIssue.list(connection.url, token, target.projectPath, query).pipe(Effect.mapError(failed))
-      return yield* read.pipe(Effect.provideService(HttpClient.HttpClient, http))
+    const tracker = Effect.fn("GitHost.tracker")(function* (connectionID: Task.GitHostConnectionID, project: string) {
+      const connection = (yield* readConnections).find((entry) => entry.id === connectionID)
+      if (connection?.provider !== "jira")
+        return yield* new Error({ reason: "The project's Jira site is no longer saved." })
+      const key = Jira.parseProject(project)
+      if (!key) return yield* new Error({ reason: "Write the Jira project's key, such as ABC." })
+      return { host: "jira", connectionID, url: connection.url, projectPath: key } satisfies IssueTarget
     })
 
-    const issue = Effect.fn("GitHost.issue")(function* (target: Target, number: number) {
+    const issues = Effect.fn("GitHost.issues")(function* (target: IssueTarget, query: IssueQuery) {
       const { connection, token } = yield* connect(target)
-      const read =
-        connection.provider === "github"
-          ? GitHubIssue.read(connection.url, token, target.projectPath, number).pipe(Effect.mapError(failed))
-          : GitLabIssue.read(connection.url, token, target.projectPath, number).pipe(Effect.mapError(failed))
-      return yield* read.pipe(Effect.provideService(HttpClient.HttpClient, http))
+      if (connection.provider === "github")
+        return yield* ask(GitHubIssue.list(connection.url, token, target.projectPath, query))
+      if (connection.provider === "gitlab")
+        return yield* ask(GitLabIssue.list(connection.url, token, target.projectPath, query))
+      return yield* ask(Jira.list(siteOf(connection, token), target.projectPath, query))
     })
 
-    const file = Effect.fn("GitHost.file")(function* (target: Target, input: IssueFile, limit: number) {
+    const issue = Effect.fn("GitHost.issue")(function* (target: IssueTarget, number: number) {
       const { connection, token } = yield* connect(target)
-      const headers: Record<string, string> =
-        connection.provider === "github" ? { Authorization: `Bearer ${token}` } : { "PRIVATE-TOKEN": token }
+      if (connection.provider === "github")
+        return yield* ask(GitHubIssue.read(connection.url, token, target.projectPath, number))
+      if (connection.provider === "gitlab")
+        return yield* ask(GitLabIssue.read(connection.url, token, target.projectPath, number))
+      const key = { project: target.projectPath, number }
+      const found = yield* ask(Jira.read(siteOf(connection, token), key))
+      if (found.key !== Jira.keyText(key))
+        return yield* new Error({ reason: `${Jira.keyText(key)} moved to another Jira project and is now ${found.key}.` })
+      return found
+    })
+
+    const headersOf = (connection: StoredGitHostConnection, token: string): Record<string, string> => {
+      if (connection.provider === "github") return { Authorization: `Bearer ${token}` }
+      if (connection.provider === "gitlab") return { "PRIVATE-TOKEN": token }
+      return Jira.headers(siteOf(connection, token))
+    }
+
+    const file = Effect.fn("GitHost.file")(function* (target: IssueTarget, input: IssueFile, limit: number) {
+      const { connection, token } = yield* connect(target)
+      const headers = headersOf(connection, token)
       return yield* Effect.firstSuccessOf(
         input.from.map((from) => download(from.url, { limit, ...(from.auth ? { headers } : {}) })),
       ).pipe(
@@ -316,6 +382,53 @@ const layer = Layer.effect(
         Effect.mapError(failed),
       )
     })
+
+    /** The saved site a key or address is of. A key alone is of no site when several are saved. */
+    const located = Effect.fn("GitHost.jira.located")(function* (reference: string) {
+      const found = Jira.parseReference(reference)
+      if (!found)
+        return yield* new Error({ reason: "Name a Jira issue by its key, such as ABC-123, or by its address." })
+      const sites = (yield* readConnections).filter((entry) => entry.provider === "jira")
+      if (sites.length === 0)
+        return yield* new Error({ reason: "No Jira site is connected. The person can add one in Settings › Board." })
+      const matching = found.origin ? sites.filter((entry) => new URL(entry.url).origin === found.origin) : sites
+      const [connection, ...others] = matching
+      if (!connection)
+        return yield* new Error({ reason: `${found.origin} is not a connected Jira site. The person can add it in Settings › Board.` })
+      if (others.length)
+        return yield* new Error({
+          reason: `Several Jira sites are connected (${matching.map((entry) => entry.url).join(", ")}). Name the issue by its address.`,
+        })
+      const token = yield* readToken(connection.credentialID, connection.provider)
+      return {
+        key: found.key,
+        site: siteOf(connection, token),
+        target: {
+          host: "jira",
+          connectionID: connection.id,
+          url: connection.url,
+          projectPath: found.key.project,
+        } satisfies IssueTarget,
+      }
+    })
+
+    const jira: JiraIssues = {
+      read: Effect.fn("GitHost.jira.read")(function* (reference) {
+        const { site, key } = yield* located(reference)
+        return yield* ask(Jira.read(site, key))
+      }),
+      file: Effect.fn("GitHost.jira.file")(function* (reference, attachmentID, limit) {
+        const { site, key, target } = yield* located(reference)
+        const attachment = (yield* ask(Jira.read(site, key))).attachments.find((entry) => entry.id === attachmentID)
+        if (!attachment)
+          return yield* new Error({ reason: `${Jira.keyText(key)} has no attachment ${attachmentID}.` })
+        return { attachment, download: yield* file(target, Jira.fileOf(site, attachment), limit) }
+      }),
+      comment: Effect.fn("GitHost.jira.comment")(function* (reference, markdown) {
+        const { site, key } = yield* located(reference)
+        return yield* ask(Jira.comment(site, key, markdown))
+      }),
+    }
 
     const publish = Effect.fn("GitHost.publish")(function* (target: Target, input: PublishInput) {
       const { connection, token } = yield* connect(target)
@@ -435,15 +548,16 @@ const layer = Layer.effect(
 
           const normalized = normalizeHostUrl(input.url)
           if (Result.isFailure(normalized)) return yield* new Error({ reason: normalized.failure })
+          // Jira Cloud is a whole site: whatever follows it in the address is a page the person had open.
+          const url = input.provider === "jira" ? normalized.success.origin : normalized.success.url
+          const email = input.provider === "jira" ? input.email?.trim() : undefined
 
           const existing = yield* readConnections
-          if (existing.some((entry) => entry.url === normalized.success.url)) {
-            return yield* new Error({
-              reason: `A connection for ${normalized.success.url} already exists.`,
-            })
+          if (existing.some((entry) => entry.url === url)) {
+            return yield* new Error({ reason: `A connection for ${url} already exists.` })
           }
 
-          const verified = yield* testProviderToken(input.provider, normalized.success.url, token, http)
+          const verified = yield* testProviderToken({ provider: input.provider, url, email, token }, http)
 
           const credential = yield* credentials.create({
             integrationID: GIT_HOST_INTEGRATION,
@@ -457,8 +571,10 @@ const layer = Layer.effect(
             id: Task.GitHostConnectionID.create(),
             provider: input.provider,
             name,
-            url: normalized.success.url,
+            url,
             username: verified.username,
+            ...(email ? { email } : {}),
+            ...(verified.api ? { api: verified.api } : {}),
             credentialID: credential.id,
             created: now,
             updated: now,
@@ -487,7 +603,7 @@ const layer = Layer.effect(
             return yield* new Error({ reason: "Access token is required." })
           }
 
-          const verified = nextToken ? yield* testProviderToken(current.provider, current.url, nextToken, http) : undefined
+          const verified = nextToken ? yield* testProviderToken({ ...current, token: nextToken }, http) : undefined
 
           const credentialID = yield* Effect.gen(function* () {
             if (!nextToken) {
@@ -513,8 +629,11 @@ const layer = Layer.effect(
             return created.id
           })
 
+          const { api, ...kept } = current
+          const answersAt = verified ? verified.api : api
           const updated: StoredGitHostConnection = {
-            ...current,
+            ...kept,
+            ...(answersAt ? { api: answersAt } : {}),
             name,
             username: verified?.username ?? current.username,
             credentialID,
@@ -542,9 +661,11 @@ const layer = Layer.effect(
       resolve,
       publish,
       target,
+      tracker,
       issues,
       issue,
       file,
+      jira,
       merged,
       readerFor,
       connections: { list, create, update, remove },

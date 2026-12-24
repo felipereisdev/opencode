@@ -15,7 +15,7 @@ export interface ImportedFile {
 export const kindOf = (labels: ReadonlyArray<string>): Task.Kind | undefined => {
   const words = new Set(labels.flatMap((label) => label.toLowerCase().split(/[^a-z]+/)))
   if (["bug", "defect", "regression"].some((word) => words.has(word))) return "bug"
-  if (["feature", "feat"].some((word) => words.has(word))) return "feature"
+  if (["feature", "feat", "story"].some((word) => words.has(word))) return "feature"
   if (["enhancement", "improvement"].some((word) => words.has(word))) return "improvement"
   return undefined
 }
@@ -28,6 +28,23 @@ export const closes = (
   if (!source || source.host !== target.host) return undefined
   if (source.project.toLowerCase() === target.projectPath.toLowerCase()) return `Closes #${source.number}`
   return `Closes ${source.project}#${source.number}`
+}
+
+/** A Jira issue's key, such as `ABC-123`. */
+const jiraKey = (source: Task.Source | undefined) =>
+  source?.host === "jira" ? `${source.project}-${source.number}` : undefined
+
+/** The pull request's title. Jira links a pull request to the issue whose key its title has. */
+export const pullRequestTitle = (title: string, source: Task.Source | undefined) => {
+  const key = jiraKey(source)
+  if (!key || new RegExp(`\\b${key}\\b`).test(title)) return title
+  return `${title} (${key})`
+}
+
+/** The line that names the Jira issue in the pull request, which leaves the issue itself as it is. */
+export const mentions = (source: Task.Source | undefined) => {
+  const key = jiraKey(source)
+  return source && key ? `Jira: [${key}](${source.url})` : undefined
 }
 
 const EXTENSIONS: Record<string, string> = {

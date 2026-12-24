@@ -453,6 +453,12 @@ const makeTestGitHostLayer = (gh: FakeGhHandle) =>
       const conn = { id: Task.GitHostConnectionID.make("ghc_test"), ...normalized.success }
       return GitHost.Service.of({
         target: () => Effect.die("unused"),
+        tracker: () => Effect.die("unused"),
+        jira: {
+          read: () => Effect.die("unused"),
+          file: () => Effect.die("unused"),
+          comment: () => Effect.die("unused"),
+        },
         issues: () => Effect.die("unused"),
         issue: () => Effect.die("unused"),
         file: () => Effect.die("unused"),

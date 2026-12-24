@@ -57,6 +57,8 @@ export const Info = Schema.Struct({
             { action: "read", resource: "*.env", effect: "ask" },
             { action: "read", resource: "*.env.*", effect: "ask" },
             { action: "read", resource: "*.env.example", effect: "allow" },
+            // Others read it, under the person's name.
+            { action: "jira_comment", resource: "*", effect: "ask" },
           ],
         }) satisfies Info,
     })),

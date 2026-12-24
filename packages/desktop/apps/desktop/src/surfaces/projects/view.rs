@@ -27,7 +27,7 @@ const RADIUS: f32 = 8.0;
 /// The widest the list gets: a folder's path still reads as one line.
 const MEASURE: f32 = 860.0;
 
-/// The git hosts saved on the server, as far as they were read.
+/// The connections saved on the server, Jira's included, as far as they were read.
 pub(super) fn hosts(s: &App) -> &[GitHostConnection] {
     if let git_hosts::Load::Loaded(hosts) = &s.kernel.slots.get(&BOARD_STATE).settings.git_hosts.load { hosts } else { &[] }
 }
@@ -137,6 +137,17 @@ fn card(p: &Pal, project: &RegisteredProject, hosts: &[GitHostConnection], narro
         .child(row().w_full().gap(12.0).items_start().child(words).child(remove))
         .child(el().w_full().h(0.5).fill(p.border).a11y_hidden())
         .children(project.repositories.iter().map(|repository| repository_line(p, repository, hosts, narrow)))
+        .children(project.tracker.as_ref().map(|to| {
+            let words = text(host_line(hosts, &to.connection_id, &to.project)).font(HINT).color(p.muted);
+            let words = if narrow { words.wrap_anywhere() } else { words.truncate() };
+            row()
+                .key(format!("projects-tracker-{}", project.id))
+                .w_full()
+                .gap(10.0)
+                .center_y()
+                .child(icon(&ic::CHECKLIST, 16.0).color(p.icon_muted))
+                .child(words.grow(1.0).shrink().min_w(0.0))
+        }))
 }
 
 /// A repository in its project's card: its name and folder, then the branch its tasks start from.

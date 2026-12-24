@@ -12,7 +12,7 @@ import { WikiAgent } from "../wiki/agent.js"
 const deny = (action: string, resource = "*"): Permission.Rule => ({ action, resource, effect: "deny" })
 const allow = (action: string, resource = "*"): Permission.Rule => ({ action, resource, effect: "allow" })
 
-/** Board tools no role needs: only the person creates, edits, starts and deletes tasks. */
+/** Tools no role needs: only the person creates, edits, starts and deletes tasks. */
 const BOARD_WRITES = [
   "board_task_create",
   "board_task_update",
@@ -28,6 +28,12 @@ const BOARD_WRITES = [
  * `BoardOrchestratorTools.hidden`): a run is unattended, so doubts go to `jev_ask` or become recorded assumptions.
  */
 const UNATTENDED = [deny("subagent", "board-*"), ...BOARD_WRITES]
+
+/**
+ * The person can only ask a task's own Session, run by the orchestrator or the direct agent, for a comment in Jira. The
+ * tool refuses it there too while the board's prompts drive the Session.
+ */
+const NO_JIRA_COMMENT = deny("jira_comment")
 
 /** Read-only roles: no file edits, no files saved from the task, and only the search subagent. */
 const READ_ONLY = [deny("edit"), deny("board_attachment_save"), deny("subagent"), allow("subagent", "explore")]
@@ -56,6 +62,7 @@ export const Plugin = define({
       /** With the wiki agent running after each task, the others report their discoveries instead of proposing them. */
       const instructions = (text: string) => (proactive ? Prompts.reportingToWiki(text) : text)
       const unattended = proactive ? [...UNATTENDED, deny("wiki_propose")] : UNATTENDED
+      const role = [...unattended, NO_JIRA_COMMENT]
       editor.update(Task.ORCHESTRATOR, (item) => {
         item.name = Agent.Name.make("Board orchestrator")
         item.description =
@@ -68,7 +75,7 @@ export const Plugin = define({
           deny("edit"),
           deny("board_attachment_save"),
           deny("subagent"),
-          ...Object.values(Task.ROLE_AGENTS).map((role) => allow("subagent", role)),
+          ...Object.values(Task.ROLE_AGENTS).map((agent) => allow("subagent", agent)),
           allow("subagent", "explore"),
         )
       })
@@ -88,7 +95,7 @@ export const Plugin = define({
         item.mode = "subagent"
         item.hidden = true
         item.instructions = instructions(Prompts.PLANNER)
-        item.permissions.push(...unattended, ...READ_ONLY)
+        item.permissions.push(...role, ...READ_ONLY)
       })
 
       editor.update(Task.ROLE_AGENTS.implement, (item) => {
@@ -98,7 +105,7 @@ export const Plugin = define({
         item.mode = "subagent"
         item.hidden = true
         item.instructions = instructions(Prompts.IMPLEMENTER)
-        item.permissions.push(...unattended)
+        item.permissions.push(...role)
       })
 
       editor.update(Task.ROLE_AGENTS.review, (item) => {
@@ -107,7 +114,7 @@ export const Plugin = define({
         item.mode = "subagent"
         item.hidden = true
         item.instructions = instructions(Prompts.REVIEWER)
-        item.permissions.push(...unattended, ...READ_ONLY)
+        item.permissions.push(...role, ...READ_ONLY)
       })
 
       editor.update(Task.ROLE_AGENTS.qa, (item) => {
@@ -116,7 +123,7 @@ export const Plugin = define({
         item.mode = "subagent"
         item.hidden = true
         item.instructions = instructions(Prompts.QA)
-        item.permissions.push(...unattended)
+        item.permissions.push(...role)
       })
 
       editor.update(WikiAgent.ID, (item) => {
@@ -127,6 +134,7 @@ export const Plugin = define({
         item.instructions = WikiAgent.INSTRUCTIONS
         item.permissions.push(
           ...BOARD_WRITES,
+          NO_JIRA_COMMENT,
           deny("edit"),
           deny("board_attachment_save"),
           deny("subagent"),

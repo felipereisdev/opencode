@@ -62,6 +62,9 @@ export const IssueListQuery = Schema.Struct({
   assigned: Schema.Literals(["true", "false"]).pipe(Schema.optional).annotate({
     description: "`true` lists only issues assigned to the saved token's user.",
   }),
+  tracker: Schema.Literals(["true", "false"]).pipe(Schema.optional).annotate({
+    description: "`true` lists the issues of the registered project's Jira project instead of the repository's.",
+  }),
   page: Schema.NumberFromString.check(Schema.isInt(), Schema.isBetween({ minimum: 1, maximum: 100 }))
     .pipe(Schema.optional)
     .annotate({ description: "The page to read, from 1." }),
@@ -210,7 +213,7 @@ export const TaskEndpoints = [
     success: Schema.Struct({ data: Schema.Array(Task.GitHostConnection) }),
     error: gitHostErrors,
   }).annotateMerge(
-    annotations("gitHost.list", "List git host connections", "List saved GitHub and GitLab hosts for board tasks."),
+    annotations("gitHost.list", "List git host connections", "List saved GitHub, GitLab and Jira Cloud connections for board tasks."),
   ),
   HttpApiEndpoint.post("task.gitHost.create", "/api/experimental/board/git-host", {
     payload: GitHostConnectionCreatePayload,
@@ -220,7 +223,7 @@ export const TaskEndpoints = [
     annotations(
       "gitHost.create",
       "Add git host connection",
-      "Test a personal access token against a GitHub or GitLab host and save the connection. The token is never returned.",
+      "Test a token against a GitHub, GitLab or Jira Cloud address and save the connection. The token is never returned.",
     ),
   ),
   HttpApiEndpoint.patch("task.gitHost.update", "/api/experimental/board/git-host/:connectionID", {
@@ -250,7 +253,7 @@ export const TaskEndpoints = [
     annotations(
       "issue.list",
       "List issues to import",
-      "List the open issues of the project's GitHub or GitLab repository, most recently updated first. The repository is the one chosen when it was registered, or its origin remote.",
+      "List the open issues of the project's GitHub or GitLab repository, most recently updated first. The repository is the one chosen when it was registered, or its origin remote. With `tracker`, the issues of its Jira project.",
     ),
   ),
   HttpApiEndpoint.post("task.issue.import", "/api/experimental/board/issue/import", {

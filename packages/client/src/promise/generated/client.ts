@@ -2059,7 +2059,12 @@ export function make(options: ClientOptions) {
             {
               method: "POST",
               path: `/api/experimental/registered-project`,
-              body: { name: input["name"], description: input["description"], repositories: input["repositories"] },
+              body: {
+                name: input["name"],
+                description: input["description"],
+                repositories: input["repositories"],
+                tracker: input["tracker"],
+              },
               successStatus: 200,
               declaredStatuses: [400, 401, 404],
               empty: false,
@@ -2087,6 +2092,7 @@ export function make(options: ClientOptions) {
                 name: input["name"],
                 description: input["description"],
                 repositories: input["repositories"],
+                tracker: input["tracker"],
                 models: input["models"],
               },
               successStatus: 200,
@@ -2365,7 +2371,13 @@ export function make(options: ClientOptions) {
               {
                 method: "POST",
                 path: `/api/experimental/board/git-host`,
-                body: { provider: input["provider"], name: input["name"], url: input["url"], token: input["token"] },
+                body: {
+                  provider: input["provider"],
+                  name: input["name"],
+                  url: input["url"],
+                  email: input["email"],
+                  token: input["token"],
+                },
                 successStatus: 200,
                 declaredStatuses: [400, 401, 404],
                 empty: false,
@@ -2408,6 +2420,7 @@ export function make(options: ClientOptions) {
                   search: input["search"],
                   label: input["label"],
                   assigned: input["assigned"],
+                  tracker: input["tracker"],
                   page: input["page"],
                 },
                 successStatus: 200,
@@ -2421,7 +2434,12 @@ export function make(options: ClientOptions) {
               {
                 method: "POST",
                 path: `/api/experimental/board/issue/import`,
-                body: { project: input["project"], directory: input["directory"], number: input["number"] },
+                body: {
+                  project: input["project"],
+                  directory: input["directory"],
+                  tracker: input["tracker"],
+                  number: input["number"],
+                },
                 successStatus: 200,
                 declaredStatuses: [400, 401, 409],
                 empty: false,

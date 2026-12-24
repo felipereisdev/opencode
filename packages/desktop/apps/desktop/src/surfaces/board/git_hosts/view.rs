@@ -1,6 +1,4 @@
-//! Settings › Board › Git hosts: unified GitHub and GitLab connections for board tasks.
-//! Models the list load and inline add/rename/replace-token/remove lifecycle as an explicit
-//! state machine (`step(&mut State, Event) -> Option<Effect>`).
+//! Draws Settings › Board › Connections; [`super`] holds its machine.
 
 use opencode_feature_settings::list;
 use opencode_i18n::t;
@@ -12,9 +10,11 @@ use rune_kit::{ButtonVariant, ControlSize, Loader, TextInput};
 use rune_theme_opencode::icons as ic;
 
 use crate::App;
+use crate::surfaces::board::import;
 use crate::surfaces::compact;
 
-use super::{BOARD_STATE, source};
+use super::super::{BOARD_STATE, source};
+use super::{AddDraft, Editor, Event, Load, State, Submit};
 
 const NAME: TextStyle = TextStyle::new(13.0, 530.0).lh(18.0).tracking(-0.04);
 const HINT: TextStyle = TextStyle::new(13.0, 440.0).lh(18.0).tracking(-0.04);
@@ -24,300 +24,7 @@ const LABEL: TextStyle = TextStyle::new(12.0, 530.0).lh(16.0);
 const MONO: TextStyle = TextStyle::new(12.0, 440.0).lh(16.0).mono();
 const CTRL: TextStyle = TextStyle::new(13.0, 440.0).lh(16.0).tracking(-0.04);
 
-const DEFAULT_GITHUB_URL: &str = "https://github.com";
-
-/// Load lifecycle for the active server's git host connections.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub enum Load {
-    #[default]
-    Idle,
-    Loading,
-    Loaded(Vec<GitHostConnection>),
-    Failed(String),
-}
-
-/// Submission phase of an active inline form.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub enum Submit {
-    #[default]
-    Editing,
-    Testing,
-    Error(String),
-}
-
-/// Form fields for adding a new git host, boxed so [`Editor`] stays compact.
-pub struct AddDraft {
-    pub provider: TaskHost,
-    pub name: TextEdit,
-    pub url: TextEdit,
-    pub token: TextEdit,
-    pub submit: Submit,
-}
-
-impl Default for AddDraft {
-    fn default() -> Self {
-        Self {
-            provider: TaskHost::GitHub,
-            name: TextEdit::default(),
-            url: TextEdit::new(DEFAULT_GITHUB_URL),
-            token: TextEdit::default(),
-            submit: Submit::Editing,
-        }
-    }
-}
-
-/// Which inline editor or mutation is active in the Git hosts section.
-#[derive(Default)]
-pub enum Editor {
-    #[default]
-    Closed,
-    Adding(Box<AddDraft>),
-    Renaming {
-        id: String,
-        name: TextEdit,
-        submit: Submit,
-    },
-    ReplacingToken {
-        id: String,
-        token: TextEdit,
-        submit: Submit,
-    },
-    Removing {
-        id: String,
-    },
-}
-
-#[derive(Default)]
-pub struct State {
-    pub load: Load,
-    pub editor: Editor,
-    spare: TextEdit,
-}
-
-impl State {
-    /// Whether any git host mutation is currently in flight.
-    pub fn is_busy(&self) -> bool {
-        match &self.editor {
-            Editor::Adding(draft) => matches!(draft.submit, Submit::Testing),
-            Editor::Renaming { submit, .. } | Editor::ReplacingToken { submit, .. } => {
-                matches!(submit, Submit::Testing)
-            }
-            Editor::Removing { .. } => true,
-            Editor::Closed => false,
-        }
-    }
-
-    fn clear_error(submit: &mut Submit) {
-        if matches!(submit, Submit::Error(_)) {
-            *submit = Submit::Editing;
-        }
-    }
-
-    fn add_name_mut(&mut self) -> &mut TextEdit {
-        match &mut self.editor {
-            Editor::Adding(d) => { Self::clear_error(&mut d.submit); &mut d.name }
-            _ => &mut self.spare,
-        }
-    }
-
-    fn add_url_mut(&mut self) -> &mut TextEdit {
-        match &mut self.editor {
-            Editor::Adding(d) => { Self::clear_error(&mut d.submit); &mut d.url }
-            _ => &mut self.spare,
-        }
-    }
-
-    fn add_token_mut(&mut self) -> &mut TextEdit {
-        match &mut self.editor {
-            Editor::Adding(d) => { Self::clear_error(&mut d.submit); &mut d.token }
-            _ => &mut self.spare,
-        }
-    }
-
-    fn rename_mut(&mut self) -> &mut TextEdit {
-        match &mut self.editor {
-            Editor::Renaming { name, submit, .. } => { Self::clear_error(submit); name }
-            _ => &mut self.spare,
-        }
-    }
-
-    fn replace_token_mut(&mut self) -> &mut TextEdit {
-        match &mut self.editor {
-            Editor::ReplacingToken { token, submit, .. } => { Self::clear_error(submit); token }
-            _ => &mut self.spare,
-        }
-    }
-}
-
-pub enum Event {
-    LoadRequested,
-    Loaded(Result<Vec<GitHostConnection>, String>),
-    OpenAdd,
-    SetProvider(TaskHost),
-    OpenRename { id: String, current_name: String },
-    OpenReplaceToken { id: String },
-    Cancel,
-    SubmitAdd,
-    SubmitRename,
-    SubmitReplaceToken,
-    RequestRemove { id: String },
-    Saved(Result<GitHostConnection, String>),
-    Removed { id: String, res: Result<(), String> },
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Effect {
-    Fetch,
-    Create { provider: TaskHost, name: String, url: String, token: String },
-    Rename { id: String, name: String },
-    ReplaceToken { id: String, token: String },
-    Remove { id: String },
-}
-
-/// Pure state transition function; the caller runs any returned [`Effect`].
-pub fn step(state: &mut State, event: Event) -> Option<Effect> {
-    match event {
-        Event::LoadRequested => {
-            if !matches!(state.load, Load::Idle | Load::Failed(_)) {
-                return None;
-            }
-            state.load = Load::Loading;
-            Some(Effect::Fetch)
-        }
-        Event::Loaded(res) => {
-            state.load = match res {
-                Ok(list) => Load::Loaded(list),
-                Err(msg) => Load::Failed(msg),
-            };
-            None
-        }
-        Event::OpenAdd => {
-            if state.is_busy() {
-                return None;
-            }
-            state.editor = Editor::Adding(Box::default());
-            None
-        }
-        Event::SetProvider(provider) => {
-            let Editor::Adding(draft) = &mut state.editor else { return None };
-            if matches!(draft.submit, Submit::Testing) || draft.provider == provider {
-                return None;
-            }
-            draft.provider = provider;
-            State::clear_error(&mut draft.submit);
-            let cur = draft.url.text.trim();
-            if provider == TaskHost::GitHub && cur.is_empty() {
-                draft.url = TextEdit::new(DEFAULT_GITHUB_URL);
-            } else if provider == TaskHost::GitLab && cur == DEFAULT_GITHUB_URL {
-                draft.url = TextEdit::default();
-            }
-            None
-        }
-        Event::OpenRename { id, current_name } => {
-            if state.is_busy() {
-                return None;
-            }
-            state.editor = Editor::Renaming { id, name: TextEdit::new(&current_name), submit: Submit::Editing };
-            None
-        }
-        Event::OpenReplaceToken { id } => {
-            if state.is_busy() {
-                return None;
-            }
-            state.editor = Editor::ReplacingToken { id, token: TextEdit::default(), submit: Submit::Editing };
-            None
-        }
-        Event::Cancel => {
-            if state.is_busy() {
-                return None;
-            }
-            state.editor = Editor::Closed;
-            None
-        }
-        Event::SubmitAdd => {
-            let Editor::Adding(draft) = &mut state.editor else { return None };
-            if matches!(draft.submit, Submit::Testing) {
-                return None;
-            }
-            let (name, url, token) = (
-                draft.name.text.trim().to_owned(),
-                draft.url.text.trim().to_owned(),
-                draft.token.text.trim().to_owned(),
-            );
-            if name.is_empty() || url.is_empty() || token.is_empty() {
-                return None;
-            }
-            draft.submit = Submit::Testing;
-            Some(Effect::Create { provider: draft.provider, name, url, token })
-        }
-        Event::SubmitRename => {
-            let Editor::Renaming { id, name, submit } = &mut state.editor else { return None };
-            if matches!(submit, Submit::Testing) {
-                return None;
-            }
-            let name = name.text.trim().to_owned();
-            if name.is_empty() {
-                return None;
-            }
-            *submit = Submit::Testing;
-            Some(Effect::Rename { id: id.clone(), name })
-        }
-        Event::SubmitReplaceToken => {
-            let Editor::ReplacingToken { id, token, submit } = &mut state.editor else { return None };
-            if matches!(submit, Submit::Testing) {
-                return None;
-            }
-            let token = token.text.trim().to_owned();
-            if token.is_empty() {
-                return None;
-            }
-            *submit = Submit::Testing;
-            Some(Effect::ReplaceToken { id: id.clone(), token })
-        }
-        Event::RequestRemove { id } => {
-            if state.is_busy() {
-                return None;
-            }
-            state.editor = Editor::Removing { id: id.clone() };
-            Some(Effect::Remove { id })
-        }
-        Event::Saved(res) => {
-            match res {
-                Ok(conn) => {
-                    if let Load::Loaded(list) = &mut state.load {
-                        if let Some(existing) = list.iter_mut().find(|c| c.id == conn.id) {
-                            *existing = conn;
-                        } else {
-                            list.push(conn);
-                        }
-                    }
-                    state.editor = Editor::Closed;
-                }
-                Err(msg) => match &mut state.editor {
-                    Editor::Adding(draft) => draft.submit = Submit::Error(msg),
-                    Editor::Renaming { submit, .. } | Editor::ReplacingToken { submit, .. } => {
-                        *submit = Submit::Error(msg)
-                    }
-                    Editor::Closed | Editor::Removing { .. } => {}
-                },
-            }
-            None
-        }
-        Event::Removed { id, res } => {
-            if res.is_ok()
-                && let Load::Loaded(list) = &mut state.load
-            {
-                list.retain(|c| c.id != id);
-            }
-            if matches!(&state.editor, Editor::Removing { id: cur } if cur == &id) {
-                state.editor = Editor::Closed;
-            }
-            None
-        }
-    }
-}
-
-/// Settings › Board › Git hosts, under its tab.
+/// Settings › Board › Connections, under its tab.
 pub fn panel(s: &App, p: &Pal) -> El {
     let k = &kit(p);
     let st = &s.kernel.slots.get(&BOARD_STATE).settings.git_hosts;
@@ -330,7 +37,7 @@ pub fn panel(s: &App, p: &Pal) -> El {
             .child(Loader::new().build(k))
             .child(text(t!("board.settings.gitHostsLoading")).font(CTRL).color(p.muted)),
         Load::Failed(err) => failed_card(p, err, narrow),
-        Load::Loaded(connections) => loaded_body(p, connections, st, narrow),
+        Load::Loaded(connections) => loaded_body(p, connections, st, import::enabled(s), narrow),
     };
     col()
         .key("board-settings-git-hosts")
@@ -361,6 +68,12 @@ fn copy_for(provider: TaskHost) -> (&'static str, &'static str, &'static str, &'
             t!("board.settings.gitHostsUrlPlaceholderGitlab"),
             t!("board.settings.gitHostsTokenPlaceholderGitlab"),
             t!("board.settings.gitHostsTokenHintGitlab"),
+        ),
+        TaskHost::Jira => (
+            t!("board.settings.gitHostsNamePlaceholderJira"),
+            t!("board.settings.gitHostsUrlPlaceholderJira"),
+            t!("board.settings.gitHostsTokenPlaceholderJira"),
+            t!("board.settings.gitHostsTokenHintJira"),
         ),
     }
 }
@@ -410,7 +123,7 @@ fn field_group(p: &Pal, key: &'static str, title: &str, input: El) -> El {
     col().key(key).w_full().min_w(0.0).gap(6.0).child(text(title.to_owned()).font(LABEL).color(p.text)).child(input)
 }
 
-fn loaded_body(p: &Pal, connections: &[GitHostConnection], st: &State, narrow: bool) -> El {
+fn loaded_body(p: &Pal, connections: &[GitHostConnection], st: &State, jira: bool, narrow: bool) -> El {
     let stacked = narrow || opencode_feature_settings::rows_wrap();
     let busy = st.is_busy();
     let mut out = col().w_full().gap(12.0);
@@ -443,7 +156,7 @@ fn loaded_body(p: &Pal, connections: &[GitHostConnection], st: &State, narrow: b
         out = out.child(list(p, "board-settings-git-hosts-list", rows));
     }
     if let Editor::Adding(draft) = &st.editor {
-        out = out.child(add_form(p, draft, narrow));
+        out = out.child(add_form(p, draft, jira, narrow));
     } else if !connections.is_empty() {
         let add = add_button(p, narrow, busy, "board-git-hosts-add");
         out = out.child(if narrow { add.w_full() } else { row().child(add) });
@@ -482,7 +195,9 @@ fn connection_row(p: &Pal, conn: &GitHostConnection, editor: &Editor, busy: bool
         .child(provider_badge(p, conn.provider))
         .child(text(conn.name.clone()).font(NAME).color(p.text));
     if !conn.username.is_empty() {
-        heading = heading.child(text(format!("@{}", conn.username)).font(META).color(p.muted));
+        // Jira gives the person's name, the others their login.
+        let user = if conn.provider.is_jira() { conn.username.clone() } else { format!("@{}", conn.username) };
+        heading = heading.child(text(user).font(META).color(p.muted));
     }
     let url = if stacked {
         text(conn.url.clone()).font(MONO).color(p.muted).w_full().wrap_anywhere()
@@ -679,14 +394,11 @@ fn provider_choice(p: &Pal, provider: TaskHost, selected: bool, testing: bool, n
     )
 }
 
-fn add_form(p: &Pal, draft: &AddDraft, narrow: bool) -> El {
+fn add_form(p: &Pal, draft: &AddDraft, jira: bool, narrow: bool) -> El {
     let k = &kit(p);
     let size = btn_size(narrow);
     let testing = matches!(draft.submit, Submit::Testing);
-    let can_save = !testing
-        && !draft.name.text.trim().is_empty()
-        && !draft.url.text.trim().is_empty()
-        && !draft.token.text.trim().is_empty();
+    let can_save = draft.can_save();
     let http_insecure = is_http_url(&draft.url.text);
 
     let providers = row()
@@ -694,7 +406,8 @@ fn add_form(p: &Pal, draft: &AddDraft, narrow: bool) -> El {
         .gap(6.0)
         .center_y()
         .child(provider_choice(p, TaskHost::GitHub, draft.provider == TaskHost::GitHub, testing, narrow))
-        .child(provider_choice(p, TaskHost::GitLab, draft.provider == TaskHost::GitLab, testing, narrow));
+        .child(provider_choice(p, TaskHost::GitLab, draft.provider == TaskHost::GitLab, testing, narrow))
+        .children(jira.then(|| provider_choice(p, TaskHost::Jira, draft.provider.is_jira(), testing, narrow)));
 
     let (name_ph, url_ph, token_ph, scope_copy) = copy_for(draft.provider);
 
@@ -725,6 +438,20 @@ fn add_form(p: &Pal, draft: &AddDraft, narrow: bool) -> El {
             .key("board-git-hosts-add-url"),
         narrow,
     );
+    let email_field = draft.provider.is_jira().then(|| {
+        let field = TextInput::new(&draft.email)
+            .width(None)
+            .spellcheck(false)
+            .disabled(testing)
+            .placeholder(t!("board.settings.gitHostsEmailPlaceholder"))
+            .label(t!("board.settings.gitHostsEmail"))
+            .selection_style(p.field_selection)
+            .on_edit(|s: &mut App| s.kernel.slots.get_mut(&BOARD_STATE).settings.git_hosts.add_email_mut())
+            .on_submit(|s: &mut App, tx: &mut Tx| source::dispatch_git_hosts(s, Event::SubmitAdd, tx))
+            .build(k)
+            .key("board-git-hosts-add-email");
+        field_group(p, "board-git-hosts-add-email-group", t!("board.settings.gitHostsEmail"), touch_h(field, narrow))
+    });
     let token_field = touch_h(
         TextInput::new(&draft.token)
             .secure()
@@ -783,6 +510,7 @@ fn add_form(p: &Pal, draft: &AddDraft, narrow: bool) -> El {
         .child(field_group(p, "board-git-hosts-add-name-group", t!("board.settings.gitHostsName"), name_field))
         .child(field_group(p, "board-git-hosts-add-url-group", t!("board.settings.gitHostsUrl"), url_field))
         .children(http_warning)
+        .children(email_field)
         .child(
             field_group(p, "board-git-hosts-add-token-group", t!("board.settings.gitHostsToken"), token_field)
                 .child(scope_hint),

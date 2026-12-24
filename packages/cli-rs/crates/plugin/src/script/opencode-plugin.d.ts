@@ -3266,6 +3266,7 @@ declare module "opencode:plugin" {
     name: string
     description?: string
     repositories: RegisteredProjectRepository[]
+    tracker?: TaskProjectTracker
     models: RegisteredProjectModels
     time: {
       created: number
@@ -4551,7 +4552,7 @@ declare module "opencode:plugin" {
 
   export type TaskGitHostConnection = {
     id: TaskGitHostConnectionID
-    provider: TaskHost
+    provider: TaskIssueHost
     name: string
     url: string
     username: string
@@ -4607,12 +4608,14 @@ declare module "opencode:plugin" {
     url: string
     labels: string[]
     author?: string
-    comments: number
+    comments?: number
     taskID?: TaskID
   }
 
+  export type TaskIssueHost = "github" | "gitlab" | "jira"
+
   export type TaskIssuePage = {
-    host: TaskHost
+    host: TaskIssueHost
     project: string
     issues: TaskIssue[]
     labels: string[]
@@ -4624,6 +4627,11 @@ declare module "opencode:plugin" {
   export type TaskMode = "direct" | "split"
 
   export type TaskProjectRepository = {
+    connectionID: TaskGitHostConnectionID
+    project: string
+  }
+
+  export type TaskProjectTracker = {
     connectionID: TaskGitHostConnectionID
     project: string
   }
@@ -4679,7 +4687,7 @@ declare module "opencode:plugin" {
   }
 
   export type TaskSource = {
-    host: TaskHost
+    host: TaskIssueHost
     project: string
     number: number
     url: string
@@ -5813,6 +5821,7 @@ declare module "opencode:plugin" {
           name?: string
           description?: string
           repositories: RegisteredProjectRepositoryInput[]
+          tracker?: TaskProjectTracker
         }) => Promise<RegisteredProjectInfo>
         delete: (input: {
           registeredProjectID: string
@@ -5826,6 +5835,7 @@ declare module "opencode:plugin" {
           name?: string
           description?: string
           repositories?: RegisteredProjectRepositoryInput[]
+          tracker?: TaskProjectTracker | null
           models?: RegisteredProjectModelsInput
         }) => Promise<RegisteredProjectInfo>
       }
@@ -6009,9 +6019,10 @@ declare module "opencode:plugin" {
         }) => Promise<TaskInfo>
         gitHost: {
           create: (input: {
-            provider: TaskHost
+            provider: TaskIssueHost
             name: string
             url: string
+            email?: string
             token: string
           }) => Promise<TaskGitHostConnection>
           delete: (input: {
@@ -6028,6 +6039,7 @@ declare module "opencode:plugin" {
           import: (input: {
             project?: RegisteredProjectID
             directory: string
+            tracker?: boolean
             number: number
           }) => Promise<TaskInfo>
           list: (input: {
@@ -6036,6 +6048,7 @@ declare module "opencode:plugin" {
             search?: string
             label?: string
             assigned?: "true" | "false"
+            tracker?: "true" | "false"
             page?: number
           }) => Promise<TaskIssuePage>
         }
